@@ -1,4 +1,4 @@
-"""The codex: what every story may draw on and no story owns — one ops
+"""The library: what every story may draw on and no story owns — one ops
 class per table.
 
 A card is a character as the reader keeps it across stories. A story's

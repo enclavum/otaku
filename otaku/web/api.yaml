@@ -157,7 +157,7 @@ tags:
     description: A story's memory — scenes, characters, journals — and the pass that builds it.
   - name: Transfer
     description: A story in and out as a document.
-  - name: Codex
+  - name: Library
     description: The character cards every story may draw on — made by hand, from a card file or from a story's character, corrected, merged — and the stories' characters no card claims.
   - name: App
     description: otaku as it runs — the model in use and the one lore extraction asks, the launch, the machine.
@@ -186,7 +186,7 @@ x-tagGroups:
   - name: Stories and what they hold
     tags: [Stories, Messages, Lore, Transfer]
   - name: What every story may draw on
-    tags: [Codex]
+    tags: [Library]
   - name: The app around them
     tags: [App, Composer, Pictures, Providers, Integrations, Reports, Settings, Prompts]
   - name: The server
@@ -232,7 +232,7 @@ paths:
       description: |
         Made at once, with its title, its premise, or neither — in the
         browser before its first message. Every setting starts off. Given
-        codex cards, it starts with them, in pick order: a card row and a
+        library cards, it starts with them, in pick order: a card row and a
         character each, linked to its card, then the greeting of the first
         card that has one; an untitled one is named for them.
       requestBody:
@@ -243,7 +243,7 @@ paths:
               properties:
                 title: { type: string }
                 premise: { type: string, description: "The system prompt, verbatim." }
-                card_ids: { type: array, items: { type: integer }, description: "The codex cards it starts with, in pick order." }
+                card_ids: { type: array, items: { type: integer }, description: "The library cards it starts with, in pick order." }
                 card_pictures: { type: array, items: { type: integer }, description: "The cards among them whose portrait rides their row." }
                 persona: { type: string, description: "The reader's name the cards' {{user}} binds to." }
       responses:
@@ -613,20 +613,20 @@ paths:
     post:
       operationId: createStoryCard
       tags: [Messages]
-      summary: Bring a character card into the story — a card file, or a codex card
+      summary: Bring a character card into the story — a card file, or a library card
       description: |
-        Through the codex. A card's FILE, as bytes — a path over HTTP would
-        name a file on the server — goes into the codex first: a file it
-        holds already brings its card in, and `reuse` names the codex card
-        the reader says it is; with `story_only`, a file the codex holds
+        Through the library. A card's FILE, as bytes — a path over HTTP would
+        name a file on the server — goes into the library first: a file it
+        holds already brings its card in, and `reuse` names the library card
+        the reader says it is; with `story_only`, a file the library holds
         not goes into the story alone, its character linked to no card. A
-        codex card (`card_id`) is invited as it stands. With `validate_only`, the card is read and
+        library card (`card_id`) is invited as it stands. With `validate_only`, the card is read and
         vetted and nothing is stored — what the persona ask is drawn from,
         the story's remembered persona its default. Without it, the card is
         brought in — played on from the head `If-Match` names: the typed
         row (the card's portrait on it where `with_pictures` asks), the
-        character with the card's fields, linked to the codex card, the
-        greeting message — and `/undo` takes the exchange whole, the codex
+        character with the card's fields, linked to the library card, the
+        greeting message — and `/undo` takes the exchange whole, the library
         card staying. The page sends the file both times: nothing waits on
         the server between the two.
       parameters:
@@ -638,17 +638,17 @@ paths:
           application/json:
             schema:
               type: object
-              description: A card file (`data` and `file_name`), or a codex card (`card_id`).
+              description: A card file (`data` and `file_name`), or a library card (`card_id`).
               properties:
                 data: { type: string, format: byte, description: "The card file — PNG, JSON or CHARX — base64." }
                 file_name: { type: string }
-                reuse: { type: integer, description: "The codex card the reader says the file is." }
-                tagline: { type: string, description: "A card made in the codex takes it — a site's, for a file a link gave." }
-                card_id: { type: integer, description: "A codex card, invited." }
-                name: { type: string, description: "The name the story's character is brought in under. Required to import; on a check, vetted where given, the card's own answered where not. The codex keeps the card under its own name." }
+                reuse: { type: integer, description: "The library card the reader says the file is." }
+                tagline: { type: string, description: "A card made in the library takes it — a site's, for a file a link gave." }
+                card_id: { type: integer, description: "A library card, invited." }
+                name: { type: string, description: "The name the story's character is brought in under. Required to import; on a check, vetted where given, the card's own answered where not. The library keeps the card under its own name." }
                 persona: { type: string, description: "The reader's name the card's {{user}} binds to. Required to import." }
                 with_pictures: { type: boolean, default: false, description: "Whether the card's portrait rides its row." }
-                story_only: { type: boolean, default: false, description: "A file the codex holds not, into the story alone — nothing saved to the codex, the character linked to no card." }
+                story_only: { type: boolean, default: false, description: "A file the library holds not, into the story alone — nothing saved to the library, the character linked to no card." }
       responses:
         default: { $ref: "#/components/responses/Failed" }
         "200":
@@ -954,8 +954,8 @@ paths:
     patch:
       operationId: updateCharacter
       tags: [Lore]
-      summary: Correct a character, or link it to a codex card
-      description: The description, and the profile an imported one carries — whole as TOML (`profile`; emptied to nothing included) or field by field (`profile_fields`, a field emptied leaving it) — and the codex card it is linked to (`card_id`; null unlinks), which changes nothing else on either. A link takes the character's copies along with `with_copies` — in every story forks join its own to, the one unlinked character of its very name, a story where the card links another already passed over. With `validate_only`, a link alone is vetted, nothing stored, answered with how many copies.
+      summary: Correct a character, or link it to a library card
+      description: The description, and the profile an imported one carries — whole as TOML (`profile`; emptied to nothing included) or field by field (`profile_fields`, a field emptied leaving it) — and the library card it is linked to (`card_id`; null unlinks), which changes nothing else on either. A link takes the character's copies along with `with_copies` — in every story forks join its own to, the one unlinked character of its very name, a story where the card links another already passed over. With `validate_only`, a link alone is vetted, nothing stored, answered with how many copies.
       parameters:
         - $ref: "#/components/parameters/ValidateOnly"
       requestBody:
@@ -1210,13 +1210,13 @@ paths:
   # THE APP — the installation around the stories
   # ==================================================================
 
-  # ---------- Codex ----------
+  # ---------- Library ----------
 
   /api/cards:
     get:
       operationId: listCards
-      tags: [Codex]
-      summary: The codex's character cards, in the reader's order
+      tags: [Library]
+      summary: The library's character cards, in the reader's order
       description: Every card in the reader's own order — a card made goes last — or those whose name, an alias or the tagline holds `query`, cased as the reader likes.
       parameters:
         - name: query
@@ -1236,19 +1236,19 @@ paths:
                     items: { $ref: "#/components/schemas/CardSummary" }
     post:
       operationId: createCard
-      tags: [Codex]
+      tags: [Library]
       summary: Make a card — from a card file, a story's character, or by hand
       description: |
         Three ways, by what the body carries. A card FILE — `data`, base64,
         and the `file_name` it was picked as, `name` the one it is made
-        under: a file the codex holds already makes nothing and answers that
+        under: a file the library holds already makes nothing and answers that
         card, `reuse` names the card the reader says it is (both `200`),
         and otherwise a card is made, the picture it carries its portrait —
         a PNG's own, a CHARX's main icon (`201`);
         a picture that holds no card makes a blank card, the picture its
         portrait (`201`); with `validate_only` the file is read and vetted
         and nothing stored
-        — the cards the codex may hold it as already. A story's character —
+        — the cards the library may hold it as already. A story's character —
         `story_id` and `character_id`: promoted, its name, aliases and
         fields, and linked to it, its copies in forked stories too with
         `with_copies` (`201`); with `validate_only` vetted and nothing stored —
@@ -1286,7 +1286,7 @@ paths:
       responses:
         default: { $ref: "#/components/responses/Failed" }
         "200":
-          description: Vetted, nothing stored (`validate_only`); or a card file the codex holds already.
+          description: Vetted, nothing stored (`validate_only`); or a card file the library holds already.
           content:
             application/json:
               schema:
@@ -1312,12 +1312,12 @@ paths:
   /api/cards/fetches:
     post:
       operationId: fetchCard
-      tags: [Codex]
+      tags: [Library]
       summary: Make a card from a link
       description: |
         The card a link gives — a card site's character page, or the card
         file's own link, a picture alone included — fetched and imported
-        as a card file is (`createCard`): a card the codex holds already
+        as a card file is (`createCard`): a card the library holds already
         makes nothing and answers that card (`200`), any other is made
         (`201`); with `validate_only` fetched and vetted, nothing stored,
         and answered with the file the link gave (`CardFetchCheck`), for
@@ -1341,7 +1341,7 @@ paths:
       responses:
         default: { $ref: "#/components/responses/Failed" }
         "200":
-          description: Vetted, nothing stored (`validate_only`); or a card the codex holds already.
+          description: Vetted, nothing stored (`validate_only`); or a card the library holds already.
           content:
             application/json:
               schema:
@@ -1364,7 +1364,7 @@ paths:
   /api/cards/unlinked:
     get:
       operationId: listUnlinkedCharacters
-      tags: [Codex]
+      tags: [Library]
       summary: Every story's character no card claims
       description: The most written about first — by journal rows, then story, then appearance — or those whose name, an alias, or a journal record's entry or state holds `query`.
       parameters:
@@ -1389,7 +1389,7 @@ paths:
       - $ref: "#/components/parameters/Card"
     get:
       operationId: getCard
-      tags: [Codex]
+      tags: [Library]
       summary: One card whole
       responses:
         default: { $ref: "#/components/responses/Failed" }
@@ -1400,7 +1400,7 @@ paths:
               schema: { $ref: "#/components/schemas/Card" }
     patch:
       operationId: updateCard
-      tags: [Codex]
+      tags: [Library]
       summary: Correct a card
       description: The parts the body carries, each replacing what stood. `pictures` are each of the card's own by name, in the order they now stand, the first the portrait; a picture is removed on its own path. `before` moves the card in the reader's order.
       requestBody:
@@ -1416,7 +1416,7 @@ paths:
                       items: { type: string }
                     before:
                       type: [integer, "null"]
-                      description: The card this one now goes just before in the reader's order; null puts it last. Refused for a card the codex does not hold, or this one.
+                      description: The card this one now goes just before in the reader's order; null puts it last. Refused for a card the library does not hold, or this one.
       responses:
         default: { $ref: "#/components/responses/Failed" }
         "200":
@@ -1429,7 +1429,7 @@ paths:
                   - properties: { value: { $ref: "#/components/schemas/Card" } }
     delete:
       operationId: deleteCard
-      tags: [Codex]
+      tags: [Library]
       summary: Delete a card
       description: Its pictures go with it; the story characters linked to it stay, unlinked and otherwise untouched.
       responses:
@@ -1448,7 +1448,7 @@ paths:
       - $ref: "#/components/parameters/Card"
     post:
       operationId: createCardPicture
-      tags: [Codex]
+      tags: [Library]
       summary: Add a picture to a card
       description: After the card's others, read through the one intake every picture takes.
       requestBody:
@@ -1478,7 +1478,7 @@ paths:
       - $ref: "#/components/parameters/Picture"
     delete:
       operationId: deleteCardPicture
-      tags: [Codex]
+      tags: [Library]
       summary: Remove a picture from a card
       description: The file stays while a story's card row it rode names it.
       responses:
@@ -1497,7 +1497,7 @@ paths:
       - $ref: "#/components/parameters/Card"
     post:
       operationId: generateCard
-      tags: [Codex]
+      tags: [Library]
       summary: Write a card from its pictures
       description: |
         The card written by the model in use from its pictures, every one
@@ -1530,7 +1530,7 @@ paths:
                   - properties: { value: { $ref: "#/components/schemas/Card" } }
     delete:
       operationId: deleteCardGeneration
-      tags: [Codex]
+      tags: [Library]
       summary: Give up a card's generation
       description: The model's ask cut and nothing written; the generation's own request is refused (409). Answered off the app's thread. Refused (409) where none is running.
       responses:
@@ -1546,7 +1546,7 @@ paths:
       - $ref: "#/components/parameters/Card"
     get:
       operationId: exportCard
-      tags: [Codex]
+      tags: [Library]
       summary: A card as a file
       description: |
         The card as a file of `format`: the file it came as, with the fields
@@ -1578,7 +1578,7 @@ paths:
       - $ref: "#/components/parameters/Card"
     post:
       operationId: mergeCard
-      tags: [Codex]
+      tags: [Library]
       summary: Fold a card into another
       description: Its story characters follow, its name becomes an alias of `into`, its pictures follow `into`'s. Refused where one story holds characters linked to both.
       requestBody:
@@ -2444,7 +2444,7 @@ components:
     Prompt:
       { name: prompt, in: path, required: true, schema: { type: string }, description: "A prompt's prompts.toml key, as a story setting's `prompt_name` names it — one no tool owns: emulate_text_completion_prompt." }
     Card:
-      { name: card, in: path, required: true, schema: { type: integer }, description: "A codex card's id." }
+      { name: card, in: path, required: true, schema: { type: integer }, description: "A library card's id." }
     Picture:
       { name: name, in: path, required: true, schema: { type: string }, description: "The picture's file name, as a message's attachments or a card's pictures carry it." }
     IfMatch:
@@ -2549,7 +2549,7 @@ components:
 
     Card:
       type: object
-      description: One codex card whole — its name, aliases and tagline (one line for the reader, never sent to the model), the card's fields with their macros as written, the file it came from ("" for none), its pictures in order (the first the portrait), the story characters it is linked to, and when it was last written.
+      description: One library card whole — its name, aliases and tagline (one line for the reader, never sent to the model), the card's fields with their macros as written, the file it came from ("" for none), its pictures in order (the first the portrait), the story characters it is linked to, and when it was last written.
       properties:
         id: { type: integer }
         name: { type: string }
@@ -2577,7 +2577,7 @@ components:
 
     CardCheck:
       type: object
-      description: A card file read and vetted for the codex, nothing stored.
+      description: A card file read and vetted for the library, nothing stored.
       properties:
         name: { type: string, description: "The name the card would take — its own, or the one asked." }
         notes:
@@ -2589,7 +2589,7 @@ components:
           description: The picture's thumbnail, a JPEG, base64; null where the file carries none, or one the intake refuses.
           oneOf: [{ type: string, format: byte }, { type: "null" }]
         same_card:
-          description: The card the codex holds the file as already — importing it makes nothing; null where none.
+          description: The card the library holds the file as already — importing it makes nothing; null where none.
           oneOf: [{ $ref: "#/components/schemas/CardSummary" }, { type: "null" }]
         similar_cards:
           type: array
@@ -2628,7 +2628,7 @@ components:
 
     CardImport:
       type: object
-      description: What a card file became — the card, and whether it was made now (false where the codex held it already, or the reader said which card it is).
+      description: What a card file became — the card, and whether it was made now (false where the library held it already, or the reader said which card it is).
       properties:
         card: { $ref: "#/components/schemas/Card" }
         made: { type: boolean }
@@ -2653,7 +2653,7 @@ components:
 
     CardSummary:
       type: object
-      description: A card as the codex lists it.
+      description: A card as the library lists it.
       properties:
         id: { type: integer }
         name: { type: string }
@@ -2688,7 +2688,7 @@ components:
             - type: "null"
         history: { type: string, description: 'Their arc so far — the newest rollup a pass wrote, derived, no write; "" before the first.' }
         history_journal_id: { type: [integer, "null"], description: "The id of the journal record that arc was taken from — where a page says how old it is." }
-        card_id: { type: [integer, "null"], description: "The codex card it is linked to; null for none." }
+        card_id: { type: [integer, "null"], description: "The library card it is linked to; null for none." }
         card_name: { type: [string, "null"], description: "That card's name." }
         card_portrait:
           description: That card's portrait, its first picture; null for none.
@@ -3186,7 +3186,7 @@ components:
 
     ProfileFields:
       type: object
-      description: A character's profile, field by field — a codex card's, or a story character's copy of one.
+      description: A character's profile, field by field — a library card's, or a story character's copy of one.
       properties:
         description: { type: string }
         personality: { type: string }
@@ -3341,12 +3341,12 @@ components:
           description: For a file, its picture's thumbnail, a JPEG, base64; null for none.
           oneOf: [{ type: string, format: byte }, { type: "null" }]
         same_card:
-          description: For a file, the codex card it is already; null for none.
+          description: For a file, the library card it is already; null for none.
           oneOf: [{ $ref: "#/components/schemas/CardSummary" }, { type: "null" }]
         similar_cards:
           type: array
           items: { $ref: "#/components/schemas/CardSummary" }
-          description: For a file, the codex cards alike — of the same name or picture — the reader may say it is (`reuse`).
+          description: For a file, the library cards alike — of the same name or picture — the reader may say it is (`reuse`).
 
     StoryCardFetchCheck:
       description: A card read from a link and vetted for a story as a file is, nothing stored, and the file the link gave with the line its site shows it under — for the page to bring in as a card file.
@@ -3363,7 +3363,7 @@ components:
       properties:
         character_id: { type: integer, description: "The character the card became." }
         card_id:
-          description: The codex card it is linked to; null for a card the story alone holds.
+          description: The library card it is linked to; null for a card the story alone holds.
           oneOf: [{ type: integer }, { type: "null" }]
         line: { $ref: "#/components/schemas/Message" }
         greeting:
@@ -3373,7 +3373,7 @@ components:
 
     StoryCharacter:
       type: object
-      description: A story's character as the codex lists it.
+      description: A story's character as the library lists it.
       properties:
         story_id: { type: integer }
         story_label: { type: string, description: "The label a reader finds the story by." }

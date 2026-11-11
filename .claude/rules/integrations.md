@@ -38,7 +38,7 @@ search tool composes what the model reads.
 
 No card site is named outside `integrations/cards.py`, the one
 place a link becomes a card's file. What a link gives is always a card
-FILE, imported as a picked file is (`codex.cards.services.fetch_card`;
+FILE, imported as a picked file is (`library.cards.services.fetch_card`;
 a JSON card with its picture beside it packed into one CHARX,
 `formats.cards.pack_charx`), so no import learns a site — with, beside
 it, the line the site shows the card under where it has one, which a

@@ -5,7 +5,7 @@ from typing import Any
 
 from otaku.backend.api import Api
 from otaku.backend.app.settings.schemas import WebSettings as WebSettings
-from otaku.web.api._request import Ask, Route, changed, plain
+from otaku.web.api.request import Ask, Route, changed, plain
 
 
 def notifies(api: Api) -> bool:

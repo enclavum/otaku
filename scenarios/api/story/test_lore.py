@@ -1236,17 +1236,17 @@ class TestWarmUp:
 
 
 class TestCardLinks:
-    """A story's character linked to a codex card, or unlinked — nothing
+    """A story's character linked to a library card, or unlinked — nothing
     else on either changes — and the link a merge keeps."""
 
     def test_a_character_is_linked_and_unlinked(self, app: App) -> None:
         story = app.ensure_story()
         character = app.store.characters.add(story, "Mira", description="mine")
-        card = app.api.cards.create(name="Mira of the codex", description="the codex's").value
+        card = app.api.cards.create(name="Mira of the library", description="the library's").value
         linked = app.api.stories.characters.update(story, character, card_id=card.id).value
         assert (linked.card_id, linked.card_name, linked.description) == (
             card.id,
-            "Mira of the codex",
+            "Mira of the library",
             "mine",
         )
         assert app.api.cards.get(card.id).stories[0].character_id == character

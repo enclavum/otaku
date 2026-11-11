@@ -1,5 +1,5 @@
 """Character cards, as the page brings them into a story — a file's
-bytes, which go into the codex first, or a codex card, invited: read and
+bytes, which go into the library first, or a library card, invited: read and
 vetted for the story — `validate_only`, nothing stored, what the persona
 ask is drawn from — then brought in, the persona answered, in one
 request of its own. The page sends the file both times: nothing waits on
@@ -11,15 +11,15 @@ import base64
 from typing import Any
 
 from otaku.backend.api import Api
-from otaku.web.api._request import Ask, Created, Route, changed, plain, unqueued
+from otaku.web.api.request import Ask, Created, Route, changed, plain, unqueued
 from otaku.web.api.story.stories import expected_head, tagged
 
 
 def _create(api: Api, ask: Ask) -> Any:
     """The card in the body — `data`, the file's bytes as base64, and the
-    `file_name` it was picked as (`reuse` the codex card the reader says
-    it is, `tagline` a card made in the codex takes: a site's, the file
-    came from a link to), or `card_id`, a codex card — read for the story
+    `file_name` it was picked as (`reuse` the library card the reader says
+    it is, `tagline` a card made in the library takes: a site's, the file
+    came from a link to), or `card_id`, a library card — read for the story
     under the `name` the body asks, which an import must carry and a check
     may (the card's own answered where it does not). Vetted alone with
     `?validate_only=true`;

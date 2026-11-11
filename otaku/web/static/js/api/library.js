@@ -1,13 +1,13 @@
-/* THE CODEX as the page reaches it — the twin of `web.api.codex`, a section
+/* THE LIBRARY as the page reaches it — the twin of `web.api.library`, a section
    for each of its modules under the module's name, in the mirror's order.
    A section holds its resource's verbs; the facade (`index.js`) hangs each
    on its call path. */
 
-import { get, items, patch, post, query, remove } from "./_http.js";
+import { get, items, patch, post, query, remove } from "./http.js";
 
 // ---------- cards ----------
 
-/* The codex's character cards: the list (`query` finds a name, an alias or
+/* The library's character cards: the list (`query` finds a name, an alias or
    a tagline) and one card whole; a card made — `{name, …its fields}` by
    hand, `{data, file_name, name, reuse}` from a card file or a picture
    that holds none (the bytes as base64; vetted alone with `validateOnly`,

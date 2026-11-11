@@ -14,7 +14,7 @@ from collections.abc import Iterator
 from typing import TYPE_CHECKING, Any
 
 from otaku.backend.api import Api, HeadMoved
-from otaku.web.api._request import (
+from otaku.web.api.request import (
     Ask,
     Created,
     PreconditionRequired,
@@ -81,7 +81,7 @@ def _get(api: Api, ask: Ask) -> Tagged:
 
 def _create(api: Api, ask: Ask) -> Created:
     """A story, made at once: its title, its premise, or neither — and
-    the codex cards it starts with (`card_ids`, in pick order),
+    the library cards it starts with (`card_ids`, in pick order),
     `card_pictures` the cards whose portraits ride, `persona` what their
     `{{user}}` binds to."""
     made = api.stories.create(

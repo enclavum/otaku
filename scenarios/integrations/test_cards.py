@@ -104,8 +104,8 @@ def _cards() -> Cards:
 
 
 def _card_file(link: str) -> bytes:
-    """The card file the link gives, as the codex imports it: a JSON card
+    """The card file the link gives, as the library imports it: a JSON card
     and the picture beside it packed into one CHARX
-    (`codex.cards.services.fetch_card`)."""
+    (`library.cards.services.fetch_card`)."""
     got = _cards().fetch(link, user_agent=USER_AGENT)
     return pack_charx(got.data, got.picture) if got.picture is not None else got.data

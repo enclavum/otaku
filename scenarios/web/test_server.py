@@ -25,7 +25,7 @@ import pytest
 from otaku.backend.api import Layout
 from otaku.backend.app.models.services import PARAMETERS, THINK_MENU
 from otaku.backend.app.paths import Paths
-from otaku.backend.codex.cards.services import NEW_CARD_NAME
+from otaku.backend.library.cards.services import NEW_CARD_NAME
 from otaku.integrations import SupportDesk
 from otaku.settings import models as models_file
 from otaku.store.files import Owner
@@ -49,7 +49,7 @@ class TestServing:
     def test_the_client_is_served_from_its_own_directory(self, page: Page) -> None:
         # The page's modules live in folders of their own; a nested one is
         # served as any script is.
-        for module in ("/js/api/index.js", "/js/api/_http.js", "/js/api/story.js"):
+        for module in ("/js/api/index.js", "/js/api/http.js", "/js/api/story.js"):
             assert page.status(module) == 200, module
             assert "javascript" in page.headers(module)["content-type"], module
 
@@ -1407,9 +1407,9 @@ class TestPictures:
         assert page.status("/api/pictures/pic-0001-20260101-deadbeef.jpg/thumbnail") == 404
 
 
-class TestTheCodexOverTheWire:
+class TestTheLibraryOverTheWire:
     """All characters at its paths: a card made three ways — by hand, from
-    a card file (201 where one is made, 200 where the codex held it), from
+    a card file (201 where one is made, 200 where the library held it), from
     a story's character — vetted, corrected, merged and deleted, a picture
     added, the unlinked listed; a story's character linked by `card_id`,
     and a story started with cards. A card's id is digits, as every row

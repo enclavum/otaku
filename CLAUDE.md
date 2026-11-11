@@ -61,7 +61,7 @@ exists, a checkout's `data/`, `~/.otaku` — in that order
 
 The code's layout is `docs/code_structure.md`: the layers and what each
 may import, the backend's resource folders — each one's resources,
-schemas and services — and the mirror of `app`, `codex` and `story` in
+schemas and services — and the mirror of `app`, `library` and `story` in
 three places, the machinery, each frontend's door,
 the terminal's, the web's and the page's layouts, how the two frontends'
 parts correspond, and a call followed from either frontend down to the
@@ -247,6 +247,4 @@ their layer: a resource folder holds its resource classes in
 A name is protected (`_leading_underscore`) when nothing outside its
 module uses it — constants included — so a reader knows what they may
 use and a rename stays local; a hook for subclasses is declared on its
-base, so the extension surface is visible in one place. The protected
-module and the protected member are `docs/code_structure.md`'s
-("Protected names").
+base, so the extension surface is visible in one place.

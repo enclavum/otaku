@@ -7,7 +7,7 @@ undo is `set_head` (abandoned turns stay in the tree as siblings),
 regenerate is a `set_head` + `append` that diverges into a sibling.
 
 `fork` deep-copies a story through the cut — messages, surviving scenes,
-their journals, and the cast, ids remapped, each character's codex link
+their journals, and the cast, ids remapped, each character's library link
 kept — so every story is fully self-contained. A picture is the one
 thing not copied: the message names it and the files folder holds it
 once (`store.pictures.Attachment`), so a fork shares it by reference, and

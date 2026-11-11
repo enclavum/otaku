@@ -1,4 +1,4 @@
-"""The codex's character cards, as the page asks for them: the list and
+"""The library's character cards, as the page asks for them: the list and
 one card whole, a card made — by hand, from a card file or a picture the
 page uploads (vetted first with `validate_only`, nothing stored, then sent
 again to import: nothing waits on the server between the two), from a
@@ -11,8 +11,8 @@ import base64
 from typing import Any
 
 from otaku.backend.api import UNCHANGED, Api, Unchanged
-from otaku.backend.codex.cards.schemas import RawFile
-from otaku.web.api._request import Ask, Created, Route, changed, plain, unqueued
+from otaku.backend.library.cards.schemas import RawFile
+from otaku.web.api.request import Ask, Created, Route, changed, plain, unqueued
 
 
 @unqueued

@@ -2222,7 +2222,7 @@ button.otk-ruler__cell:not(:disabled):hover .otk-ruler__mark { background: var(-
 .otk-empty__hint { font-family: var(--otk-font-mono); font-size: var(--otk-size-mono-sm); letter-spacing: 0.04em; color: var(--otk-faint); }
 
 /* =============================================================================
-   ALL CHARACTERS — the codex's cards. Gallery or list on the left, the
+   ALL CHARACTERS — the library's cards. Gallery or list on the left, the
    stories' unlinked characters in a foldable column on the right, the open
    card as a sheet centred over both.
    ========================================================================== */
@@ -2508,7 +2508,7 @@ button.otk-ruler__cell:not(:disabled):hover .otk-ruler__mark { background: var(-
 /* and whether that picture rides to the model, in the margin */
 .otk-margin__switch { margin: 10px 0 0; display: flex; align-items: center; gap: 10px; font-family: var(--otk-font-prose); font-size: var(--otk-size-note); color: var(--otk-body); }
 
-/* the Cast tab: a character linked to a codex card, the way to its card
+/* the Cast tab: a character linked to a library card, the way to its card
    after the name */
 .otk-card-open { position: relative; top: -1px; display: inline-flex; margin-left: 10px; vertical-align: baseline; color: var(--otk-faint); }
 .otk-card-open:hover, .otk-card-open:focus-visible { color: var(--otk-ink); }
@@ -2522,7 +2522,7 @@ button.otk-ruler__cell:not(:disabled):hover .otk-ruler__mark { background: var(-
 .otk-picsend__thumb { position: relative; overflow: hidden; width: 30px; height: 40px; flex: none; border: var(--otk-hair) solid var(--otk-line-soft); background: repeating-linear-gradient(135deg, var(--otk-band) 0 5px, var(--otk-well) 5px 10px); }
 .otk-picsend__text { flex: 1; font-family: var(--otk-font-prose); font-size: var(--otk-size-note); color: var(--otk-body); }
 
-/* the card picker, and the codex card a dialog brings in, where a file
+/* the card picker, and the library card a dialog brings in, where a file
    would be dropped */
 .otk-pick { display: flex; flex-direction: column; max-height: 300px; overflow-y: auto; border-top: var(--otk-hair) solid var(--otk-line-soft); border-bottom: var(--otk-hair) solid var(--otk-line-soft); }
 /* a row keeps its height — the list scrolls rather than squeeze them —

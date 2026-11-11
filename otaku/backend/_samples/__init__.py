@@ -1,7 +1,7 @@
 """The sample stories a first launch lands, shipped in this folder as
 the package's own data: each document, its pictures in `images/` and the
 cards its characters become (`cards.toml`), seeded through the app's own
-import, intake and codex — no pass runs and no model is called. The
+import, intake and library — no pass runs and no model is called. The
 launch calls `seed` on a database created from scratch."""
 
 import re

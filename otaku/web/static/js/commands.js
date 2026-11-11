@@ -99,8 +99,8 @@ export async function openTab(tab) {
 }
 
 /** The contents row that is a screen of the page's own: Characters,
-    the codex's cards — no command yet, the terminal's screen to come. */
-export async function openCodex() {
+    the library's cards — no command yet, the terminal's screen to come. */
+export async function openLibrary() {
   try {
     await openCharacters();
   } catch (e) {
@@ -134,7 +134,7 @@ async function newStory() {
 }
 
 async function importStory() {
-  /* The imported story lands in the library the reader is looking at, so
+  /* The imported story lands among the stories the reader is looking at, so
      the list is asked again and left on what just arrived. */
   await importDocument();
   if (popups.get("/stories")?.open) await openStories("", { selectId: held.story() });

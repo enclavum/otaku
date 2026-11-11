@@ -1,8 +1,8 @@
-"""The codex's character cards as a frontend reaches them
+"""The library's character cards as a frontend reaches them
 (`CardsResource`): listed, in the reader's order, and read; made by
 hand, from a card file or a picture that holds none — or, asked to
 validate only, the file read and vetted and nothing stored, with the
-cards the codex may already hold it as — or from a story's character,
+cards the library may already hold it as — or from a story's character,
 promoted and linked to it, its copies in forked stories with it where
 asked (and vetted first, to count them), each going last; corrected,
 moved in the order, its pictures ordered and removed; deleted. A card
@@ -12,7 +12,7 @@ its pictures (`CardGenerationResource`), a card as a file
 (`CardExportResource`), a card folded into another
 (`CardMergesResource`), and every story's character no card claims
 (`UnlinkedResource`). The work is the domain's
-(`codex.cards.services`); this answers what stands after it.
+(`library.cards.services`); this answers what stands after it.
 """
 
 from __future__ import annotations
@@ -23,8 +23,9 @@ from typing import Literal, overload
 from otaku.backend.app.core.services import App
 from otaku.backend.app.pictures.services import RawFile
 from otaku.backend.base import UNCHANGED, Changed, Resource, Unchanged, any_thread
-from otaku.backend.codex.cards import services as domain_cards
-from otaku.backend.codex.cards.schemas import (
+from otaku.backend.errors import Invalid
+from otaku.backend.library.cards import services as domain_cards
+from otaku.backend.library.cards.schemas import (
     Card,
     CardCheck,
     CardExport,
@@ -35,13 +36,12 @@ from otaku.backend.codex.cards.schemas import (
     StoryCharacter,
     as_card_summary,
 )
-from otaku.backend.errors import Invalid
 from otaku.context.cards import CharacterProfile
 from otaku.store import schema
 
 
 class CardsResource(Resource):
-    """/cards — the codex's character cards, each by its id."""
+    """/cards — the library's character cards, each by its id."""
 
     def __init__(self, app: App) -> None:
         super().__init__(app)
@@ -62,7 +62,7 @@ class CardsResource(Resource):
         ]
 
     def get(self, card_id: int) -> Card:
-        """One card whole. Raises NotFound for a card the codex does not
+        """One card whole. Raises NotFound for a card the library does not
         hold."""
         return _card(self._app, domain_cards.get_card(self._app, card_id))
 
@@ -149,7 +149,7 @@ class CardsResource(Resource):
         fields. From a card FILE's bytes (`data`, the `file_name` it was
         picked as, `name` the one it is made under — asked of an import,
         and on a check vetted where given, the file's own answered where
-        not): a file the codex holds already makes nothing and answers
+        not): a file the library holds already makes nothing and answers
         that card, `reuse` names the
         card the reader says it is, and otherwise a card is made, the
         picture the file carries its portrait — a PNG's own, a CHARX's
@@ -261,7 +261,7 @@ class CardsResource(Resource):
         before that card, or last for None. Raises Refused for nothing to
         change, an emptied name, a tagline of more than one line, a
         reminder's depth below 1, an order that is not the card's
-        pictures each once, and a card to go before that the codex does
+        pictures each once, and a card to go before that the library does
         not hold, or is this one — nothing written."""
         given = {
             "description": description,
@@ -307,13 +307,13 @@ class CardsResource(Resource):
         return Changed(self.get(card_id), " ".join(said))
 
     def delete(self, card_id: int) -> Changed[None]:
-        """A card removed from the codex, its pictures with it; the story
+        """A card removed from the library, its pictures with it; the story
         characters linked to it stay, unlinked and otherwise untouched."""
         return Changed(None, domain_cards.delete_card(self._app, card_id))
 
 
 class CardFetchesResource(Resource):
-    """/cards/fetches — a card fetched from a link into the codex."""
+    """/cards/fetches — a card fetched from a link into the library."""
 
     @overload
     def create(self, *, url: str, validate_only: Literal[False] = False) -> Changed[CardImport]: ...
@@ -328,7 +328,7 @@ class CardFetchesResource(Resource):
         """The card a link gives — a card site's character page, or the
         file's own link, a picture alone included — fetched and
         imported as a card file is (`CardsResource.create`): a card the
-        codex holds already makes nothing and answers that card. With
+        library holds already makes nothing and answers that card. With
         `validate_only`, fetched and vetted, nothing stored, and
         answered with the file and the site's tagline too
         (`CardFetchCheck`), for the import to send as a card file — so
@@ -385,7 +385,7 @@ class CardGenerationResource(Resource):
         and greeting replaced, its name while it is still `NEW_CARD_NAME`.
         Safe from any thread, and slow
         on purpose: the model is asked off the app's thread, the card read
-        and written on it. Raises NotFound for a card the codex does not
+        and written on it. Raises NotFound for a card the library does not
         hold; Invalid for a language that is no short line; Conflict while
         no model is in use, the model cannot see pictures, or the card has
         none; Unavailable for what the engine refuses and an answer that
@@ -413,7 +413,7 @@ class CardExportResource(Resource):
         the file it came as, with the fields otaku changed laid over it,
         or as it came (`original`), or the card written whole where it
         keeps none — named after the card. Saving it is the frontend's.
-        Raises NotFound for a card the codex does not hold, Invalid for a
+        Raises NotFound for a card the library does not hold, Invalid for a
         format that is none of them, Conflict for a PNG of a card with no
         portrait, and the file it came as of one that keeps none."""
         exported = domain_cards.export_card(self._app, card_id, format)

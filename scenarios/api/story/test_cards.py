@@ -24,7 +24,7 @@ import pytest
 from PIL import Image
 
 from otaku.backend.api import HeadMoved, Refused
-from otaku.backend.codex.cards.schemas import RawFile
+from otaku.backend.library.cards.schemas import RawFile
 from otaku.backend.story import request
 from otaku.store.pictures import Attachment
 from scenarios.support.harness import App
@@ -64,7 +64,7 @@ class TestImport:
         assert "name" not in data  # the row keeps it, and a rename changes the row
         assert data["file_name"] == "seraphina.png"
 
-    def test_a_bare_picture_is_refused_here_and_the_codex_left_alone(self, app: App) -> None:
+    def test_a_bare_picture_is_refused_here_and_the_library_left_alone(self, app: App) -> None:
         # A picture alone makes a card in All characters only.
         with pytest.raises(Refused):
             app.api.stories.cards.create(
@@ -150,20 +150,20 @@ class TestImport:
         assert len(app.store.characters.list(story_id)) == 1
 
 
-class TestThroughTheCodex:
+class TestThroughTheLibrary:
     """A card file brought into a story goes into All characters first:
-    the story's character is a copy of the codex card, linked to it, and
-    a file the codex holds already is the same card again."""
+    the story's character is a copy of the library card, linked to it, and
+    a file the library holds already is the same card again."""
 
-    def test_an_import_keeps_the_card_in_the_codex_linked(self, app: App) -> None:
+    def test_an_import_keeps_the_card_in_the_library_linked(self, app: App) -> None:
         app.play(f"/card {SERAPHINA}")
         (card,) = app.api.cards.list()
         (character,) = app.store.characters.list(app.story_id)
         assert (card.name, card.story_count) == ("Seraphina", 1)
         assert character.card_id == card.id
-        assert len(card.pictures) == 1  # the PNG's picture, kept by the codex
+        assert len(card.pictures) == 1  # the PNG's picture, kept by the library
 
-    def test_a_charx_brings_every_picture_into_the_codex_each_of_its_kind(self, app: App) -> None:
+    def test_a_charx_brings_every_picture_into_the_library_each_of_its_kind(self, app: App) -> None:
         story = app.ensure_story()
         brought = app.api.stories.cards.create(
             story,
@@ -195,7 +195,7 @@ class TestThroughTheCodex:
         (card,) = app.api.cards.list()
         assert brought.card_id == card.id and card.story_count == 2
 
-    def test_a_moved_head_writes_nothing_not_even_the_codex(self, app: App) -> None:
+    def test_a_moved_head_writes_nothing_not_even_the_library(self, app: App) -> None:
         story = app.ensure_story()
         with pytest.raises(HeadMoved):
             app.api.stories.cards.create(
@@ -208,7 +208,7 @@ class TestThroughTheCodex:
             )
         assert app.api.cards.list() == []
 
-    def test_the_check_says_what_the_codex_holds(self, app: App) -> None:
+    def test_the_check_says_what_the_library_holds(self, app: App) -> None:
         held = app.api.cards.create(data=SERAPHINA.read_bytes(), file_name="s.png").value.card
         story = app.ensure_story()
         check = app.api.stories.cards.create(
@@ -218,7 +218,7 @@ class TestThroughTheCodex:
         assert check.has_picture
 
     def test_the_file_the_reader_says_a_card_is_brings_that_card_in(self, app: App) -> None:
-        echo = app.api.cards.create(name="Echo", description="the codex's own").value
+        echo = app.api.cards.create(name="Echo", description="the library's own").value
         story = app.ensure_story()
         brought = app.api.stories.cards.create(
             story,
@@ -231,7 +231,7 @@ class TestThroughTheCodex:
         ).value
         assert brought.card_id == echo.id
         (character,) = app.store.characters.list(story)
-        assert tomllib.loads(character.profile)["description"] == "the codex's own"
+        assert tomllib.loads(character.profile)["description"] == "the library's own"
 
     def test_the_check_shows_the_files_picture_small(self, app: App) -> None:
         check = app.api.stories.cards.create(
@@ -252,7 +252,7 @@ class TestThroughTheCodex:
         (card,) = app.api.cards.list()
         assert card.tagline == "A voice in the hills."
 
-    def test_a_file_kept_in_the_story_alone_leaves_the_codex_untouched(self, app: App) -> None:
+    def test_a_file_kept_in_the_story_alone_leaves_the_library_untouched(self, app: App) -> None:
         story = app.ensure_story()
         brought = app.api.stories.cards.create(
             story,
@@ -316,7 +316,7 @@ class TestTheName:
         assert app.store.stories.get_messages(own)[0].body == "/card s.png"
         assert app.store.stories.get_messages(other)[0].body == "/card s.png Sera"
         (card,) = app.api.cards.list()
-        assert card.name == "Seraphina"  # the codex keeps the card's own
+        assert card.name == "Seraphina"  # the library keeps the card's own
 
 
 class TestFromALink:
@@ -352,7 +352,7 @@ class TestFromALink:
 
 
 class TestInvite:
-    """A codex card brought into a story as it stands: the typed row, a
+    """A library card brought into a story as it stands: the typed row, a
     character holding a copy of its fields, linked to it, its greeting."""
 
     def test_an_invite_is_the_row_the_linked_character_and_the_greeting(self, app: App) -> None:
@@ -577,7 +577,7 @@ class TestWhatACardInjects:
         app.api.stories.cards.create(
             story, card_id=card.value.id, name=card.value.name, persona="Alex", expected_head=None
         )
-        app.api.cards.update(card.value.id, reminder="Songs.")  # the codex's, not the story's
+        app.api.cards.update(card.value.id, reminder="Songs.")  # the library's, not the story's
         (character,) = app.store.characters.list(story)
         app.store.characters.set_profile(
             character.id, character.profile.replace("Riddles.", "Rhymes.")
@@ -651,7 +651,7 @@ class TestExtraction:
 
 
 def _invited(app: App, **fields: str) -> tuple[int, int]:
-    """A codex card with `fields`, invited into a new story for Alex; the
+    """A library card with `fields`, invited into a new story for Alex; the
     story and the character it became."""
     card = app.api.cards.create(name="Mira", **{"description": "A thief.", **fields}).value.id
     story = app.ensure_story()

@@ -44,8 +44,8 @@ class Scene(Schema):
 
 
 class ProfileFields(Schema):
-    """A story character's profile, field by field — every field a codex
-    card has (`codex.cards.Card`), an empty one empty — what its TOML
+    """A story character's profile, field by field — every field a library
+    card has (`library.cards.Card`), an empty one empty — what its TOML
     (`Character.profile`) is written from, and corrected by.
     `context.cards.CharacterProfile` less `name` and `file_name`: the
     fields a reader writes, so an answer reads what a correction sends
@@ -71,7 +71,7 @@ class Character(Schema):
     one the extractor made) and field by field, its arc so far
     — the newest non-empty rollup, "" before a pass has written one — and
     the id of the journal record it was taken from (where a frontend says
-    how old it is), the codex card it is linked to, that card's name and
+    how old it is), the library card it is linked to, that card's name and
     its portrait (None for none), whether the card row that brought it in
     on the current timeline carries that picture (None where none did),
     who made it — a card's, the card alone, no model

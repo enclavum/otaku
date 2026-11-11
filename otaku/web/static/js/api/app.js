@@ -3,7 +3,7 @@
    mirror's order. A section holds its resource's verbs; the facade
    (`index.js`) hangs each on its call path. */
 
-import { get, items, patch, post, query, segment } from "./_http.js";
+import { get, items, patch, post, query, segment } from "./http.js";
 
 // ---------- core ----------
 

@@ -1,10 +1,10 @@
-"""All characters: the codex's cards — made by hand, from a card file or
+"""All characters: the library's cards — made by hand, from a card file or
 a bare picture, or from a story's character; read, listed, corrected,
 given pictures, written from them by the model in use, exported as a
 card file, merged and deleted — and the stories' characters no card
 claims.
 
-A card is the codex's own: a story's character links to one and holds a
+A card is the library's own: a story's character links to one and holds a
 copy of its fields, so nothing here changes what a story sends. The
 fixtures are SillyTavern's own bundled Seraphina (a real PNG card, its
 picture inside) and a minimal JSON one, Echo.
@@ -23,9 +23,9 @@ import pytest
 from PIL import Image
 
 from otaku.backend.api import Conflict, Invalid, NotFound, Refused
-from otaku.backend.codex.cards.schemas import RawFile
-from otaku.backend.codex.cards.services import NEW_CARD_NAME
 from otaku.backend.formats.cards import pack_charx, read_assets, read_card
+from otaku.backend.library.cards.schemas import RawFile
+from otaku.backend.library.cards.services import NEW_CARD_NAME
 from otaku.store.pictures import CardPictureKind
 from otaku.store.schema import Message
 from scenarios.support import server as scripted
@@ -132,7 +132,7 @@ class TestCards:
 
 
 class TestOrder:
-    """The reader's own order of the codex: a card made goes last, and a
+    """The reader's own order of the library: a card made goes last, and a
     card moves just before another, or last."""
 
     def test_a_card_goes_just_before_another_or_last(self, app: App) -> None:
@@ -677,8 +677,8 @@ class TestPromote:
         linked = [app.store.characters.list(each)[0].card_id for each in (story, fork, again)]
         assert linked == [card.id] * 3
 
-    def test_a_promotion_keeps_the_storys_persona_out_of_the_codex(self, app: App) -> None:
-        card = app.api.cards.create(name="Mira", description="the codex's").value
+    def test_a_promotion_keeps_the_storys_persona_out_of_the_library(self, app: App) -> None:
+        card = app.api.cards.create(name="Mira", description="the library's").value
         story = app.ensure_story()
         app.api.stories.cards.create(
             story, card_id=card.id, name=card.name, persona="Alex", expected_head=None
@@ -687,7 +687,7 @@ class TestPromote:
         app.api.stories.characters.update(story, character.id, card_id=None)
         made = app.api.cards.create(story_id=story, character_id=character.id).value
         assert "Alex" not in app.store.cards.get(made.id).profile
-        assert made.description == "the codex's"
+        assert made.description == "the library's"
 
 
 class TestUnlinked:

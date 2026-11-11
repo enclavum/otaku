@@ -1,5 +1,5 @@
 """The pictures a row carries, as its JSON column records them: a
-turn's (`Attachment`, `messages.attachments`) and a codex card's, each of
+turn's (`Attachment`, `messages.attachments`) and a library card's, each of
 its kind (`CardPicture`, `cards.pictures`). Both are a file in the folder
 beside the database (`store.files`) and its measure, which they share
 (`_Picture`); neither stands for the other."""
@@ -100,7 +100,7 @@ class CardPictureKind(Enum):
 
 @dataclass(frozen=True)
 class CardPicture(_Picture):
-    """One of a codex card's pictures, as the `cards.pictures` column
+    """One of a library card's pictures, as the `cards.pictures` column
     records it: a picture, what it shows, and the name its card file gave
     it ("" for none — a picture added by hand, a card file's one
     picture). A picture recorded before kinds were reads as a portrait,

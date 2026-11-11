@@ -1,6 +1,6 @@
-"""The codex's character cards: a character as the reader keeps it across
+"""The library's character cards: a character as the reader keeps it across
 stories. A card is made by hand, from a card file — its picture kept, and
-a file the codex already holds found again rather than made twice — or
+a file the library already holds found again rather than made twice — or
 from a story's character, promoted and linked to it — its copies in the
 stories forks join its own to with it, where the reader says so; read and listed
 in the reader's own order — a card made goes last — corrected, moved in
@@ -11,8 +11,8 @@ links. A card's fields are its `CharacterProfile`, kept as the TOML
 it shows of the stories it reads through the store, never through
 the story's services, which stand above it.
 
-A picture that holds no card comes into the codex as a blank card, the
-picture its portrait — the codex's door alone, never a story's — and a
+A picture that holds no card comes into the library as a blank card, the
+picture its portrait — the library's door alone, never a story's — and a
 card's pictures are where the model in use writes it from: its tagline,
 description, personality, scenario and greeting, and its name while it
 is still `NEW_CARD_NAME` (`generate_card`).
@@ -21,7 +21,7 @@ A card file comes from a link too — a card site's character page or the
 file's own link — fetched into memory (`fetch_card`) and imported
 as any file is, by either door.
 
-A card file is the codex's ALREADY when the digest of the card it holds —
+A card file is the library's ALREADY when the digest of the card it holds —
 its fields as read, the file's name left out — is among a card's
 `digests`; a picture alone, when the digest of the picture is (a blank
 card keeps its picture's): the import makes nothing then and answers
@@ -145,7 +145,7 @@ _NO_GENERATION = "No generation is running."
 
 @dataclass(frozen=True)
 class StoryCharacter:
-    """A story's character as the codex lists it: the story it is in and
+    """A story's character as the library lists it: the story it is in and
     the label a reader finds that story by, the character, and how many
     journal rows it has, on any of the story's timelines."""
 
@@ -157,10 +157,10 @@ class StoryCharacter:
 
 @dataclass(frozen=True)
 class CheckedCardFile:
-    """A card file read for the codex, nothing stored: the profile the
+    """A card file read for the library, nothing stored: the profile the
     card would be made of (under the name asked, where one is), what reading it noted,
     whether it carries a picture and that picture's thumbnail (None where
-    it has none, or the intake refuses it), the card the codex already
+    it has none, or the intake refuses it), the card the library already
     holds it as (None for none), and the cards alike the reader may say
     it is, each with why (`alike`, by card id: "Same name", "Same
     picture", or both)."""
@@ -188,7 +188,7 @@ def list_cards(app: App, *, query: str = "") -> tuple[Card, ...]:
 
 
 def get_card(app: App, card_id: int) -> Card:
-    """One card. Raises NotFound for a card the codex does not hold."""
+    """One card. Raises NotFound for a card the library does not hold."""
     card = app._store.cards.get(card_id)
     if card is None:
         raise NotFound(_NO_SUCH_CARD)
@@ -282,7 +282,7 @@ def move_card(app: App, card_id: int, *, before: int | None) -> str:
 def check_move(app: App, card_id: int, *, before: int | None) -> Card:
     """The card a move would put just before `before` (None: last),
     nothing written — so a write that also corrects it is refused whole.
-    Raises NotFound for either card not in the codex, and Refused for a
+    Raises NotFound for either card not in the library, and Refused for a
     card put before itself."""
     card = get_card(app, card_id)
     if before == card_id:
@@ -293,7 +293,7 @@ def check_move(app: App, card_id: int, *, before: int | None) -> Card:
 
 
 def delete_card(app: App, card_id: int) -> str:
-    """A card removed from the codex — its pictures with it, its story
+    """A card removed from the library — its pictures with it, its story
     characters unlinked and otherwise untouched — and the sentence."""
     card = get_card(app, card_id)
     linked = len({row.story_id for row in app._store.characters.list_linked(card_id)})
@@ -356,7 +356,7 @@ def story_profile(character: Character) -> CharacterProfile | None:
 
 def corrected_profile(profile: CharacterProfile, changes: Mapping[str, Any]) -> CharacterProfile:
     """A profile with the reader's corrections laid over it, by field name
-    (`FIELDS`) — a codex card's, or a story's copy of one. Raises Refused
+    (`FIELDS`) — a library card's, or a story's copy of one. Raises Refused
     for a field a card has not and a reminder's depth below 1."""
     unknown = sorted(set(changes) - set(FIELDS))
     if unknown:
@@ -365,7 +365,7 @@ def corrected_profile(profile: CharacterProfile, changes: Mapping[str, Any]) -> 
 
 
 def _checked_profile(profile: CharacterProfile) -> CharacterProfile:
-    """A profile as the reader wrote it — a codex card's, or a story's
+    """A profile as the reader wrote it — a library card's, or a story's
     copy of one — refused where a number is out of its range: a
     reminder goes before one of the reader's messages, the newest 1."""
     if type(profile.reminder_depth) is not int or profile.reminder_depth < 1:
@@ -414,9 +414,9 @@ def check_card_file(
     name: str | None = None,
     allow_bare_picture: bool = False,
 ) -> CheckedCardFile:
-    """A card file read for the codex, nothing stored: the card it holds
+    """A card file read for the library, nothing stored: the card it holds
     — under `name`, where one is asked — and what reading it noted,
-    whether it carries a picture, and the cards the codex may already
+    whether it carries a picture, and the cards the library may already
     hold it as — or, with `allow_bare_picture`, a picture that holds no
     card as the blank card it would make, the picture vetted by the one
     intake. Raises Refused for a file that is no card, nor a picture
@@ -456,7 +456,7 @@ def check_card_file(
 
 
 def similar_note(checked: CheckedCardFile) -> str:
-    """What a card file the codex imports says of the cards alike — it is
+    """What a card file the library imports says of the cards alike — it is
     made beside them — as a sentence; "" for none."""
     if not checked.similar_cards:
         return ""
@@ -514,7 +514,7 @@ def import_card_file(
     tagline: str = "",
     allow_bare_picture: bool = False,
 ) -> tuple[int, bool, str]:
-    """A card file into the codex — the card it is there, whether it was
+    """A card file into the library — the card it is there, whether it was
     made now, and the sentence: prepared on the caller's thread
     (`prepare_card_file`), then stored as one unit on the app's
     (`store_card_file`), so a card of many pictures holds the app's
@@ -569,9 +569,9 @@ def store_card_file(
     reuse: int | None = None,
     tagline: str = "",
 ) -> tuple[int, bool, str]:
-    """A prepared card file into the codex — the card it is there, whether
+    """A prepared card file into the library — the card it is there, whether
     it was made now, and the sentence; on the app's thread. A file the
-    codex holds already makes nothing; `reuse` names the card the reader
+    library holds already makes nothing; `reuse` names the card the reader
     says it is, which notes the file's digest. Otherwise a card is made —
     under `name`, its own where none is asked, `tagline` its own (a
     site's, the file came from a link to) — the file kept as it came,
@@ -579,7 +579,7 @@ def store_card_file(
     its kind; a picture the intake refused is left out, and the sentence
     says so. A picture alone makes a blank card — under `name`, else
     `NEW_CARD_NAME` — the picture its portrait. Raises Refused for a
-    `reuse` the codex does not hold."""
+    `reuse` the library does not hold."""
     data = prepared.data
     if prepared.bare is not None:
         known = _PICTURE_DIGEST + _whole_digest(prepared.bare.data)
@@ -701,7 +701,7 @@ def export_card(app: App, card_id: int, written: str) -> ExportedFile:
     it came as, with the fields otaku changed laid over it — or that file
     as it came, `original` — or, with no file kept, the card written
     whole (`formats.cards.write_card`). Its name is the card's. Raises
-    NotFound for a card the codex does not hold, Invalid for a kind that
+    NotFound for a card the library does not hold, Invalid for a kind that
     is none of the formats, Conflict for a PNG of a card with no portrait
     and an original it keeps none of."""
     card = get_card(app, card_id)
@@ -842,7 +842,7 @@ def generate_card(app: App, card_id: int, *, language: str = DEFAULT_LANGUAGE) -
     thread, and slow on purpose: the card is read and written on the
     app's thread (`App.run`), the model asked off it — until
     `cancel_generation`, which cuts the ask and writes nothing. Raises
-    NotFound for a card the codex does not hold; Invalid for a language
+    NotFound for a card the library does not hold; Invalid for a language
     that is no short line; Conflict while no model is in use, the model
     cannot see pictures, the card has none or is being written already,
     and for a generation cancelled; Unavailable for what the engine

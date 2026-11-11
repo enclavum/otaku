@@ -9,7 +9,7 @@ import base64
 from typing import Any
 
 from otaku.backend.api import Api, ModelRef, ModelRole
-from otaku.web.api._request import Ask, Route, changed, plain, unqueued
+from otaku.web.api.request import Ask, Route, changed, plain, unqueued
 
 
 def _update(api: Api, ask: Ask) -> dict[str, Any]:

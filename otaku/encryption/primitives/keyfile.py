@@ -5,7 +5,7 @@ import os
 import secrets
 from pathlib import Path
 
-from otaku.encryption._primitives.aead import EncryptionError
+from otaku.encryption.primitives.aead import EncryptionError
 
 
 def read(path: Path, length: int) -> bytes:

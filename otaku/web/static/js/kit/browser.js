@@ -462,7 +462,7 @@ export function editable(
   /* Answers whether the field is FINISHED: a refusal is reported and
      leaves it open with the words still in it, which a write that did
      not happen must never cost. `save` returns the backend's answer for
-     exactly that — a refusal RESOLVES (the client, `api/_http.js`, hands
+     exactly that — a refusal RESOLVES (the client, `api/http.js`, hands
      it back with the flag), it does not throw, and reading the flag here
      is what keeps the promise. The
      save callbacks skip their redraw on a refusal for the same reason:

@@ -136,11 +136,11 @@ def _capture(url: str) -> dict[str, Any]:
         },
         "river": _story(url, river),
         "tour": _story(url, tour),
-        "codex": _codex(url),
+        "library": _library(url),
     }
 
 
-def _codex(url: str) -> dict[str, Any]:
+def _library(url: str) -> dict[str, Any]:
     """Characters as the page reads it — the cards as listed, each one
     whole, and the stories' characters no card claims."""
     cards = _get(f"{url}/api/cards")[1]["items"]
@@ -214,7 +214,7 @@ def _copy_pictures(fixtures: dict[str, Any], root: Path) -> None:
     pictures = [
         p for message in fixtures["river"]["messages"] for p in message.get("attachments") or []
     ]
-    pictures += [p for card in fixtures["codex"]["card"].values() for p in card["pictures"]]
+    pictures += [p for card in fixtures["library"]["card"].values() for p in card["pictures"]]
     for picture in pictures:
         stem = Path(picture["file"]).stem
         for stored in (picture["file"], f"{stem}-thumb.jpg"):

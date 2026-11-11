@@ -93,13 +93,13 @@ const state = {
   providerCapabilities: null,
   usage: [], // {story, purpose, prompt, completion, seconds}
   status: "", // the worker's one line
-  cards: new Map(), // id → a codex card, as `Card` minus the stories it is in; in the reader's order
+  cards: new Map(), // id → a library card, as `Card` minus the stories it is in; in the reader's order
   nextCard: 1,
   cardDigests: new Map(), // id → the digests of the card files it was made from
 };
 
 export function seed(fixtures) {
-  const { app, river, tour, codex } = fixtures;
+  const { app, river, tour, library } = fixtures;
   state.version = app.app.version;
   state.launch_facts = { notices: [], hint: app.app.launch_facts.hint, newer_version: "" };
   state.settings = structuredClone(app.settings);
@@ -137,8 +137,8 @@ export function seed(fixtures) {
   // The samples' cards, as a fresh install keeps them, in its order (the
   // list's): the stories they are in are read off the casts, as the store
   // reads them.
-  for (const { id } of codex.cards) {
-    const row = structuredClone(codex.card[String(id)]);
+  for (const { id } of library.cards) {
+    const row = structuredClone(library.card[String(id)]);
     delete row.stories;
     state.cards.set(id, row);
     state.nextCard = Math.max(state.nextCard, id + 1);
@@ -799,7 +799,7 @@ function familyOf(id) {
   return [...seen].filter((other) => other !== id && state.stories.has(other)).sort((a, b) => a - b);
 }
 
-/* A story made at once — and, given codex cards (`cards`: each its id,
+/* A story made at once — and, given library cards (`cards`: each its id,
    name, aliases, the card its copy is of and its greeting, composed by
    the router), one started with them as `cards.bring_in_cards` starts
    it: a card row and a character each, linked — the row carrying the
@@ -1247,7 +1247,7 @@ function boundOf(profile) {
   return { user: found.user ?? "", file_name: found.file_name ?? "" };
 }
 
-/* A story's character linked to a codex card — its copies too where
+/* A story's character linked to a library card — its copies too where
    asked — or unlinked with null, alone, as `story.lore.services.set_card_id`
    links it: nothing else on either changes. */
 function linkCharacter(id, row, cardId, withCopies = false) {
@@ -1264,7 +1264,7 @@ function linkCharacter(id, row, cardId, withCopies = false) {
   return `Linked ${row.name} to ${card.name}.${linkedCopies(found.length)}`;
 }
 
-/* Story characters linked to a codex card, its name and portrait beside
+/* Story characters linked to a library card, its name and portrait beside
    each as a character answers it. */
 function linkRows(rows, card) {
   for (const each of rows) {
@@ -1297,7 +1297,7 @@ function linkable(id, row, cardId) {
   return card;
 }
 
-/* A story character's copies (`codex.cards.services.find_copies`): in every
+/* A story character's copies (`library.cards.services.find_copies`): in every
    story forks join its own to, the one unlinked character of its very
    name — a story holding two passed over, as is one where `cardId`
    links another already. */
@@ -1317,7 +1317,7 @@ function copyRow({ story_id: story, character_id: character }) {
 }
 
 /* What a link says of the copies it took along
-   (`codex.cards.services.linked_copies`). */
+   (`library.cards.services.linked_copies`). */
 function linkedCopies(count) {
   return count ? ` Linked in ${count} other ${count === 1 ? "story" : "stories"} too.` : "";
 }
@@ -1434,10 +1434,10 @@ export function personaOf(id) {
   return held(id).persona;
 }
 
-/* The card's three writes, the codex card `card` brought in: the typed
+/* The card's three writes, the library card `card` brought in: the typed
    /card row, speaker-linked; the cast row with the card's profile, made by
    the card and linked to it; the greeting as the character's own first
-   words. Answered as the two rows, the codex card and the report. */
+   words. Answered as the two rows, the library card and the report. */
 export function importCard(id, expected, { card, name, aliases, copy, greeting, line, persona, withPictures, report }) {
   const story = held(id);
   checkHead(id, expected);
@@ -1454,7 +1454,7 @@ export function importCard(id, expected, { card, name, aliases, copy, greeting, 
 }
 
 /** Refused where the story's cast already answers to the name, or holds
-    the codex card already under another (`cards._ensure_free`). */
+    the library card already under another (`cards._ensure_free`). */
 export function ensureFree(id, name, cardId = null) {
   const story = held(id);
   const existing = story.lore.characters.find((row) => row.name.toLowerCase() === name.toLowerCase());
@@ -1525,9 +1525,9 @@ export function profileToml(card, user) {
   return lines.join("\n\n");
 }
 
-// ---------- the codex ----------
+// ---------- the library ----------
 
-/* Characters, as `backend.codex.cards.services` keeps them: the cards,
+/* Characters, as `backend.library.cards.services` keeps them: the cards,
    the stories each is in read off the casts as the store reads them, the
    digest of each card file a card was made from, and the stories'
    characters no card claims. A picture added to a card is not kept: the
@@ -1573,14 +1573,14 @@ const cardOf = (card) => ({
   stories: linkedTo(card.id),
   is_blank: isBlank(card),
   // the demo keeps no card's file: a card is PNG with a portrait, else
-  // JSON (`codex.cards.services.default_export_format`)
+  // JSON (`library.cards.services.default_export_format`)
   default_export_format: card.pictures.length ? "png" : "json",
   available_export_formats: [...(card.pictures.length ? ["png"] : []), "json", "charx"],
   original_format: null,
 });
 
 /** Whether a card holds no text a story could take
-    (`codex.cards.services.is_blank`): every field the reader writes empty,
+    (`library.cards.services.is_blank`): every field the reader writes empty,
     the reminder's depth aside. */
 export function isBlank(card) {
   return CARD_FIELDS.filter((key) => key !== "reminder_depth").every((key) => !card[key]?.length);
@@ -1641,7 +1641,7 @@ const cleanAliases = (aliases, name) => [
 ];
 
 /* A reminder goes before one of the reader's messages, the newest 1
-   (`backend.codex.cards.services._checked_profile`). */
+   (`backend.library.cards.services._checked_profile`). */
 function checkDepth(fields) {
   const depth = fields.reminder_depth;
   if (depth !== undefined && !(Number.isInteger(depth) && depth >= 1)) {
@@ -1669,7 +1669,7 @@ function makeCard({ name, aliases = [], tagline = "", fields = {}, fileName = ""
 }
 
 // What a card made by hand is called where no name is given
-// (`backend.codex.cards.services.NEW_CARD_NAME`).
+// (`backend.library.cards.services.NEW_CARD_NAME`).
 const NEW_CARD_NAME = "New card";
 
 export function createCard({ name = NEW_CARD_NAME, aliases = [], tagline = "", fields = {} }) {
@@ -1691,14 +1691,14 @@ export function updateCard(id, { before, ...fields }) {
 }
 
 /* A move refused before anything is written, as
-   `backend.codex.cards.services.check_move` refuses it. */
+   `backend.library.cards.services.check_move` refuses it. */
 function checkMove(card, before) {
   if (before === card.id) throw invalid("A card cannot go before itself.");
   if (before !== null) cardRow(before);
 }
 
 /* A card put just before `before`, or last for null
-   (`backend.codex.cards.services.move_card`). */
+   (`backend.library.cards.services.move_card`). */
 function moveCard(card, before) {
   const order = [...state.cards.values()].filter((each) => each.id !== card.id);
   const at = before === null ? order.length : order.findIndex((each) => each.id === before);
@@ -1849,7 +1849,7 @@ export function sameCard(found) {
   return id === undefined ? null : state.cards.get(id);
 }
 
-/** A card file read for the codex, nothing stored (`CardCheck`). */
+/** A card file read for the library, nothing stored (`CardCheck`). */
 export function checkCardFile(found, notes, hasPicture, rename = "") {
   const same = sameCard(found);
   const named = rename.trim() || found.name;
@@ -1869,8 +1869,8 @@ export function checkCardFile(found, notes, hasPicture, rename = "") {
   };
 }
 
-/** What a card file the codex imports says of the cards alike, as
-    `codex.cards.services.similar_note` says it — the demo's alike by name
+/** What a card file the library imports says of the cards alike, as
+    `library.cards.services.similar_note` says it — the demo's alike by name
     alone, keeping no picture to match; "" for none. */
 export function similarNote(checked) {
   const cards = checked.similar_cards;
@@ -1880,8 +1880,8 @@ export function similarNote(checked) {
   return `Characters has ${many ? "cards" : "a card"} like this: ${named}. It will be added beside ${many ? "them" : "it"}.`;
 }
 
-/** A picture that holds no card, read for the codex (`CardCheck`): the
-    blank card it would make, as `codex.cards.services.check_card_file`
+/** A picture that holds no card, read for the library (`CardCheck`): the
+    blank card it would make, as `library.cards.services.check_card_file`
     answers. */
 export function checkPicture(rename = "") {
   return {
@@ -1895,7 +1895,7 @@ export function checkPicture(rename = "") {
   };
 }
 
-/** A picture that holds no card into the codex: the demo keeps no
+/** A picture that holds no card into the library: the demo keeps no
     picture, so it makes no card of one. */
 export function importPicture() {
   throw conflict(NOT_IN_DEMO("A card made from a picture"));
@@ -1927,7 +1927,7 @@ export function cancelGeneration(id) {
   throw conflict("No generation is running.");
 }
 
-/** A card file into the codex (`CardImport`): one the codex holds already
+/** A card file into the library (`CardImport`): one the library holds already
     makes nothing, `reuse` names the card the reader says it is; else a
     card is made — its picture, where the file has one, not in the demo. */
 export function importCardFile(found, notes, hasPicture, { name = null, reuse = null, tagline = "" } = {}) {

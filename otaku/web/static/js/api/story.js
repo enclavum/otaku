@@ -3,7 +3,7 @@
    A section holds its resource's verbs; the facade (`index.js`) hangs each
    on its call path, every resource inside a story under `stories`. */
 
-import { get, items, patch, post, query, remove, segment, stream } from "./_http.js";
+import { get, items, patch, post, query, remove, segment, stream } from "./http.js";
 
 // ---------- stories ----------
 
@@ -102,8 +102,8 @@ export const extraction = {
 
 // ---------- cards ----------
 
-/* Character cards brought into a story, always through the codex: a card's
-   file (`{data, file_name, name, reuse}`, the bytes as base64) or a codex
+/* Character cards brought into a story, always through the library: a card's
+   file (`{data, file_name, name, reuse}`, the bytes as base64) or a library
    card (`{card_id, name}`), vetted for the story and nothing stored —
    `validateOnly` — or brought in with the `persona` it speaks to and, where
    `with_pictures` asks, its portrait — a file's card in the story alone where

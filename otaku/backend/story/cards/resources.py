@@ -1,6 +1,6 @@
 """Character cards as a frontend brings them into a story
-(`StoryCardsResource`), always through the codex: a card file, which
-goes into the codex first, or a codex card, invited — or, asked to
+(`StoryCardsResource`), always through the library: a card file, which
+goes into the library first, or a library card, invited — or, asked to
 validate only, read and vetted for the story and nothing stored, what an
 ask before the import shows; and a card file fetched from a link
 first (`StoryCardFetchesResource`). The work is the domain's
@@ -14,14 +14,14 @@ from typing import Literal, overload
 
 from otaku.backend.app.core.services import App
 from otaku.backend.base import UNCHANGED, Changed, Resource, Unchanged, any_thread
-from otaku.backend.codex.cards.schemas import as_card_summary
-from otaku.backend.codex.cards.services import (
+from otaku.backend.errors import Invalid
+from otaku.backend.library.cards.schemas import as_card_summary
+from otaku.backend.library.cards.services import (
     check_card_file,
     fetch_card,
     get_story_counts,
     prepare_card_file,
 )
-from otaku.backend.errors import Invalid
 from otaku.backend.story.cards import services as domain_cards
 from otaku.backend.story.cards.schemas import (
     StoryCardCheck,
@@ -89,15 +89,15 @@ class StoryCardsResource(Resource):
     ) -> StoryCardCheck | Changed[StoryCardImport]:
         """A character card brought into a story — from a card FILE's bytes
         (`data`, the `file_name` it was picked as), which goes into the
-        codex first: a file the codex holds already brings its card in,
-        `reuse` names the codex card the reader says it is, and a card
+        library first: a file the library holds already brings its card in,
+        `reuse` names the library card the reader says it is, and a card
         made there takes `tagline` (a site's, the file came from a link
         to); or a
-        codex card (`card_id`), invited as it stands. `name` is the story's
+        library card (`card_id`), invited as it stands. `name` is the story's
         character's, asked of an import — on a check vetted where given, the
-        card's own answered where not; the codex keeps the card under its
+        card's own answered where not; the library keeps the card under its
         own name.
-        With `story_only`, a file the codex holds not — nor `reuse` names —
+        With `story_only`, a file the library holds not — nor `reuse` names —
         goes into the story alone, its character linked to no card.
         With `validate_only`, the card is read and vetted for the story
         and nothing stored (`StoryCardCheck`: what
@@ -106,11 +106,11 @@ class StoryCardsResource(Resource):
         frontend's — the web uploads. The card is played on from
         `expected_head`, the head the caller read: the typed row —
         carrying the card's portrait where `with_pictures` asks and it has
-        one — the character with the card's fields, linked to the codex
+        one — the character with the card's fields, linked to the library
         card, the greeting message; `/undo` takes the exchange whole, the
-        codex card staying. `line` is what the story RECORDS; the default
-        names the file, or the codex card. Raises Refused — not a card,
-        no such codex card, a blank name, a cast name already taken, the
+        library card staying. `line` is what the story RECORDS; the default
+        names the file, or the library card. Raises Refused — not a card,
+        no such library card, a blank name, a cast name already taken, the
         card in the story already, a head standing elsewhere. Safe from
         any thread: a card file's pictures pass the intake off the app's
         thread, the story's write made on it as one unit; a check runs
@@ -240,7 +240,7 @@ class StoryCardFetchesResource(Resource):
         if isinstance(expected_head, Unchanged):
             raise Invalid("A card import names the head it plays on from.")
         file = fetch_card(self._app, url)
-        # the name the card brings, the codex's where it holds the card — read on the app's thread
+        # the name the card brings, the library's where it holds the card — read on the app's thread
         read = self._app.run(lambda: check_card_file(self._app, file.data, file.name))
         own = read.same_card.name if read.same_card is not None else read.profile.name
         asked = (name or "").strip()

@@ -1,5 +1,5 @@
 """The stories, operated: found (the one filter rule both browsers
-promise), read off the store, made — empty, or started with codex
+promise), read off the store, made — empty, or started with library
 cards — renamed, given a premise, deleted,
 forked, rewound or resumed on a discarded message — and the actions on
 a story's trailing exchange: a fresh take on its reply (the play
@@ -79,7 +79,7 @@ def list_stories(app: App, query: str = "") -> list[StoryListing]:
 
     The content half is served from the App-held index
     (`_search_index`), built on the first search and dropped by every
-    chain-changing write, so a keystroke never re-decrypts the library.
+    chain-changing write, so a keystroke never re-decrypts the stories.
     Best-effort: a filter is never worth a failure, so a store hiccup on
     the index narrows the match rather than raising."""
     rows = app._store.stories.list()
@@ -148,11 +148,11 @@ def create_story(
     """A brand-new story, made AT ONCE — it is in the browser and carries
     its title before its first turn, not after — and the sentence.
     `title` and `premise` are optional, the premise taken verbatim. Given
-    codex cards, it starts with them (`cards.bring_in_cards`),
+    library cards, it starts with them (`cards.bring_in_cards`),
     `card_pictures` the cards among them whose portrait rides their row,
     `persona` what their `{{user}}` binds to; an untitled one is named
     for them. Raises
-    Refused for a card the codex does not hold, one picked twice, and
+    Refused for a card the library does not hold, one picked twice, and
     two of one name — nothing made."""
     picked = cards.check_cards(app, card_ids)
     title = title.strip() or ", ".join(card.name for card in picked)

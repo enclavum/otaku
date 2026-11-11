@@ -874,7 +874,7 @@ function drawCharacter(view, pane, character) {
     /* A name is the extractor's own — the cast is keyed by it, and
        `/merge` is how two become one — so it takes the label line
        without the verbs, in the box a scene's title sits in; linked to a
-       codex card, the way to it follows the name. */
+       library card, the way to it follows the name. */
     edited(heading(view, character), "name", "otk-edit--title"),
     ...lede(view, {
       text: character.description,
@@ -982,7 +982,7 @@ function cardText(view, character) {
 }
 
 function heading(view, character) {
-  /* The character's name — and, linked to a codex card, after it its
+  /* The character's name — and, linked to a library card, after it its
      portrait where the card has one and a mark, either opening the card's
      window on its own; renamed, merged or deleted there, the card reads
      differently here, so the story is read again. Its aliases close it,

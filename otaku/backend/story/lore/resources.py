@@ -15,9 +15,9 @@ from typing import Any, Literal, overload
 
 from otaku.backend.app.core.services import App
 from otaku.backend.base import UNCHANGED, Changed, Resource, Unchanged, any_thread
-from otaku.backend.codex.cards.schemas import CharacterLinkCheck
-from otaku.backend.codex.cards.services import FIELDS, story_profile
 from otaku.backend.errors import Invalid
+from otaku.backend.library.cards.schemas import CharacterLinkCheck
+from otaku.backend.library.cards.services import FIELDS, story_profile
 from otaku.backend.story.lore import services as domain_lore
 from otaku.backend.story.lore.schemas import (
     Character,
@@ -149,7 +149,7 @@ class CharactersResource(Resource):
         the profile an imported one carries, whole or field by field
         (`profile_fields`, by the names `ProfileFields` gives them) — whether
         its card's picture rides the row that brought it in
-        (`portrait_sent`), and its link to a codex card (`card_id`; None
+        (`portrait_sent`), and its link to a library card (`card_id`; None
         unlinks), which changes nothing else on either. A link takes the
         character's copies in the stories forks join its own to along
         with `with_copies`; asked to `validate_only`, a link alone is vetted,
@@ -157,7 +157,7 @@ class CharactersResource(Resource):
         nothing to change, a card that is no TOML, a field a card has not
         or a reminder's depth below 1, a character not in the cast or with
         no card, a picture asked to ride where no card row brought the
-        character in or there is no picture, no such codex card, and a
+        character in or there is no picture, no such library card, and a
         card another of the story's characters is linked to already."""
         if validate_only:
             vetted = (description, profile, profile_fields, portrait_sent)

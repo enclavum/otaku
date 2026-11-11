@@ -7,7 +7,7 @@ starts, polls and stops — kept by the backend, per story."""
 from typing import Any
 
 from otaku.backend.api import UNCHANGED, Api, Unchanged
-from otaku.web.api._request import (
+from otaku.web.api.request import (
     Accepted,
     Ask,
     Route,
@@ -42,7 +42,7 @@ def _update_scene(api: Api, ask: Ask) -> Any:
 def _update_character(api: Api, ask: Ask) -> Any:
     """A character's description and profile — whole as TOML, or field by
     field (`profile_fields`) — whether its card's picture rides
-    (`portrait_sent`), and its link to a codex card: `card_id`, a card's
+    (`portrait_sent`), and its link to a library card: `card_id`, a card's
     id or null to unlink, its copies in forked stories linked too where
     `with_copies` is true. A link alone is vetted with `?validate_only=true`,
     answered with how many copies."""

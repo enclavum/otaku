@@ -5,7 +5,7 @@ menu offers and the help sheet lists. What each one MEANS in a menu is
 the page's own caption; the rules a line not stored yet is read by are
 copied in the page, citing `backend.story.language`."""
 
-from otaku.web.api._request import Route, plain
+from otaku.web.api.request import Route, plain
 
 # ---------- the rows ----------
 

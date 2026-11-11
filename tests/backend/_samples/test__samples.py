@@ -11,7 +11,7 @@ follow the rule — is left alone. A manifest row's fields
 it; one it leaves out keeps what the story's character brought.
 """
 
-from otaku.backend.samples import _card_fields, _sample_pictures
+from otaku.backend._samples import _card_fields, _sample_pictures
 
 
 class TestSamplePictures:

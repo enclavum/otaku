@@ -102,51 +102,51 @@ _ALLOWED = {
 # Inside the backend, one way. A group's units are its resource folders'
 # files of one kind — `story.services` every story service and the
 # story's machinery, `story.schemas`, `story.resources`. The services are
-# the domain, in its own order: `errors` ← `app` ← `codex` ← `story`,
-# `formats` beside them needing none — the codex reads a card file through
+# the domain, in its own order: `errors` ← `app` ← `library` ← `story`,
+# `formats` beside them needing none — the library reads a card file through
 # it too; they import nothing of the interface. Above them all, the
 # schemas, then the resources, each group's over the groups below it;
 # then the facade (`api`), the samples and the launch, which composes the
 # app. `base` names the App for type checking alone; the group roots hold
 # nothing.
-_DOMAIN = {"errors", "formats", "app.services", "codex.services", "story.services"}
+_DOMAIN = {"errors", "formats", "app.services", "library.services", "story.services"}
 _BACKEND = {
     "backend": set(),
     "app": set(),
-    "codex": set(),
+    "library": set(),
     "story": set(),
     "errors": set(),
     "formats": set(),
     "base": {"app.services"},
     "app.services": {"errors"},
-    "codex.services": {"errors", "app.services", "formats"},
-    "story.services": {"errors", "app.services", "codex.services", "formats"},
+    "library.services": {"errors", "app.services", "formats"},
+    "story.services": {"errors", "app.services", "library.services", "formats"},
     "app.schemas": {"base"} | _DOMAIN,
-    "codex.schemas": {"base", "app.schemas"} | _DOMAIN,
-    "story.schemas": {"base", "app.schemas", "codex.schemas"} | _DOMAIN,
+    "library.schemas": {"base", "app.schemas"} | _DOMAIN,
+    "story.schemas": {"base", "app.schemas", "library.schemas"} | _DOMAIN,
     "app.resources": {"base", "app.schemas"} | _DOMAIN,
-    "codex.resources": {"base", "app.schemas", "codex.schemas", "app.resources"} | _DOMAIN,
+    "library.resources": {"base", "app.schemas", "library.schemas", "app.resources"} | _DOMAIN,
     "story.resources": {
         "base",
         "app.schemas",
-        "codex.schemas",
+        "library.schemas",
         "story.schemas",
         "app.resources",
-        "codex.resources",
+        "library.resources",
     }
     | _DOMAIN,
     "api": {
         "base",
         "app.schemas",
-        "codex.schemas",
+        "library.schemas",
         "story.schemas",
         "app.resources",
-        "codex.resources",
+        "library.resources",
         "story.resources",
     }
     | _DOMAIN,
-    "samples": {"api"} | _DOMAIN,
-    "launch": {"api", "samples", "base"} | _DOMAIN,
+    "_samples": {"api"} | _DOMAIN,
+    "launch": {"api", "_samples", "base"} | _DOMAIN,
 }
 
 # Inside the terminal, one way: `api` ← `commands` ← `tty` ← {`prompt`,
@@ -221,7 +221,7 @@ class TestTerminal:
 # its schemas and its services beside an empty root; a group holds its
 # folders and, beside them, the machinery they share — a module, its place
 # its mark.
-_TWINS = ("app", "codex", "story")
+_TWINS = ("app", "library", "story")
 # The layer each group's machinery is, the domain's alone to import.
 _GROUP_LAYERS = {f"{PACKAGE}.backend.{twin}" for twin in _TWINS}
 _RESOURCE_FILES = {"__init__.py", "resources.py", "schemas.py", "services.py"}
@@ -235,6 +235,8 @@ _APP_OWN = "core"
 _WEB_DOOR = (_SRC / "web" / "api", ".py")
 _PACKAGE_ROOTS = {"__init__.py", "index.js"}
 _CLIENT = _STATIC / "js" / "api"
+# The client's machinery beside its twins: how the page speaks HTTP.
+_CLIENT_MACHINERY = {"http"}
 # A section of the client, headed with its twin's name.
 _SECTION = re.compile(r"^// -{10} (\w+) -{10}$", re.M)
 
@@ -278,7 +280,7 @@ class TestMirror:
         # the client: a module per package, the facade and its machinery
         assert _strays(_CLIENT, ".js", subdirectories=set()) == []
         packages = {path.stem for path in _CLIENT.glob("*.js")} - {"index"}
-        assert {name for name in packages if not name.startswith("_")} == set(_TWINS)
+        assert packages - _CLIENT_MACHINERY == set(_TWINS)
 
     def test_a_package_root_holds_nothing(self) -> None:
         # nothing in a group's root or a resource folder's, nor in the web's
@@ -589,7 +591,7 @@ class TestAppPrivacy:
                     continue
                 if path in (
                     _SRC / "backend" / "launch.py",
-                    _SRC / "backend" / "samples" / "__init__.py",
+                    _SRC / "backend" / "_samples" / "__init__.py",
                 ):
                     continue
                 for number, line in enumerate(
@@ -1114,7 +1116,7 @@ def _inner_edges(package: str, unit: typing.Callable[[str], str]) -> list[tuple[
 
 def _backend_unit(module: str) -> str:
     """The backend unit a module belongs to: `api`, `base`, `launch`,
-    `errors`, `formats`, `samples`; in a group, its files of one kind
+    `errors`, `formats`, `_samples`; in a group, its files of one kind
     (`story.schemas`), its machinery counting as services; or a package
     root (`backend`, `story`, a folder's own)."""
     parts = module.split(".")[2:]
@@ -1228,8 +1230,9 @@ def _terminal_unit(module: str) -> str:
 def _layer_of(module: str) -> str | None:
     """The layer whose machinery a module is — a backend group for a
     module beside its folders (`otaku.backend.story`), elsewhere the path
-    before its first protected part, at most three deep (`otaku.web.api`,
-    `otaku.encryption`); None for a module of a surface."""
+    before its first protected part, at most three deep
+    (`otaku.backend.formats`, `otaku.backend`); None for a module of a
+    surface."""
     parts = module.split(".")
     if parts[:2] == [PACKAGE, "backend"] and len(parts) > 3 and _is_machinery(*parts[2:4]):
         return ".".join(parts[:3])

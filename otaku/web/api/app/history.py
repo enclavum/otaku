@@ -3,7 +3,7 @@ most recent first — the same store-backed lines the terminal prompt
 walks, so a reload, or the other frontend, starts with the history it
 left — and one more line kept."""
 
-from otaku.web.api._request import Route, changed
+from otaku.web.api.request import Route, changed
 
 # ---------- the rows ----------
 

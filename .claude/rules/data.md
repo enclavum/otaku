@@ -25,7 +25,7 @@ frontends show a scene's and a character's where they show a message's:
 the page's margin (`dossier.js` `madeBy`), the terminal's preview
 (`dossier/base.py` `made_by`).
 
-A message's pictures and a codex card's are files beside the database
+A message's pictures and a library card's are files beside the database
 (`store/files.py`, named by their `Owner`), coming in through one reader
 below both frontends (`backend.app.pictures.services`), and swept
 against what both tables name (`Store.sweep_files`). A card's pictures

@@ -9,7 +9,7 @@ from dataclasses import asdict
 from typing import Any
 
 from otaku.backend.api import Api
-from otaku.web.api._request import Ask, Route, plain
+from otaku.web.api.request import Ask, Route, plain
 
 
 def _usage(api: Api, ask: Ask) -> dict[str, Any]:

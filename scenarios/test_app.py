@@ -515,7 +515,7 @@ class TestSchemaMigration:
             for row in (scene, keeper, journal):
                 assert (row.provider, row.model) == (None, None)
             # The v10 `card_id` trails the cast: a v1 character reads NULL
-            # there — linked to no card — and the codex v10 created is empty
+            # there — linked to no card — and the library v10 created is empty
             # until the reader fills it.
             assert keeper.card_id is None
             assert store.cards.list() == []
@@ -680,7 +680,7 @@ class TestSchemaMigration:
 
     def test_the_frozen_v9_is_what_the_release_shipped(self) -> None:
         """Step 10's precondition against the schema the v0.7.0 tag shipped
-        (version 9): the cast the codex link is appended to."""
+        (version 9): the cast the library link is appended to."""
         proc = subprocess.run(
             ["git", "show", "v0.7.0:otaku/store/schema.py"],
             capture_output=True,
@@ -725,7 +725,7 @@ class TestSchemaMigration:
         assert _meta_version(paths) == SCHEMA_VERSION
 
     def test_step_11_orders_the_cards_as_they_were_made(self, tmp_path) -> None:
-        # A version-10 codex had no order of the reader's: the step numbers
+        # A version-10 library had no order of the reader's: the step numbers
         # its cards in the order they were made — a later move it cannot know.
         paths = _state(tmp_path)
         store = _open(paths)
@@ -776,7 +776,7 @@ class TestSchemaMigration:
             store.close()
 
     def test_step_13_keeps_each_profile_under_its_new_name(self, tmp_path) -> None:
-        # A rename in place: a codex card's fields and a story character's
+        # A rename in place: a library card's fields and a story character's
         # copy read back whole under `profile`.
         paths = _state(tmp_path)
         store = _open(paths)
@@ -1585,7 +1585,7 @@ class TestFirstLaunch:
         app = launch(tmp_path / "state", server)
         try:
             manifest = tomllib.loads(
-                (Path(backend_launch.__file__).parent / "samples" / "cards.toml").read_text(
+                (Path(backend_launch.__file__).parent / "_samples" / "cards.toml").read_text(
                     encoding="utf-8"
                 )
             )
@@ -1792,7 +1792,7 @@ def _v1_database(root) -> Paths:
         end = v1_ddl.index(");", start) + 1
         v1_ddl = v1_ddl[:start] + shipped + v1_ddl[end:]
     # Version 1 had no `settings` table at all: step 6 creates it — nor
-    # the codex's `cards` and the index over the cast's link to it, which
+    # the library's `cards` and the index over the cast's link to it, which
     # step 10 creates.
     for table in ("settings", "cards"):
         start = v1_ddl.index(f"CREATE TABLE {table}")

@@ -1,5 +1,5 @@
 """What a request carries and what an answer is made of
-(`web.api._request`), with no HTTP in sight.
+(`web.api.request`), with no HTTP in sight.
 
 `Ask` reads a request as a handler needs it: a field the request must
 carry, a JSON boolean or integer — anything else a malformed request,
@@ -18,7 +18,7 @@ import pytest
 
 from otaku.backend.api import Changed, InjectionPosition
 from otaku.formatting import Money
-from otaku.web.api._request import (
+from otaku.web.api.request import (
     Ask,
     changed,
     checked_integer,

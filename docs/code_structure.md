@@ -39,8 +39,8 @@ serve the app it holds beside the chat (`/set serve`); the web knows nothing of 
       errors.py   the refusals, raised below and caught above
       formats/    the story document and the foreign formats: every wild file otaku reads
       launch.py   one home folder opened as the app
-      samples/    the sample stories, their pictures and cards, seeded at a first launch
-      app/  codex/  story/    the groups of resource folders
+      _samples/   the sample stories, their pictures and cards, seeded at a first launch
+      app/  library/  story/    the groups of resource folders
 
 A group holds a resource folder for each of its resources, and a folder holds three modules:
 
@@ -50,18 +50,18 @@ A group holds a resource folder for each of its resources, and a folder holds th
       services.py     the domain: every rule and every store access
 
 Inside, imports point one way. The services are the domain, in its own order — `errors` ← `app` ←
-`codex` ← `story`, with `formats` beside them — and import nothing of the interface. Above them all
-the schemas, then the resources, each group's over the groups below it; then the facade, `samples`
-and `launch`. `base` names the `App` for type checking alone. A module imports another by its own
-module path, never through a package root. A package root holds its namesake or nothing: the facade
-and the vocabulary its resources share in `api`, nothing in a group's root or a folder's — the `App`
-is `app.core.services`, the app's own folder.
+`library` ← `story`, with `formats` beside them — and import nothing of the interface. Above them
+all the schemas, then the resources, each group's over the groups below it; then the facade,
+`_samples` and `launch`. `base` names the `App` for type checking alone. A module imports another by
+its own module path, never through a package root. A package root holds its namesake or nothing: the
+facade and the vocabulary its resources share in `api`, nothing in a group's root or a folder's —
+the `App` is `app.core.services`, the app's own folder.
 
 ## The mirror
 
 Three places are laid out alike — the backend's resource folders, the web's api package (`web.api`),
 and the page's api client (`web/static/js/api/`) — in three groups, `app` for the installation,
-`codex` for what every story may draw on and no story owns, and `story` for a story and what it
+`library` for what every story may draw on and no story owns, and `story` for a story and what it
 holds:
 
     app/                                    story/
@@ -77,12 +77,12 @@ holds:
       reports        the tokens, the run,
                      the accounts
 
-    codex/
+    library/
       cards          a character card, kept across stories
 
 The three hold the same list in the same structure: the same three groups and the same names in
 each — a folder in the backend, a module in `web.api`. The page's client writes the list in its own
-shape: a group is one module (`app.js`, `codex.js`, `story.js`) and a resource a section of it,
+shape: a group is one module (`app.js`, `library.js`, `story.js`) and a resource a section of it,
 headed with its name, in the order above. A resource is added to all three or to none, and a place
 holds nothing beside its list but its own machinery. Two more places take names from the list,
 flat and only where there is work, the app's own named `app`: the terminal's `dispatch`, a module for
@@ -111,8 +111,8 @@ page's client, where every other module is named after a resource, the underscor
     backend.story.request           a story's next request, and the worker's job over it
     backend.story.play              the play: a line recorded, its reply streamed
     backend.story.tools             the tools a reply may call
-    web.api._request                what a route is handed and hands back
-    web/static/js/api/_http.js      the page's HTTP: the head a write names, a refusal, a stream
+    web.api.request                 what a route is handed and hands back
+    web/static/js/api/http.js       the page's HTTP: the head a write names, a refusal, a stream
 
 Its own layer imports it; the layer above never does, but for the launch, which composes the app out
 of the domain's parts. In the backend the machinery is the services': they import it, and a
@@ -197,7 +197,7 @@ imports the backend; the page reaches `web.api` through its own client.
 resource's routes; the root merges them into `ROUTES` and `STREAMS` — a path in two modules is a
 fault at import — and re-exports the interface's vocabulary, and a module re-exports the types the
 server needs of its resource (`WebSettings`, `PlayEvent`). A module imports its own resource's
-resources and schemas alone, besides the facade. `_request` is what every route is handed and hands
+resources and schemas alone, besides the facade. `request` is what every route is handed and hands
 back.
 
 `terminal.api` is the terminal's door, flat. Its root re-exports the interface's vocabulary, the
@@ -211,7 +211,7 @@ it is answered with (`app.model`, `models.set_think`, `stories.title`), a settin
 The page's api client, `web/static/js/api/`, is the page's door to `web.api`. Each section of
 `app.js` and `story.js` holds its resource's routes as the functions the page calls, its own verbs
 alone; `index.js` is the facade that hangs every section on its call path — the interface's, so
-`api.stories.messages.create(5, …)` is `POST /api/stories/5/messages` — and `_http.js` its
+`api.stories.messages.create(5, …)` is `POST /api/stories/5/messages` — and `http.js` its
 machinery. The rest of the page reaches the server through the facade and nothing else.
 
 ## The terminal
@@ -366,17 +366,10 @@ typed argument means and makes the `api.stories.update` call itself.
 
 The store is laid out by table, not by resource: one `*Ops` class per table, held by `Store` under
 the table's name (`store.stories`, `store.messages`, …), the tables of a kind in one module —
-`ops.codex` (cards), `ops.stories` (stories, messages), `ops.lore` (scenes, characters, journals),
+`ops.library` (cards), `ops.stories` (stories, messages), `ops.lore` (scenes, characters, journals),
 `ops.records` (usage, history, settings) — and on `Store` itself the operations that span the
 tables and the files folder: `sweep_files`, and `cleanup`, the launch's sweep and vacuum. Only the
 domain touches it, through `app._store`.
-
-## Protected names
-
-The underscore marks what is not part of a surface, at three sizes. A protected module is the
-machinery of a place whose other modules are named after resources. A protected module-level name is used by nothing outside its module; the moment
-another module needs it, it is public. A protected member is its class hierarchy's: a hook a base
-declares is filled by its subclasses, and the `App`'s members are the domain's.
 
 ## The HTTP surface
 
@@ -392,7 +385,7 @@ lists every route.
 ## Tests
 
 `tests/` mirrors the package tree: a module's test is `test_` and its name, a protected one's
-keeping its underscore (`tests/web/api/test__request.py` covers `_request.py`, and
+keeping its underscore (`tests/backend/formats/cards/test__png.py` covers `_png.py`, and
 `tests/backend/story/messages/test_services.py` a folder's services), and a package root's named
 for its package (`tests/terminal/dispatch/test_dispatch.py`).
 `tests/test_architecture.py` reads the source tree and holds the rules a scan of it can check: the
@@ -402,4 +395,4 @@ answers and the thread each verb runs on, the call path every route follows, and
 the routes.
 
 The scenarios that play the app in-process, `scenarios/api/`, are laid out as the interface is:
-`app/`, `codex/` and `story/`, a module for each resource a story reaches.
+`app/`, `library/` and `story/`, a module for each resource a story reaches.

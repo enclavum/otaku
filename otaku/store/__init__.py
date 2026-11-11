@@ -5,7 +5,7 @@ and the files folder beside it for the bytes a row only names.
 files folder beside it under the same cipher, and exposes one ops group
 per table:
 
-    store.cards       the codex's character cards
+    store.cards       the library's character cards
     store.stories     stories and their message trees (source)
     store.messages    individual messages (source)
     store.scenes      scenes and the story-so-far rollup (derivatives)
@@ -26,7 +26,7 @@ from typing import Self
 from otaku.encryption import Cipher
 from otaku.store.database import Database, DatabaseError, Note, is_encrypted
 from otaku.store.files import FileStore
-from otaku.store.ops.codex import CardOps
+from otaku.store.ops.library import CardOps
 from otaku.store.ops.lore import CharacterOps, JournalOps, SceneOps
 from otaku.store.ops.records import HistoryOps, SettingsOps, UsageOps
 from otaku.store.ops.stories import MessagesOps, StoryOps

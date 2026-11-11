@@ -1,10 +1,10 @@
-"""What `codex.cards.resources` answers: its schemas."""
+"""What `library.cards.resources` answers: its schemas."""
 
 from __future__ import annotations
 
 from otaku.backend.app.pictures.services import RawFile as RawFile
 from otaku.backend.base import Schema
-from otaku.backend.codex.cards import services as domain_cards
+from otaku.backend.library.cards import services as domain_cards
 from otaku.store import schema
 from otaku.store.pictures import CardPicture
 
@@ -22,7 +22,7 @@ def as_card_summary(row: schema.Card, story_counts: dict[int, int]) -> CardSumma
 
 
 class CardSummary(Schema):
-    """A card as the codex lists it: its name, aliases and tagline, its
+    """A card as the library lists it: its name, aliases and tagline, its
     pictures in order — the first the portrait — how many stories it is
     in, one linked character in each, and whether it holds no text yet
     (`is_blank`) — with no picture either, no story takes it."""
@@ -75,7 +75,7 @@ class Card(Schema):
 
 
 class StoryCharacter(Schema):
-    """A story's character as the codex lists it: its story and the label
+    """A story's character as the library lists it: its story and the label
     a reader finds that story by, its id, name and aliases there, and how
     many journal rows it has — the count a list sorts by, every row on
     any of the story's timelines."""
@@ -89,10 +89,10 @@ class StoryCharacter(Schema):
 
 
 class CardCheck(Schema):
-    """A card file read and vetted for the codex, nothing stored: the name
+    """A card file read and vetted for the library, nothing stored: the name
     the card would take, what the import should say out loud, each a
     sentence, whether the file carries a picture and that picture's
-    thumbnail, a JPEG (None for none), the card the codex holds it as
+    thumbnail, a JPEG (None for none), the card the library holds it as
     already (None for none: an import makes a card), the cards alike —
     the same name, or the same picture — the reader may say it is, and
     what the import says of them, a sentence ("" for none)."""
@@ -137,7 +137,7 @@ class CardExport(Schema):
 
 class CardImport(Schema):
     """What a card file became: the card, and whether it was made now —
-    False where the codex held it already, or the reader said which
+    False where the library held it already, or the reader said which
     card it is."""
 
     card: Card

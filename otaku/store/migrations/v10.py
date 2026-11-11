@@ -1,6 +1,6 @@
 """Schema step 10: what a version-9 database becomes.
 
-The codex arrives. `cards` is created — a character as the reader keeps
+The library arrives. `cards` is created — a character as the reader keeps
 it across stories — and `characters` gains `card_id`, the card a story's
 character is linked to, appended after the last column and before the
 table constraint by step 5's procedure (the record format is positional,

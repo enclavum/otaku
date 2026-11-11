@@ -1,7 +1,8 @@
 /* The client's machinery: how the page speaks HTTP to otaku, beside the
-   twins that name what it asks (`app/`, `story/`) and the root that
-   assembles them (`index.js`). A module of this layer imports it; a
-   screen never does — what a screen needs of it, the root re-exports.
+   twins that name what it asks (`app.js`, `library.js`, `story.js`) and
+   the root that assembles them (`index.js`). A module of this layer
+   imports it; a screen never does — what a screen needs of it, the root
+   re-exports.
 
    Two shapes cross this line and no others: a JSON value, and the reply
    stream. A refusal is NOT an error here — the backend answers one with

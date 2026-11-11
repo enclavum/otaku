@@ -5,7 +5,7 @@ layout derives (`store.story`).
 
 Always the CURRENT shape: a fresh database is created from it directly,
 and `store.migrations` brings old databases to it. The semantics ride in
-from the old module unchanged with the DDL text: cards the codex, which
+from the old module unchanged with the DDL text: cards the library, which
 no story owns, stories/messages source, scenes/characters/journals
 derivatives, sibling trees via parent_id, the two-level rollup pattern,
 per-field sealing (`attachments` and `pictures` plain on purpose: the
@@ -25,7 +25,7 @@ from otaku.store.story import StoryMode, StorySettingDB
 SCHEMA_VERSION = "15"
 
 SCHEMA_DDL = """
--- ---------- the codex: what every story may draw on ----------
+-- ---------- the library: what every story may draw on ----------
 
 -- A story's character links to its card (`characters.card_id`) and holds
 -- a COPY of its profile: an edit on either side never reaches the other.
@@ -183,7 +183,7 @@ CREATE INDEX idx_token_usage_story ON token_usage (story_id);
 
 @dataclass(frozen=True)
 class Card:
-    """A character card in the codex: a character as the reader keeps it
+    """A character card in the library: a character as the reader keeps it
     across stories. `profile` is the card's text as the TOML
     `context.cards` writes and reads; its pictures are its portraits
     first, the first the main one, then whatever else its card file
@@ -278,7 +278,7 @@ class Character:
     updated_at: str = ""  # audit column, surfaced for display alone
     provider: str | None = None  # who made the row (see the DDL)
     model: str | None = None
-    card_id: int | None = None  # the codex card it is linked to; None when unlinked
+    card_id: int | None = None  # the library card it is linked to; None when unlinked
 
 
 @dataclass(frozen=True)

@@ -1,5 +1,5 @@
 """Character cards as context material: a card's `CharacterProfile`,
-normalized, and its TOML — a codex card's, or a story character's copy,
+normalized, and its TOML — a library card's, or a story character's copy,
 which adds the persona it binds — written and read back in ONE place
 (`to_toml`, `from_toml`), the name always the row's own; macro binding;
 the wire block
@@ -49,13 +49,13 @@ CARD_PROVIDER = "card"
 @dataclass(frozen=True)
 class CharacterProfile:
     """Who a character is, as a card says it: its name and the card's
-    fields, normalized — what a codex card and a story character's copy
+    fields, normalized — what a library card and a story character's copy
     each keep as TOML (their `profile` columns) — and, in a story's copy,
     who `{{user}}` binds to there. `name` is the only required field;
     text fields keep their macros."""
 
     name: str
-    # The persona a story brought the card in with; "" in the codex, which
+    # The persona a story brought the card in with; "" in the library, which
     # binds nobody: a story's, not the card's to say.
     user: str = ""
     description: str = ""
@@ -76,7 +76,7 @@ class CharacterProfile:
 
     @classmethod
     def from_toml(cls, toml_text: str, *, name: str) -> Self:
-        """The profile a TOML text holds — a codex card's or a story
+        """The profile a TOML text holds — a library card's or a story
         character's copy alike — under `name`, its row's: every key of the
         profile's vocabulary but the name read back, a list as a tuple,
         `depth_note` as the reminder 0.7.0 and before wrote, a character

@@ -14,7 +14,7 @@ The map:
   (`Resource`, `Schema`, `Report`), and what a write takes and answers.
 - The groups: `app`, the installation — the App itself (`app.core`),
   its settings, the providers and their models, the integrations, the
-  history, the machine, the pictures, the reports; `codex`, what every
+  history, the machine, the pictures, the reports; `library`, what every
   story may draw on and no story owns; and `story`, a story and what it
   holds. Each holds a RESOURCE FOLDER per resource: its `resources`, the
   classes a frontend calls, each method one of the five verbs; its
@@ -34,7 +34,7 @@ The map:
   shared refusal sentences.
 
 Inside, imports point one way: the services in the domain's order,
-`errors` ← `app` ← `codex` ← `story`, `formats` beside them; above them
+`errors` ← `app` ← `library` ← `story`, `formats` beside them; above them
 the schemas, then the resources, each group's over the groups below it;
 then the facade, the samples and the launch. Backend modules import each
 other by their own module path, never through a package root's

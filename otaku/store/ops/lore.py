@@ -280,7 +280,7 @@ class CharacterOps:
     def set_card_id(
         self, character_id: int, card_id: int | None, *, copies: Sequence[int] = ()
     ) -> None:
-        """Link a cast row to a codex card, or unlink it with None —
+        """Link a cast row to a library card, or unlink it with None —
         nothing else on either row changes: the character keeps its own
         copy of whatever it holds — and `copies`, rows in other stories,
         with it in one transaction. One link per card in a story: a
@@ -307,7 +307,7 @@ class CharacterOps:
     # ---------- across the stories ----------
 
     def list_linked(self, card_id: int) -> builtins.list[CastListing]:
-        """Every story's character linked to a codex card, by story and
+        """Every story's character linked to a library card, by story and
         then appearance."""
         # fmt: off
         rows = self._db.conn.execute(
@@ -318,7 +318,7 @@ class CharacterOps:
         return [CastListing(int(row[0]), self._character(row[2:]), int(row[1])) for row in rows]
 
     def list_unlinked(self) -> builtins.list[CastListing]:
-        """Every story's character no codex card claims, by story and then
+        """Every story's character no library card claims, by story and then
         appearance."""
         # fmt: off
         rows = self._db.conn.execute(
@@ -348,7 +348,7 @@ class CharacterOps:
         wins and the source's is dropped. The merged memory is a new
         memory: every history rollup composed before the merge covered
         only one side, so they all reset and the next pass rebuilds from
-        the union of entries. The target keeps its codex link; an
+        the union of entries. The target keeps its library link; an
         unlinked target takes the source's. Merging a character into
         itself is refused — the reference moves and dedup below would
         otherwise delete it."""

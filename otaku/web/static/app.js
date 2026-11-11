@@ -16,7 +16,7 @@
 
 import { api, login, whenUnauthorized } from "./js/api/index.js";
 import { closeAll, putDown, topmost } from "./js/kit/browser.js";
-import { editTurn, keepsScreen, openCodex, openTab, run as runCommand } from "./js/commands.js";
+import { editTurn, keepsScreen, openLibrary, openTab, run as runCommand } from "./js/commands.js";
 import { showSignOut, signIn, signOut } from "./js/screens/login.js";
 import { draft, focusComposer, primeHistory, submit, wire as wireComposer } from "./js/composer.js";
 import { wire as wireDictation } from "./js/dictation.js";
@@ -128,7 +128,7 @@ function start() {
     }
     // The contents row of a screen with no command yet: Characters.
     if (event.target.closest("[data-characters]")) {
-      openCodex();
+      openLibrary();
       foldRail();
       return;
     }

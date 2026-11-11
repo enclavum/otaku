@@ -151,7 +151,7 @@ class TestPictures:
 
 
 class TestCardPortrait:
-    """A codex card's portrait, sent with the card where the reader asked:
+    """A library card's portrait, sent with the card where the reader asked:
     it rides the card row as a turn's picture rides its turn."""
 
     def test_the_portrait_reaches_a_model_that_sees(self, tmp_path) -> None:

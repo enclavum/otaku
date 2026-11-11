@@ -1,5 +1,5 @@
 # The sample stories' characters, kept in Characters at a first launch
-# (`backend.samples`): each made from its story's character and linked
+# (`backend._samples`): each made from its story's character and linked
 # to it, its tagline set, the fields given here laid over what the
 # character brought, and, where `picture` names one, its portrait added
 # from that picture in `images/`. The others stay unlinked, for a first

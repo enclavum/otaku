@@ -4,7 +4,7 @@ no tool owns, by its prompts.toml key — edited in place; "" or a delete
 restores the built-in — and the shared reminder, one text for every
 story that switched it on; "" clears it."""
 
-from otaku.web.api._request import Route, changed, plain
+from otaku.web.api.request import Route, changed, plain
 
 # ---------- the rows ----------
 

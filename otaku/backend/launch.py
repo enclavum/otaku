@@ -5,7 +5,7 @@ class; the app itself is the product.
 + convergent migrations), the key ceremony (the content plane's cipher,
 shared by the store and the request log), providers (sealed keys opened,
 values injected into the registry), store, worker, the samples seeded
-(`backend.samples`) — and
+(`backend._samples`) — and
 it never prints: what a frontend should say rides on the app, its
 `LaunchFacts`, read as `api.app.get().launch_facts`.
 The module also carries the launch pieces cli needs alone (`otaku logs
@@ -22,7 +22,7 @@ from typing import Any, TypeVar
 from otaku import __version__, encryption
 from otaku import prompts as prompts_file
 from otaku.agents import Worker
-from otaku.backend import samples
+from otaku.backend import _samples
 from otaku.backend.api import Api
 from otaku.backend.app import passwords
 from otaku.backend.app.core.services import App, LaunchFacts
@@ -77,7 +77,7 @@ def open_app(root: str | Path | None = None, *, ask_secret: AskSecret | None = N
     block headless. Order: config before cipher before store (the key
     ceremony must precede any content); the worker is built but not
     started — the frontend starts it once it can repaint. A fresh
-    database is seeded with the shipped sample stories (`backend.samples`;
+    database is seeded with the shipped sample stories (`backend._samples`;
     the first by name remembered as the one to land in), the hint
     landing in `LaunchFacts.hint` (the one bold post-scene line); EVERY
     settings-file warning (state, prompts, providers, keys) joins
@@ -183,8 +183,8 @@ def open_app(root: str | Path | None = None, *, ask_secret: AskSecret | None = N
     notices += domain_settings.unusable_variables()
     hint = ""
     if fresh and config.seed_sample:
-        notices += samples.seed(app)
-        hint = samples.HINT if Api(app).settings.get().last_story is not None else ""
+        notices += _samples.seed(app)
+        hint = _samples.HINT if Api(app).settings.get().last_story is not None else ""
     app._launch_facts = LaunchFacts(
         tuple(notices), hint, _newer_version(state.update_latest_version)
     )

@@ -1,7 +1,7 @@
 """Schema step 11: what a version-10 database becomes.
 
 One change: `cards` gains `position`, the reader's own order of the
-codex — appended after the last column by step 5's procedure, its
+library — appended after the last column by step 5's procedure, its
 helpers copied here because a step's helpers are frozen with it; the
 record format is positional, so the cards there are read its default
 until the step numbers them, in the order they were made (their names

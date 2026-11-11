@@ -109,7 +109,7 @@ class Prompts:
     # A character's rollup over their own journal: their memory, so it keeps
     # the entries' first-person voice.
     journal_history_prompt: str = template("journal_history_prompt", "name", "entries")
-    # A codex card written from its pictures, every one riding the request;
+    # A library card written from its pictures, every one riding the request;
     # `{name}` the card's name, empty while it has none of its own yet, and
     # not required: a template may leave the naming to the model.
     card_from_picture_prompt: str = template("card_from_picture_prompt")

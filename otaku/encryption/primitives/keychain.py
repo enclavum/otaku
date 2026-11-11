@@ -10,7 +10,7 @@ import shutil
 import subprocess
 import sys
 
-from otaku.encryption._primitives.aead import EncryptionError
+from otaku.encryption.primitives.aead import EncryptionError
 
 # More than a service ever holds — a bound on the macOS purge's loop.
 _MOST_ITEMS = 16

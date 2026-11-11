@@ -83,13 +83,13 @@ class StoriesResource(Resource):
     ) -> Changed[Story]:
         """A brand-new story, made AT ONCE — it is in the browser and
         carries its title before its first turn, not after. `title` and
-        `premise` are optional, the premise taken verbatim. Given codex
+        `premise` are optional, the premise taken verbatim. Given library
         cards (`card_ids`, in pick order), it starts with them: a card row
         and a character each, linked to its card, then the greeting of
         the first card that has one — `card_pictures` the cards whose
         portrait rides their row, `persona` what their `{{user}}` binds
         to; an untitled one is named for them. Raises Refused for a card the
-        codex does not hold, one picked twice, and two of one name —
+        library does not hold, one picked twice, and two of one name —
         nothing made."""
         story_id, said = domain_stories.create_story(
             self._app,

@@ -33,7 +33,6 @@ from otaku.backend.app.providers.resources import ProvidersResource
 from otaku.backend.app.reports.resources import BalanceResource, InfoResource, UsageResource
 from otaku.backend.app.settings.resources import SettingsResource
 from otaku.backend.base import UNCHANGED, Changed, Report, Resource, Schema, Unchanged
-from otaku.backend.codex.cards.resources import CardsResource
 from otaku.backend.errors import (
     NO_MODEL_HINT,
     NO_STORY_HINT,
@@ -46,6 +45,7 @@ from otaku.backend.errors import (
     StoppingError,
     Unavailable,
 )
+from otaku.backend.library.cards.resources import CardsResource
 from otaku.backend.story.language.resources import LanguageResource
 from otaku.backend.story.messages.services import Actor
 from otaku.backend.story.prompts.resources import (

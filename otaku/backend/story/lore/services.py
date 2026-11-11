@@ -1,7 +1,7 @@
 """A story's memory, operated: loaded whole — its current scenes, the cast
 in appearance order, the current timeline's journal records — a scene, a
 character and a journal record each read and corrected, a character
-linked to a codex card or unlinked, merged or deleted; and the forced
+linked to a library card or unlinked, merged or deleted; and the forced
 extraction pass, started through the worker, kept per story while it
 runs and after (a run is read without the app's thread), and given up."""
 
@@ -12,8 +12,8 @@ from typing import Any, TypeVar
 
 from otaku.backend.app.core.services import App
 from otaku.backend.app.runs import WorkerRun
-from otaku.backend.codex.cards import services as codex_cards
 from otaku.backend.errors import NO_MODEL_HINT, NO_SUCH_STORY, Conflict, Invalid, NotFound
+from otaku.backend.library.cards import services as library_cards
 from otaku.backend.story import request
 from otaku.context.cards import read_toml
 from otaku.settings.state import ModelRole
@@ -39,7 +39,7 @@ class Memory:
     """A story's memory loaded whole: how many messages its chain holds,
     its current scenes, the cast in appearance order, the current
     timeline's journal records, each chain message's ordinal by id, each
-    codex card the cast is linked to, by its id, and — for each character
+    library card the cast is linked to, by its id, and — for each character
     a card row on the chain brought in, by its id — whether that row
     carries its card's picture."""
 
@@ -210,7 +210,7 @@ def get_lore(app: App, story_id: int) -> Memory:
         cast=cast,
         journals=tuple(j for j in store.journals.list(story_id) if j.scene_id in current),
         ordinal={mid: i + 1 for i, mid in enumerate(ids)},
-        linked_cards={card_id: codex_cards.get_card(app, card_id) for card_id in linked},
+        linked_cards={card_id: library_cards.get_card(app, card_id) for card_id in linked},
         portraits_sent=sent,
     )
 
@@ -299,7 +299,7 @@ def update_character(
 
 def update_profile(app: App, story_id: int, character_id: int, changes: Mapping[str, Any]) -> str:
     """The author's correction of a story character's profile, field by
-    field (`codex.cards.FIELDS`), written back with the name it binds
+    field (`library.cards.FIELDS`), written back with the name it binds
     `{{user}}` to kept — a field emptied leaves the TOML, which keeps
     what a card holds. Raises Refused for nothing to change, a field a
     card has not, a character no card brought or a profile that is no
@@ -308,10 +308,10 @@ def update_profile(app: App, story_id: int, character_id: int, changes: Mapping[
     character = get_character(app, story_id, character_id)
     if not changes:
         raise Invalid("Nothing to change.")
-    profile = codex_cards.story_profile(character)
+    profile = library_cards.story_profile(character)
     if profile is None:
         raise Invalid(f"{character.name} has no card to correct.")
-    corrected = codex_cards.corrected_profile(profile, changes)
+    corrected = library_cards.corrected_profile(profile, changes)
     app._store.characters.set_profile(character_id, corrected.to_toml())
     return "Saved."
 
@@ -337,7 +337,9 @@ def set_portrait_sent(app: App, story_id: int, character_id: int, sent: bool) ->
     pictures: tuple[Attachment, ...] = ()
     if sent:
         card = (
-            codex_cards.get_card(app, character.card_id) if character.card_id is not None else None
+            library_cards.get_card(app, character.card_id)
+            if character.card_id is not None
+            else None
         )
         if card is None or not card.portraits:
             raise Invalid(f"{character.name}'s card has no picture to send.")
@@ -350,8 +352,8 @@ def set_portrait_sent(app: App, story_id: int, character_id: int, sent: bool) ->
 def set_card_id(
     app: App, story_id: int, character_id: int, card_id: int | None, *, with_copies: bool = False
 ) -> str:
-    """A story's character linked to a codex card — with `with_copies`, its
-    copies too (`codex_cards.find_copies`) — or unlinked with None, alone;
+    """A story's character linked to a library card — with `with_copies`, its
+    copies too (`library_cards.find_copies`) — or unlinked with None, alone;
     nothing else on either changes: the character keeps its own copy of
     whatever it holds. Checked to be that story's as `update_scene`
     checks; raises Refused for no such card, nothing to change, and a
@@ -359,16 +361,16 @@ def set_card_id(
     if card_id is not None:
         character, card = _linkable(app, story_id, character_id, card_id)
         found = (
-            codex_cards.find_copies(app, story_id, character, card_id=card.id)
+            library_cards.find_copies(app, story_id, character, card_id=card.id)
             if with_copies
             else ()
         )
         app._store.characters.set_card_id(character.id, card.id, copies=[c for _, c in found])
-        return f"Linked {character.name} to {card.name}." + codex_cards.linked_copies(len(found))
+        return f"Linked {character.name} to {card.name}." + library_cards.linked_copies(len(found))
     character = get_character(app, story_id, character_id)
     if character.card_id is None:
         raise Invalid("Nothing to change.")
-    was = codex_cards.get_card(app, character.card_id)
+    was = library_cards.get_card(app, character.card_id)
     app._store.characters.set_card_id(character.id, None)
     return f"Unlinked {character.name} from {was.name}."
 
@@ -379,7 +381,7 @@ def check_card_link(
     """A link vetted before it is made, refused as `set_card_id` would
     be: the copies it may take along."""
     character, card = _linkable(app, story_id, character_id, card_id)
-    return codex_cards.find_copies(app, story_id, character, card_id=card.id)
+    return library_cards.find_copies(app, story_id, character, card_id=card.id)
 
 
 def _linkable(app: App, story_id: int, character_id: int, card_id: int) -> tuple[Character, Card]:
@@ -388,7 +390,7 @@ def _linkable(app: App, story_id: int, character_id: int, card_id: int) -> tuple
     character = get_character(app, story_id, character_id)
     if card_id == character.card_id:
         raise Invalid("Nothing to change.")
-    card = codex_cards.get_card(app, card_id)
+    card = library_cards.get_card(app, card_id)
     other = next((c for c in app._store.characters.list(story_id) if c.card_id == card.id), None)
     if other is not None:
         raise Conflict(f"{other.name} in this story is linked to {card.name} already.")

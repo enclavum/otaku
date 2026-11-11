@@ -2,7 +2,7 @@
 one syscall, where asking the providers would re-probe every one of
 them — read again while a model loads."""
 
-from otaku.web.api._request import Route, plain
+from otaku.web.api.request import Route, plain
 
 # ---------- the rows ----------
 

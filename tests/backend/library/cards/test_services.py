@@ -1,4 +1,4 @@
-"""A card file prepared for the codex, nothing stored
+"""A card file prepared for the library, nothing stored
 (`prepare_card_file`): its card read, its main picture and a CHARX's
 others passed through the one intake, each other with the asset it came
 as; a picture the intake refuses left out — the main one with the
@@ -13,8 +13,8 @@ import zipfile
 import pytest
 from PIL import Image
 
-from otaku.backend.codex.cards.services import prepare_card_file
 from otaku.backend.errors import Refused
+from otaku.backend.library.cards.services import prepare_card_file
 
 
 class TestPrepareCardFile:

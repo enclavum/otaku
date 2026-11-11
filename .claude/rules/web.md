@@ -19,7 +19,7 @@ ONE THREAD owns the app, and it is the backend's (`backend.app.thread`):
 a handler runs each route as one unit on it (`App.run`) or calls a
 `Hooks` callable (`web.server.base`), each safe from any thread, and a
 reply's frames are written on the handler's own thread as the events are
-handed across. A row marked `unqueued` (`web.api._request`) runs on the
+handed across. A row marked `unqueued` (`web.api.request`) runs on the
 handler's own thread: its verb is `any_thread` and slow on purpose — a
 recording being written down, a card written from its pictures, read
 from its file or fetched from a link, whose
@@ -27,7 +27,7 @@ store steps hop onto the app's thread themselves (`App.run`) — so
 nothing waits behind it. The METHOD is the lane (`web.server`): a route
 is a GET exactly when its call only reads, since a read is answered
 between a reply's frames and while the model is silent, and the page sends every
-read as a GET (`js/api/_http.js`) — a read filed as a POST would queue
+read as a GET (`js/api/http.js`) — a read filed as a POST would queue
 behind a reply and leave every screen dead while the model talks.
 
 ## Text that stays keeps its place — VERY IMPORTANT
@@ -61,7 +61,7 @@ through it too.
   holds may be null (`held.js`), so a call site guards before building a
   path inside a story and says the backend's sentence, copied.
 - **The refusal statuses are one set**, kept in `base._status_of` and
-  `_outcome`, `_http.js`'s `OUTCOMES`, `api.yaml` and the demo: a new
+  `_outcome`, `http.js`'s `OUTCOMES`, `api.yaml` and the demo: a new
   `Refused` kind changes all of them.
 - **A refusal and a fault are told apart by `detail` alone**: under
   404/409/412/422/502 a sentence is shown and none means a fault; a 401
