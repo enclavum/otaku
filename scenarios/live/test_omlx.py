@@ -7,7 +7,9 @@ OTAKU_LIVE_OMLX_MODEL overrides the model (default: the loaded one).
 The dictation smoke writes down a sentence spoken by this machine's
 voice with OTAKU_LIVE_OMLX_DICTATION_MODEL, default the first speech-to-
 text model it serves (whisper-large-v3-turbo, parakeet); it skips where
-no dictation model is offered.
+no dictation model is offered. The decision smoke puts a question of
+each type to OTAKU_LIVE_OMLX_DECISION_MODEL, default the first decision
+model it serves; it skips where none is offered.
 """
 
 import os
@@ -18,13 +20,20 @@ import pytest
 
 from otaku.providers import ModelState
 from otaku.providers.clients.omlx import OmlxClient
-from scenarios.support.live import assert_written_down, dictation_model, spoken_wav
+from scenarios.support.live import (
+    assert_decided,
+    assert_written_down,
+    decision_model,
+    dictation_model,
+    spoken_wav,
+)
 from scenarios.support.live import live_app as build_app
 
 _AUTO = OmlxClient.autoconfigure()
 URL = os.environ.get("OTAKU_LIVE_OMLX_URL", _AUTO.url)
 MODEL = os.environ.get("OTAKU_LIVE_OMLX_MODEL", "")
 DICTATION_MODEL = os.environ.get("OTAKU_LIVE_OMLX_DICTATION_MODEL", "")
+DECISION_MODEL = os.environ.get("OTAKU_LIVE_OMLX_DECISION_MODEL", "")
 
 pytestmark = pytest.mark.live
 
@@ -45,6 +54,14 @@ class TestOmlx:
     def test_a_recording_is_written_down(self, live_app, tmp_path: Path) -> None:  # type: ignore[no-untyped-def]
         model = dictation_model(live_app, "omlx", DICTATION_MODEL)
         assert_written_down(live_app, "omlx", model, spoken_wav(tmp_path))
+
+    def test_typed_questions_are_decided(self, client: OmlxClient) -> None:
+        assert_decided(client, decision_model(client, DECISION_MODEL))
+
+
+@pytest.fixture
+def client() -> OmlxClient:
+    return OmlxClient(replace(_AUTO, url=URL))
 
 
 @pytest.fixture

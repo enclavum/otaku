@@ -48,7 +48,9 @@ the terminal's `x`); one that is the writing model is not saved apart
 (`settings.state.save`), and `/app` carries no flag for it; a pinned
 model the engine no longer serves fails the pass and holds the status —
 never a quiet fall back to the writing model. Dictation has no model until one is pinned (the terminal
-picker's dictation view, `d`; the page's Dictation tab). A role asks a
+picker's dictation view, `d`; the page's Dictation tab). Decisions have
+none until one is pinned either, through `api.app.update` alone: neither
+picker has a view for decision models. A role asks a
 kind of model (`providers.ModelKind`): a pin of the wrong kind is
 refused. A new purpose is a new role, never a field of its own.
 

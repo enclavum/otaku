@@ -229,8 +229,8 @@ class TestReading:
 
     def test_each_role_names_its_model_and_a_patch_sets_or_unsets_it(self, page: Page) -> None:
         # The app names the model each role asks — extraction the one in
-        # use until another is set, dictation none — and a patch keyed by
-        # role sets one, its null unsetting it.
+        # use until another is set, dictation and decisions none — and a
+        # patch keyed by role sets one, its null unsetting it.
         def models() -> dict[str, str]:
             found = page.get("/api/app")["models"]
             return {role: f"{model['provider']}/{model['name']}" for role, model in found.items()}
@@ -245,6 +245,13 @@ class TestReading:
         assert models()["extraction"] == "generic/test-model"
         # unsetting none is a no-op, and says so
         assert page.patch("/api/app", {"models": {"extraction": None}})["notice"]
+        # a role with no model is absent until one is set, and again after
+        answer = page.patch(
+            "/api/app", {"models": {"decision": {"provider": "generic", "name": "judge"}}}
+        )
+        assert answer["notice"] and models()["decision"] == "generic/judge"
+        assert page.patch("/api/app", {"models": {"decision": None}})["notice"]
+        assert "decision" not in models()
 
     def test_a_role_otaku_has_not_or_a_model_not_named_by_its_parts_is_400(
         self, page: Page

@@ -1,4 +1,4 @@
-"""Lore extraction: one pass distilling played messages into memory.
+"""The extraction agent distils lore into memory.
 
 An `Extractor` binds one story to one model plus the channels a pass
 reports through; `run` owns the whole pass in order: gate, scene closes,

@@ -63,4 +63,5 @@ stable:
 	@git fetch --quiet origin tag "v$(VERSION)"
 	git tag -f stable "v$(VERSION)^{}"
 	git push -f origin refs/tags/stable
+	@folder=$$(mktemp -d) && echo "$(VERSION)" > "$$folder/stable" && gh release upload update "$$folder/stable" -R enclavum/otaku --clobber && rm -r "$$folder"
 	@echo "Clients now read: $$(curl -fsS https://raw.githubusercontent.com/enclavum/otaku/stable/otaku/__init__.py | grep '^__version__')"

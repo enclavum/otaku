@@ -1,10 +1,12 @@
 """How a request is written: what a chat request needs of a message,
-how an image rides on one, and the two streaming bodies. Pure — nothing
-here touches the network or knows an engine.
+how an image rides on one, the two streaming bodies, and the field that
+holds an answer to a JSON schema. Pure — nothing here touches the
+network or knows an engine.
 """
 
 import base64
-from collections.abc import Sequence
+import re
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Protocol
 
@@ -86,6 +88,19 @@ def text_completion_body(model: str, prompt: str, params: dict[str, object]) -> 
         "stream": True,
         "stream_options": {"include_usage": True},
         **params,
+    }
+
+
+def response_format(name: str, schema: Mapping[str, object]) -> dict[str, object]:
+    """The `response_format` that holds an answer to `schema`, strictly:
+    the protocol's `json_schema` form, which every engine here compiles
+    into a grammar. `name` labels the schema, as the protocol demands —
+    letters, digits, `_` and `-`, anything else respelled `_`, and
+    "answer" for an empty one."""
+    label = re.sub(r"[^A-Za-z0-9_-]", "_", name) or "answer"
+    return {
+        "type": "json_schema",
+        "json_schema": {"name": label, "strict": True, "schema": dict(schema)},
     }
 
 

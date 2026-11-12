@@ -10,15 +10,16 @@ loads and unloads on its own, so they are asked live on every `get`;
 what the engine does not answer keeps its last word. The listing is
 asked of the engine every time. `_merge` is the one rule of both,
 serving the listing and the one-model read alike. What a model is used
-as — completion, dictation, or both — is the listing's word (`ModelKind`),
-settled by `_settle_kinds` on every entry served.
+as — completion, dictation, decisions, or more than one — is the listing's
+word (`ModelKind`), settled by `_settle_kinds` on every entry served.
 
 Hooks read the engine and nothing else, through the view they are
 handed — one budget and one purpose for the whole ask; the public
 methods make the view, read and write the cache and call the hooks.
 Engines override `_list`, `_get`, `_decode`, `_canonical` and, where
 they manage models, `load` and `unload`; a catalog sets `listing_keyed`,
-`completion_query` and `dictation_query` instead of a listing of its own. The half reads the
+`completion_query`, `dictation_query` and `decision_query` instead of a
+listing of its own. The half reads the
 server off its config and the key off its auth, which it asks to verify
 the key before a keyed listing.
 """
@@ -73,10 +74,13 @@ class ModelKind(enum.Enum):
     """What a model is used as: a completion model writes text — plays a
     story and extracts its lore, over either wire, the chat one or the
     raw text one; a dictation model writes speech down, through the
-    engine's transcription endpoint. One model may be both."""
+    engine's transcription endpoint; a decision model answers typed
+    questions about a state with a probability for each option, through
+    the engine's decision endpoint. One model may be more than one."""
 
     COMPLETION = "completion"
     DICTATION = "dictation"
+    DECISION = "decision"
 
 
 class Locality(enum.Enum):
@@ -163,6 +167,8 @@ class OpenAIModels:
     # completion ones — a path and its query after the url, "" for none:
     # rows of that kind alone.
     dictation_query: ClassVar[str] = ""
+    # The same for its decision models.
+    decision_query: ClassVar[str] = ""
     # Whether the engine's dictation models stand apart from its
     # completion ones. Where they do not — llama.cpp and Ollama turn a
     # recording into a chat with a completion model that takes audio —
@@ -336,10 +342,12 @@ class OpenAIModels:
     def _settle_kinds(self, model: ModelInfo) -> ModelInfo:
         """`model` with the kinds it is used as: the listing's word,
         completion where none was said, and dictation besides for a
-        model that takes audio where the engine's dictation runs one."""
+        completion model that takes audio where the engine's dictation
+        runs one."""
         kinds = model.kinds or frozenset({ModelKind.COMPLETION})
         caps = model.capabilities
-        if not self.dictation_models_separated and caps is not None and caps.audio is True:
+        can_take_audio = caps is not None and caps.audio is True
+        if not self.dictation_models_separated and ModelKind.COMPLETION in kinds and can_take_audio:
             kinds |= {ModelKind.DICTATION}
         return model if kinds == model.kinds else replace(model, kinds=kinds)
 
@@ -375,28 +383,45 @@ class OpenAIModels:
             )
             models.append(self._decode(listed, model))
         if self.dictation_query:
-            models = self._append_dictation_models(models, http)
+            models = self._append_models_of(ModelKind.DICTATION, self.dictation_query, models, http)
+        if self.decision_query:
+            models = self._append_models_of(
+                ModelKind.DECISION, self.decision_query, models, http, with_context=True
+            )
         return sorted(models, key=lambda model: model.name)
 
-    def _append_dictation_models(self, models: Listing, http: Http) -> Listing:
-        """`models` with the catalog's dictation models filed beside them
-        (`dictation_query`) — a completion model it names too is both. Asked
-        quietly: a dictation list that did not answer costs those rows
-        this time, never the completion ones."""
-        data = http.get(f"{self._config.url}{self.dictation_query}", quiet=True)
+    def _append_models_of(
+        self,
+        kind: ModelKind,
+        query: str,
+        models: Listing,
+        http: Http,
+        *,
+        with_context: bool = False,
+    ) -> Listing:
+        """`models` with the catalog's models of `kind` filed beside
+        them, as `query` lists them — one it names that is listed
+        already is of that kind too, a new one of that kind alone, with
+        the max context its entry states where `with_context` asks for
+        it. Asked quietly: a list that did not answer costs those rows
+        this time, never the others."""
+        data = http.get(f"{self._config.url}{query}", quiet=True)
         raw = data.get("data") if isinstance(data, dict) else None
-        entries = raw if isinstance(raw, list) else []
-        named = {
-            str(entry["id"])
-            for entry in entries
+        contexts = {
+            str(entry["id"]): positive_int(entry.get("context_length")) if with_context else None
+            for entry in (raw if isinstance(raw, list) else [])
             if isinstance(entry, dict) and isinstance(entry.get("id"), str)
         }
-        both = frozenset({ModelKind.COMPLETION, ModelKind.DICTATION})
-        filed = [replace(model, kinds=both) if model.name in named else model for model in models]
+        filed = [
+            replace(model, kinds=(model.kinds or frozenset({ModelKind.COMPLETION})) | {kind})
+            if model.name in contexts
+            else model
+            for model in models
+        ]
         listed = {model.name for model in models}
         return filed + [
-            ModelInfo(name, kinds=frozenset({ModelKind.DICTATION}))
-            for name in sorted(named - listed)
+            ModelInfo(name, context_length=contexts[name], kinds=frozenset({kind}))
+            for name in sorted(contexts.keys() - listed)
         ]
 
     def _load(self, model: str, http: Http, cut: Cut) -> None:

@@ -11,7 +11,8 @@ none, low, medium, high and max, and answers 400 to any other word,
 which the take then sends again without the knob. A model
 served by ollama.com (`remote_host` on its entry) is listed as the
 registry describes it, its state unknown and nothing to load: every
-request for it is proxied.
+request for it is proxied. A decision model — "decision" among its
+capability words — is listed as one, and asked at /v1/systemone.
 """
 
 import contextlib
@@ -36,6 +37,7 @@ from otaku.providers.openai.models import (
     ModelState,
     OpenAIModels,
 )
+from otaku.providers.systemone.decision import SystemOneDecision
 from otaku.settings.providers import ProviderConfig
 
 _UNLOAD_WAIT_SECONDS = 5.0  # an unload is answered before it is done
@@ -89,9 +91,10 @@ class OllamaModels(OpenAIModels):
         entry cannot get wrong is read off it: an embedding model has
         no "completion" and plays no story, wherever it is served; one
         naming "audio" takes dictation (a projector's audio is the
-        card's to add); and `details.context_length` is the trained
-        length, which a recent
-        pull records and an older one leaves for the card to say. A
+        card's to add); one naming "decision" is a decision model, and
+        nothing else without "completion"; and `details.context_length`
+        is the trained length, which a recent pull records and an older
+        one leaves for the card to say. A
         model with a `remote_host` is ollama.com's: no runner ever lists
         it, its card is an internet round-trip, so the entry's own word
         is taken and its state stays unknown. A loaded model missing
@@ -115,8 +118,9 @@ class OllamaModels(OpenAIModels):
                 self._carded.discard(name)
                 self._digests[name] = digest
             caps = entry.get("capabilities")
-            if isinstance(caps, list) and "completion" not in caps:
+            if isinstance(caps, list) and "completion" not in caps and "decision" not in caps:
                 continue
+            listed_kinds = self._kinds_of(caps) if isinstance(caps, list) else frozenset()
             details = entry.get("details")
             context = (
                 positive_int(details.get("context_length")) if isinstance(details, dict) else None
@@ -127,12 +131,13 @@ class OllamaModels(OpenAIModels):
                     context_length=context,
                     capabilities=self._capabilities_of(caps) if isinstance(caps, list) else None,
                     locality=Locality.REMOTE,
+                    kinds=listed_kinds,
                 )
                 continue
             sizes[name] = positive_int(entry.get("size"))
             contexts[name] = context
-            if isinstance(caps, list) and "audio" in caps:
-                kinds[name] = frozenset({ModelKind.COMPLETION, ModelKind.DICTATION})
+            if listed_kinds:
+                kinds[name] = listed_kinds
         self._remote = set(remote)
         running = self._running(http)
         names = sorted(sizes) + sorted(set(running or {}) - seen)
@@ -240,11 +245,28 @@ class OllamaModels(OpenAIModels):
             return ModelState.UNLOADED
         return ModelState.LOADED if running[name] else ModelState.LOADING
 
+    def _kinds_of(self, caps: list[Any]) -> frozenset[ModelKind]:
+        """The kinds an entry's capability words name beyond a plain
+        completion model's, which is left unsaid as every entry without
+        a word is: dictation beside completion for "audio", decisions
+        for "decision" — alone, where the entry has no "completion"."""
+        kinds: set[ModelKind] = set()
+        if "audio" in caps and "completion" in caps:
+            kinds |= {ModelKind.COMPLETION, ModelKind.DICTATION}
+        if "decision" in caps:
+            kinds.add(ModelKind.DECISION)
+            if "completion" in caps:
+                kinds.add(ModelKind.COMPLETION)
+        return frozenset(kinds)
+
     def _capabilities_of(self, caps: list[Any]) -> ModelCapabilities:
         """A card's capability words as ours. No raw text wire: Ollama's
         /v1/completions wraps the prompt as one chat turn and thinks
         unseen. Decoding is constrained server-side (`format`) for every
-        model."""
+        model. A model without "completion" — a decision model — has
+        none of a chat's."""
+        if "completion" not in caps:
+            return ModelCapabilities()
         # "thinking" is on or off — the card grades nothing, and the
         # /v1 wire spends a rung as the switch — and no budget exists.
         return ModelCapabilities(
@@ -267,6 +289,10 @@ class OllamaCompletion(OpenAICompletion):
     }
 
 
+class OllamaDecision(SystemOneDecision):
+    can_decide = True
+
+
 class OllamaClient(OpenAIClient):
     id = "ollama"
     label = "Ollama"
@@ -274,6 +300,7 @@ class OllamaClient(OpenAIClient):
     env_key = "OLLAMA_API_KEY"
     models_class = OllamaModels
     completion_class = OllamaCompletion
+    decision_class = OllamaDecision
 
     @classmethod
     def autoconfigure(cls) -> ProviderConfig:

@@ -330,8 +330,8 @@ class StoryOps:
         gains a number ("<title> - N") — one that already carries a number
         is renumbered, never suffixed again — and an untitled source forks
         untitled. Deep copy through the cut: the message chain, the cast,
-        every scene of that chain, and their journals — a branch is the
-        story so far, memory included. Extraction's settle margin has no
+        the tracks at its messages, every scene of that chain, and their
+        journals — a branch is the story so far, memory included. Extraction's settle margin has no
         business here: it exists because /undo and /regen can rewind the
         newest turns, and these scenes already cleared it in the source.
         A scene the copy later undoes past simply stops being current,
@@ -389,6 +389,18 @@ class StoryOps:
                     (new_story, message_map.get(parent), role, kind, character_map.get(speaker_id), speaker, body, template, provider, model, created, now, attachments, mode, pinned, word_count),
                 )
                 message_map[int(mid)] = int(cur.lastrowid or 0)
+
+            rows = conn.execute(
+                "SELECT message_id, answer, state, provider, model, created_at FROM tracks WHERE story_id = ? ORDER BY id",
+                (story_id,),
+            ).fetchall()
+            for tracked, answer, state, t_provider, t_model, created in rows:
+                if tracked not in copied:
+                    continue
+                conn.execute(
+                    "INSERT INTO tracks (story_id, message_id, answer, state, provider, model, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                    (new_story, message_map[tracked], answer, state, t_provider, t_model, created, now),
+                )
 
             scene_map: dict[int, int] = {}
             rows = conn.execute(

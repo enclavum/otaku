@@ -44,12 +44,11 @@ MANUAL_COMMANDS = (
 # maintainer moves to a release to announce it. Every installed otaku reads
 # this path, so the file keeps its place and its `__version__` line its
 # shape (`_VERSION_LINE`).
-_UPDATE_CHECK_TAG = "stable"
-_UPDATE_CHECK_URL = f"https://github.com/enclavum/otaku/blob/{_UPDATE_CHECK_TAG}/otaku/__init__.py"
-# For otaku's own tests, which run the real binary — unadvertised.
+_UPDATE_CHECK_URL = "https://github.com/enclavum/otaku/releases/download/update/stable"
+# For otaku's own tests, which run the real binary.
 _UPDATE_CHECK_URL_VAR = "OTAKU_UPDATE_URL"
 _ASK_SECONDS = 5.0
-_VERSION_LINE = re.compile(r'__version__\s*=\s*\\?"(\d+\.\d+\.\d+)\\?"')
+_VERSION_LINE = re.compile(r"(\d+\.\d+\.\d+)")
 
 
 # ---------- this install ----------
@@ -118,11 +117,10 @@ def fetch_latest_version() -> str | None:
     network, no tag yet, a file not in shape."""
     url = os.environ.get(_UPDATE_CHECK_URL_VAR, "").strip() or _UPDATE_CHECK_URL
     try:
-        reply = httpx.get(url, timeout=_ASK_SECONDS)
+        reply = httpx.get(url, timeout=_ASK_SECONDS, follow_redirects=True)
     except (httpx.HTTPError, httpx.InvalidURL):
         return None
     if reply.status_code != 200:
         return None
-    text = re.sub(r"<[^>]*>", "", reply.text).replace("&quot;", '"')
-    found = _VERSION_LINE.search(text)
+    found = _VERSION_LINE.fullmatch(reply.text.strip())
     return found.group(1) if found else None

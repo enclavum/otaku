@@ -13,7 +13,10 @@ asked, through `/apply-template`, once per model. Nothing is read for
 a single server's state, which never changes. A router's entries carry
 a `status`, which is how the mode is told: `can_manage` is settled by
 the first listing and false until then. In router mode any request for
-an unloaded model loads it, so the counts and the probe ask not to.
+an unloaded model loads it, so the counts and the probe ask not to. A
+native decision model names "decisions" among its entry's
+`architecture.output_modalities`, in either mode, and is asked at
+/v1/systemone; one naming "text" beside it is a completion model too.
 """
 
 import re
@@ -39,10 +42,12 @@ from otaku.providers.openai.models import (
     Locality,
     ModelCapabilities,
     ModelInfo,
+    ModelKind,
     ModelState,
     OpenAIModels,
 )
 from otaku.providers.openai.requests import WireMessage
+from otaku.providers.systemone.decision import SystemOneDecision
 from otaku.settings.providers import ProviderConfig
 
 # How a model's thinking is set, as its template told it: (the rungs
@@ -126,6 +131,20 @@ class LlamaCppModels(OpenAIModels):
             positive_int(meta.get("n_ctx_train")),
             positive_int(meta.get("size")),
         )
+
+    def _kinds_of(self, entry: dict[str, Any]) -> frozenset[ModelKind]:
+        """What an entry's `architecture.output_modalities` say the model
+        is used as beyond a plain completion model's, which is left
+        unsaid, as it is for a build that states no architecture: a
+        native decision model lists "decisions" — alone, or beside
+        "text" where it writes too."""
+        architecture = entry.get("architecture")
+        outputs = architecture.get("output_modalities") if isinstance(architecture, dict) else None
+        if not isinstance(outputs, list) or "decisions" not in outputs:
+            return frozenset()
+        if "text" in outputs:
+            return frozenset({ModelKind.COMPLETION, ModelKind.DECISION})
+        return frozenset({ModelKind.DECISION})
 
     def _capabilities_of(self, modalities: object, thinking: _Thinking) -> ModelCapabilities:
         """What the modalities say — a props object's `modalities` flags,
@@ -227,7 +246,14 @@ class LlamaCppSingleModels(LlamaCppModels):
         # The file name, however the build lists it: the name alone
         # (b9290) or the whole path (past it), either separator.
         names = [re.split(r"[\\/]", str(entry["id"]))[-1] for entry in entries]
-        thinking = self._thinking_of(names[0], http)
+        kinds = self._kinds_of(entries[0])
+        # A model that only decides has no chat: no template to ask, and
+        # none of a chat's capabilities.
+        capabilities = (
+            ModelCapabilities()
+            if kinds == {ModelKind.DECISION}
+            else self._capabilities_of(modalities, self._thinking_of(names[0], http))
+        )
         return sorted(
             (
                 ModelInfo(
@@ -235,8 +261,9 @@ class LlamaCppSingleModels(LlamaCppModels):
                     size=size,
                     context_length=context_length,
                     context_loaded=context_loaded,
-                    capabilities=self._capabilities_of(modalities, thinking),
+                    capabilities=capabilities,
                     state=ModelState.LOADED,
+                    kinds=kinds,
                     # the model's own template names its family, where a
                     # build serves /props
                     text_template=templates.family_of_chat_template(
@@ -332,19 +359,23 @@ class LlamaCppRouterModels(LlamaCppModels):
             context_loaded, context_length, size = self._meta_of(entry)
             state = self._state_of(entry)
             name = str(entry["id"])
+            kinds = self._kinds_of(entry)
             models.append(
                 ModelInfo(
                     name=name,
                     size=size,
                     context_length=context_length,
                     context_loaded=context_loaded,
-                    capabilities=self._capabilities_of(
+                    capabilities=ModelCapabilities()
+                    if kinds == {ModelKind.DECISION}
+                    else self._capabilities_of(
                         self._modalities_of(entry),
                         self._thinking_of(name, http)
                         if state is ModelState.LOADED
                         else _UNKNOWN_THINKING,
                     ),
                     state=state,
+                    kinds=kinds,
                 )
             )
         return sorted(models, key=lambda model: model.name)
@@ -366,7 +397,7 @@ class LlamaCppRouterModels(LlamaCppModels):
             capabilities=self._capabilities_of(
                 self._modalities_of(entry), self._thinking_of(name, http)
             )
-            if state is ModelState.LOADED
+            if state is ModelState.LOADED and self._kinds_of(entry) != {ModelKind.DECISION}
             else None,
             state=state,
         )
@@ -517,6 +548,10 @@ class LlamaCppDictation(OpenAIDictation):
     formats = frozenset({"wav", "mp3", "flac"})
 
 
+class LlamaCppDecision(SystemOneDecision):
+    can_decide = True
+
+
 class LlamaCppClient(OpenAIClient):
     id = "llamacpp"
     label = "llama.cpp"
@@ -525,6 +560,7 @@ class LlamaCppClient(OpenAIClient):
     models_class = LlamaCppSingleModels
     completion_class = LlamaCppCompletion
     dictation_class = LlamaCppDictation
+    decision_class = LlamaCppDecision
 
     @classmethod
     def autoconfigure(cls) -> ProviderConfig:

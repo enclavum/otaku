@@ -6,7 +6,7 @@ layout derives (`store.story`).
 Always the CURRENT shape: a fresh database is created from it directly,
 and `store.migrations` brings old databases to it. The semantics ride in
 from the old module unchanged with the DDL text: cards the library, which
-no story owns, stories/messages source, scenes/characters/journals
+no story owns, stories/messages source, tracks/scenes/characters/journals
 derivatives, sibling trees via parent_id, the two-level rollup pattern,
 per-field sealing (`attachments` and `pictures` plain on purpose: the
 app's facts about files the folder beside the database holds sealed;
@@ -17,12 +17,14 @@ setting is that table's when it is a text that may need sealing — a
 config file is never sealed — and a config file's otherwise.
 """
 
+from collections.abc import Mapping
 from dataclasses import dataclass
+from typing import Any
 
 from otaku.store.pictures import Attachment, CardPicture, CardPictureKind
 from otaku.store.story import StoryMode, StorySettingDB
 
-SCHEMA_VERSION = "15"
+SCHEMA_VERSION = "16"
 
 SCHEMA_DDL = """
 -- ---------- the library: what every story may draw on ----------
@@ -85,10 +87,23 @@ CREATE TABLE messages (
 
 -- ---------- derivatives: memory distilled from the source ----------
 
--- `provider` and `model` on the three tables name who MADE the row, as on
+-- `provider` and `model` on the four tables name who MADE the row, as on
 -- messages: the pass that wrote it (its engine and model), or 'card' and
 -- the card's file for an imported character. An edit or a later rollup
 -- never changes them; NULL where no pass made the row, or before v9.
+
+CREATE TABLE tracks (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    story_id   INTEGER NOT NULL REFERENCES stories(id) ON DELETE CASCADE,
+    message_id INTEGER NOT NULL UNIQUE,  -- the message the state stands at
+    answer     BLOB,                     -- what the model answered about the message, as JSON, sealed; NULL where no model did
+    state      BLOB NOT NULL,            -- the story's state at the message, as JSON, sealed
+    provider   TEXT,                     -- who made the row
+    model      TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    FOREIGN KEY (story_id, message_id) REFERENCES messages(story_id, id) ON DELETE CASCADE
+);
 
 CREATE TABLE scenes (
     id               INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -172,6 +187,7 @@ CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);   -- schema_versi
 CREATE INDEX idx_messages_story    ON messages (story_id);
 CREATE INDEX idx_messages_parent   ON messages (parent_id);
 CREATE INDEX idx_messages_speaker  ON messages (speaker_id);
+CREATE INDEX idx_tracks_story      ON tracks (story_id);
 CREATE INDEX idx_scenes_story      ON scenes (story_id);
 CREATE INDEX idx_scenes_end        ON scenes (end_message_id);
 CREATE INDEX idx_characters_story  ON characters (story_id);
@@ -256,6 +272,22 @@ class Message:
 
 
 @dataclass(frozen=True)
+class Track:
+    """What the supervisor tracked at one message: what the model
+    answered about it — None where no model did — and the story's state
+    there, each a JSON object as stored. What either holds is the
+    supervisor's to say, never the store's."""
+
+    id: int
+    message_id: int
+    answer: Mapping[str, Any] | None
+    state: Mapping[str, Any]
+    provider: str | None = None  # who made the row (see the DDL)
+    model: str | None = None
+    updated_at: str = ""  # audit column, surfaced for display alone
+
+
+@dataclass(frozen=True)
 class Scene:
     id: int
     start_message_id: int
@@ -263,9 +295,9 @@ class Scene:
     title: str = ""
     summary: str = ""
     history: str = ""  # story-so-far through this scene; "" when not generated here
-    updated_at: str = ""  # audit column, surfaced for display alone ("extracted 4m ago")
     provider: str | None = None  # who made the row (see the DDL)
     model: str | None = None
+    updated_at: str = ""  # audit column, surfaced for display alone ("extracted 4m ago")
 
 
 @dataclass(frozen=True)
@@ -275,10 +307,10 @@ class Character:
     aliases: tuple[str, ...] = ()
     description: str = ""
     profile: str | None = None  # its card's profile, a copy; None for extracted characters
-    updated_at: str = ""  # audit column, surfaced for display alone
+    card_id: int | None = None  # the library card it is linked to; None when unlinked
     provider: str | None = None  # who made the row (see the DDL)
     model: str | None = None
-    card_id: int | None = None  # the library card it is linked to; None when unlinked
+    updated_at: str = ""  # audit column, surfaced for display alone
 
 
 @dataclass(frozen=True)
@@ -291,6 +323,6 @@ class Journal:
     entry: str
     state: str
     history: str = ""
-    updated_at: str = ""  # audit column, surfaced for display alone
     provider: str | None = None  # who made the row (see the DDL)
     model: str | None = None
+    updated_at: str = ""  # audit column, surfaced for display alone

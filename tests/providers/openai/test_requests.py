@@ -1,12 +1,17 @@
 """How a request is written: the two streaming bodies, pictures on their
-own messages, and the prompt-cache marks."""
+own messages, the prompt-cache marks, and the field that holds an answer
+to a JSON schema."""
 
 import base64
 from dataclasses import dataclass
 from typing import Any
 
 from otaku.providers import Image
-from otaku.providers.openai.requests import chat_completion_body, text_completion_body
+from otaku.providers.openai.requests import (
+    chat_completion_body,
+    response_format,
+    text_completion_body,
+)
 
 
 @dataclass(frozen=True)
@@ -25,6 +30,13 @@ def _messages(body: dict[str, object]) -> list[Any]:
     messages = body["messages"]
     assert isinstance(messages, list)
     return messages
+
+
+def _label(held: dict[str, object]) -> object:
+    """The name a `response_format` labels its schema with."""
+    named = held["json_schema"]
+    assert isinstance(named, dict)
+    return named["name"]
 
 
 class TestChatBody:
@@ -131,3 +143,21 @@ class TestTextBody:
             "stream_options": {"include_usage": True},
             "stop": ["\n"],
         }
+
+
+class TestResponseFormat:
+    def test_the_answer_is_held_to_the_schema_strictly_under_its_name(self) -> None:
+        schema = {"type": "object", "properties": {"moved": {"type": "boolean"}}}
+        assert response_format("track", schema) == {
+            "type": "json_schema",
+            "json_schema": {"name": "track", "strict": True, "schema": schema},
+        }
+
+    def test_a_name_keeps_its_letters_digits_underscores_and_hyphens(self) -> None:
+        assert _label(response_format("Track-2_b", {})) == "Track-2_b"
+
+    def test_anything_else_in_a_name_is_respelled(self) -> None:
+        assert _label(response_format("lore pass: scene 2", {})) == "lore_pass__scene_2"
+
+    def test_an_empty_name_is_answer(self) -> None:
+        assert _label(response_format("", {})) == "answer"

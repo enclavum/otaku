@@ -69,11 +69,19 @@ _MODEL_PINS = {
         "Dictation model unset.",
         "No dictation model is set.",
     ),
+    ModelRole.DECISION: _ModelPin(
+        ModelKind.DECISION,
+        "Decisions now use {spec}.",
+        "Decisions already use {spec}.",
+        "Decision model unset.",
+        "No decision model is set.",
+    ),
 }
 # What a model of the wrong kind is told, by the kind it is not.
 _NOT_OF_KIND = {
     ModelKind.COMPLETION: "{spec} is not a chat model.",
     ModelKind.DICTATION: "{spec} does not take dictation.",
+    ModelKind.DECISION: "{spec} is not a decision model.",
 }
 
 
@@ -123,8 +131,8 @@ def pin_model(app: App, role: ModelRole, provider: str, name: str) -> str:
 
 def unpin_model(app: App, role: ModelRole) -> str:
     """The model pinned for `role` forgotten: extraction asks the writing one
-    again, dictation has none. Raises Invalid for the writing one: a story
-    always has one, so the way off it is another."""
+    again, dictation has none, nor have decisions. Raises Invalid for the
+    writing one: a story always has one, so the way off it is another."""
     pin = _MODEL_PINS[role]
     if role is ModelRole.WRITING:
         raise Invalid(pin.unpinned_already)

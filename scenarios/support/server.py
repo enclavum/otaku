@@ -140,6 +140,13 @@ class ModelServer:
         # /models?output_modalities=transcription and NanoGPT's
         # /audio-models; None → 404.
         self.dictation_models: list[str] | None = None
+        # A catalog's decision models, each with its context where a test
+        # set one: /models?output_modalities=decisions; None → 404.
+        self.decision_models: list[str] | None = None
+        # What /systemone answers, whole — its `answers` by the
+        # questions' names and its `usage`; None → 404, a server without
+        # the endpoint. A refusal is `refuse`'s, as a chat's is.
+        self.decisions: dict[str, Any] | None = None
         # What /audio/transcriptions answers as its `text`; None → an
         # answer without one. Each form it took lands in `uploads`: its
         # fields, and its file's name, media type and bytes.
@@ -166,6 +173,24 @@ class ModelServer:
                         self.end_headers()
                         return
                     self._json({"data": [{"id": name} for name in outer.dictation_models]})
+                    return
+                if "output_modalities=decisions" in self.path:
+                    if outer.decision_models is None:
+                        self.send_response(404)
+                        self.end_headers()
+                        return
+                    listed = [
+                        {
+                            "id": name,
+                            **(
+                                {"context_length": outer.contexts[name]}
+                                if name in outer.contexts
+                                else {}
+                            ),
+                        }
+                        for name in outer.decision_models
+                    ]
+                    self._json({"data": listed})
                     return
                 if outer.window is not None and path.endswith("/props"):
                     if not self._authorized():
@@ -560,6 +585,14 @@ class ModelServer:
                     self.end_headers()
                     refusal = outer.refusal_body or {"error": {"message": outer.refusal}}
                     self.wfile.write(json.dumps(refusal).encode())
+                    return
+                if posted.endswith("/systemone"):
+                    # The decision endpoint: no stream, the scripted answer.
+                    if outer.decisions is None:
+                        self.send_response(404)
+                        self.end_headers()
+                        return
+                    self._json(outer.decisions)
                     return
                 result = outer.script(body)
                 thinking, text = result if isinstance(result, tuple) else ("", result)

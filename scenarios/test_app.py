@@ -9,6 +9,7 @@ principle, not a stub: sealed bytes on disk, a wrong key refused, a
 missing keystore refused BEFORE the ceremony could mint over it."""
 
 import base64
+import importlib
 import itertools
 import json
 import os
@@ -710,6 +711,15 @@ class TestSchemaMigration:
         end = shipped.index(");", start) + 1
         assert shipped[start:end] == store_v15._V14_CARDS
 
+    def test_every_version_has_its_step_in_a_module_of_its_own(self) -> None:
+        # The ladder finds its steps by name — a module `vN`, its `to_N` —
+        # so a version raised without its module fails here, not at a launch.
+        versions = list(range(2, int(SCHEMA_VERSION) + 1))
+        assert sorted(store_migrations._STEPS) == versions
+        for version in versions:
+            module = importlib.import_module(f"otaku.store.migrations.v{version}")
+            assert store_migrations._STEPS[version] is getattr(module, f"to_{version}")
+
     def test_the_ladder_resumes_from_where_it_stamped(self, tmp_path, monkeypatch) -> None:
         paths = _v1_database(tmp_path / "state")
         monkeypatch.setitem(store_migrations._STEPS, 3, _raise)
@@ -837,6 +847,57 @@ class TestSchemaMigration:
             assert store.stories.list()[0].word_count == 0
             _say(store, story, "She opens it.")
             assert store.stories.list()[0].word_count == 3
+        finally:
+            store.close()
+
+    def test_step_15_keeps_no_card_file_and_reads_every_picture_as_a_portrait(
+        self, tmp_path
+    ) -> None:
+        # A version-14 card kept no file it came from, and recorded its
+        # pictures without a kind: after the step it keeps none, and each
+        # picture reads as the portrait every one was.
+        paths = _state(tmp_path)
+        store = _open(paths)
+        try:
+            card = store.cards.add("Maren")
+        finally:
+            store.close()
+        _taken_back(paths, 14)
+        recorded = {"file": "crd-0001-20261011-0b7e44d1.png", "width": 4, "height": 4, "size": 9}
+        conn = sqlite3.connect(paths.database_file)
+        conn.execute("UPDATE cards SET pictures = ? WHERE id = ?", (json.dumps([recorded]), card))
+        conn.commit()
+        conn.close()
+        store = _open(paths)
+        try:
+            found = store.cards.get(card)
+            assert found is not None and found.original_file is None
+            (picture,) = found.pictures
+            assert (picture.file, picture.kind, picture.name) == (
+                recorded["file"],
+                CardPictureKind.PORTRAIT,
+                "",
+            )
+        finally:
+            store.close()
+
+    def test_step_16_leaves_a_story_played_before_it_untracked(self, tmp_path) -> None:
+        # A version-15 database had no tracks: the step makes their table
+        # and no row — a story played before has none until it is tracked.
+        paths = _state(tmp_path)
+        store = _open(paths)
+        try:
+            story = store.stories.add("A")
+            said = _say(store, story, "The keeper waits at the gate.")
+        finally:
+            store.close()
+        _taken_back(paths, 15)
+        store = _open(paths)
+        try:
+            assert store.tracks.get_latest(story, [said]) is None
+            store.tracks.add(story, said, state={"place": "the gate"})
+            tracked = store.tracks.get_latest(story, [said])
+            assert tracked is not None and tracked.state == {"place": "the gate"}
         finally:
             store.close()
 
@@ -1479,6 +1540,7 @@ class TestConfigMigration:
             "writing": "generic/test-model",
             "extraction": "generic/extract-model",
             "dictation": "generic/whisper",
+            "decision": "",
         }
         assert raw["story"] == 3 and "think" not in raw
         entries = tomllib.loads(paths.models_file.read_text(encoding="utf-8"))
@@ -1728,18 +1790,20 @@ class TestResume:
     def test_a_role_model_of_a_deleted_provider_reports_and_goes(self, app: App) -> None:
         # The same promise for the model saved for another role: reported,
         # dropped from state.toml — extraction asks the story's model
-        # again, dictation has none.
+        # again, dictation has none, nor have decisions.
         app.api.app.update(
             models={
                 ModelRole.EXTRACTION: ModelRef("generic", "extract-model"),
                 ModelRole.DICTATION: ModelRef("generic", "whisper"),
+                ModelRole.DECISION: ModelRef("generic", "judge"),
             }
         )
         state_file = app.paths.state_file
         state_file.write_text(
             state_file.read_text(encoding="utf-8")
             .replace('"generic/extract-model"', '"ghost/extract-model"')
-            .replace('"generic/whisper"', '"ghost/whisper"'),
+            .replace('"generic/whisper"', '"ghost/whisper"')
+            .replace('"generic/judge"', '"ghost/judge"'),
             encoding="utf-8",
         )
         opened = backend_launch.open_app(app.paths.root)
@@ -1752,10 +1816,11 @@ class TestResume:
                 facts.model.name,
             )
             assert ModelRole.DICTATION not in facts.models
-            for gone in ("ghost/extract-model", "ghost/whisper"):
+            assert ModelRole.DECISION not in facts.models
+            for gone in ("ghost/extract-model", "ghost/whisper", "ghost/judge"):
                 assert any(gone in notice for notice in facts.launch_facts.notices), gone
             saved = tomllib.loads(state_file.read_text(encoding="utf-8"))["models"]
-            assert (saved["extraction"], saved["dictation"]) == ("", "")
+            assert (saved["extraction"], saved["dictation"], saved["decision"]) == ("", "", "")
         finally:
             opened.close()
 
@@ -1793,12 +1858,13 @@ def _v1_database(root) -> Paths:
         v1_ddl = v1_ddl[:start] + shipped + v1_ddl[end:]
     # Version 1 had no `settings` table at all: step 6 creates it — nor
     # the library's `cards` and the index over the cast's link to it, which
-    # step 10 creates.
-    for table in ("settings", "cards"):
+    # step 10 creates, nor `tracks` and its index, which step 16 does.
+    for table in ("settings", "cards", "tracks"):
         start = v1_ddl.index(f"CREATE TABLE {table}")
         v1_ddl = v1_ddl[:start] + v1_ddl[v1_ddl.index(");", start) + 2 :]
-    index = v1_ddl.index("CREATE UNIQUE INDEX idx_characters_card")
-    v1_ddl = v1_ddl[:index] + v1_ddl[v1_ddl.index(";", index) + 2 :]
+    for created in ("CREATE UNIQUE INDEX idx_characters_card", "CREATE INDEX idx_tracks_story"):
+        index = v1_ddl.index(created)
+        v1_ddl = v1_ddl[:index] + v1_ddl[v1_ddl.index(";", index) + 2 :]
     conn = sqlite3.connect(paths.database_file)
     conn.executescript("BEGIN;" + v1_ddl)
     # fmt: off
@@ -2044,45 +2110,15 @@ def _ticking(monkeypatch) -> None:
 
     monkeypatch.setattr(Database, "now", staticmethod(now))
 
-    def test_step_15_keeps_no_card_file_and_reads_every_picture_as_a_portrait(
-        self, tmp_path
-    ) -> None:
-        # A version-14 card kept no file it came from, and recorded its
-        # pictures without a kind: after the step it keeps none, and each
-        # picture reads as the portrait every one was.
-        paths = _state(tmp_path)
-        store = _open(paths)
-        try:
-            card = store.cards.add("Maren")
-        finally:
-            store.close()
-        _taken_back(paths, 14)
-        recorded = {"file": "crd-0001-20261011-0b7e44d1.png", "width": 4, "height": 4, "size": 9}
-        conn = sqlite3.connect(paths.database_file)
-        conn.execute("UPDATE cards SET pictures = ? WHERE id = ?", (json.dumps([recorded]), card))
-        conn.commit()
-        conn.close()
-        store = _open(paths)
-        try:
-            found = store.cards.get(card)
-            assert found is not None and found.original_file is None
-            (picture,) = found.pictures
-            assert (picture.file, picture.kind, picture.name) == (
-                recorded["file"],
-                CardPictureKind.PORTRAIT,
-                "",
-            )
-        finally:
-            store.close()
-
 
 def _taken_back(paths: Paths, version: int) -> None:
     """A database this build wrote, put back to what `version` shipped:
     each later step's tables as the step found them — the record format is
     positional, so the rows read as that version's — the fork points step
-    12 works out and the columns steps 14 and 15 add emptied, and the
-    stamp set: what the ladder takes up."""
+    12 works out and the columns steps 14 and 15 add emptied, the table
+    step 16 creates dropped, and the stamp set: what the ladder takes up."""
     undo = {
+        16: (),  # rewrote none: the table it created is dropped below
         15: (("cards", store_v15._V14_CARDS),),
         14: (("messages", store_v14._V13_MESSAGES),),
         13: (("cards", store_v13._V12_CARDS), ("characters", store_v13._V12_CHARACTERS)),
@@ -2096,6 +2132,8 @@ def _taken_back(paths: Paths, version: int) -> None:
         conn.execute("UPDATE messages SET pinned = 0, word_count = NULL")
     if version < 15:
         conn.execute("UPDATE cards SET original_file = NULL")
+    if version < 16:
+        conn.execute("DROP TABLE tracks")  # its index goes with it
     conn.execute("PRAGMA writable_schema = ON")
     for step in range(int(SCHEMA_VERSION), version, -1):
         for table, ddl in undo[step]:

@@ -98,7 +98,7 @@ openapi: 3.1.0
 
 info:
   title: otaku web API
-  version: 0.10.0
+  version: 0.11.0
   contact:
     name: otaku
     url: https://otaku.sh
@@ -1636,11 +1636,12 @@ paths:
               properties:
                 models:
                   type: object
-                  description: The model pinned for each role named. `writing` is the model played with from now on, its saved settings following it, and is never unpinned (its null is refused, 422); another role's null unpins it — extraction follows the writing one again, dictation has none.
+                  description: The model pinned for each role named. `writing` is the model played with from now on, its saved settings following it, and is never unpinned (its null is refused, 422); another role's null unpins it — extraction follows the writing one again, dictation has none, nor have decisions.
                   properties:
                     writing: { $ref: "#/components/schemas/ModelRef" }
                     extraction: { oneOf: [{ $ref: "#/components/schemas/ModelRef" }, { type: "null" }] }
                     dictation: { oneOf: [{ $ref: "#/components/schemas/ModelRef" }, { type: "null" }] }
+                    decision: { oneOf: [{ $ref: "#/components/schemas/ModelRef" }, { type: "null" }] }
       responses:
         default: { $ref: "#/components/responses/Failed" }
         "200":
@@ -2511,12 +2512,13 @@ components:
           oneOf: [{ $ref: "#/components/schemas/ModelInUse" }, { type: "null" }]
         models:
           type: object
-          description: The model each role asks, a role with none absent — writing without a model in use, extraction the writing one where none is saved for it, dictation without one saved. `model` carries the writing one's facts.
+          description: The model each role asks, a role with none absent — writing without a model in use, extraction the writing one where none is saved for it, dictation and decisions without one saved. `model` carries the writing one's facts.
           properties:
             writing: { $ref: "#/components/schemas/ListedModel" }
             extraction: { $ref: "#/components/schemas/ListedModel" }
             dictation: { $ref: "#/components/schemas/ListedModel" }
-        on_cloud: { type: boolean, description: "What is typed or said leaves this machine — the model in use, idle extraction's or dictation's is on a hosted catalog." }
+            decision: { $ref: "#/components/schemas/ListedModel" }
+        on_cloud: { type: boolean, description: "What is typed or said leaves this machine — the model in use, idle extraction's, dictation's or the one decisions ask is on a hosted catalog." }
 
     Attachment:
       type: object
@@ -3018,7 +3020,7 @@ components:
         text_template: { type: [string, "null"], description: "The template the text wire wraps the story in for this model, as otaku resolves it; null where none is known." }
         reasoning_words: { type: string, description: 'The info report''s Reasoning row for the model, verbatim: the rungs, "on / off", "token budget", "not supported" or "unknown".' }
         capability_words: { type: string, description: "The info report's Capabilities row for the model, verbatim." }
-        kinds: { type: array, items: { type: string, enum: [completion, dictation] }, description: "What the model is used as: a completion model writes text — plays and extracts lore, over either wire — a dictation model writes speech down; one may be both." }
+        kinds: { type: array, items: { type: string, enum: [completion, dictation, decision] }, description: "What the model is used as: a completion model writes text — plays and extracts lore, over either wire — a dictation model writes speech down, a decision model answers typed questions with a probability for each option; one may be more than one." }
 
     ModelCapabilities:
       type: object

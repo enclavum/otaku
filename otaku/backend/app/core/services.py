@@ -59,7 +59,7 @@ from otaku.store import Store
 
 # How long the update check leaves between two asks.
 _UPDATE_CHECK_INTERVAL = datetime.timedelta(hours=24)
-# Any value turns the update check off, as `check_updates = false` does — unadvertised.
+# Any value turns the update check off, as `check_updates = false` does.
 _DISABLE_UPDATE_CHECK_VAR = "OTAKU_DISABLE_UPDATE_CHECK"
 # What dictation answers while no model is saved for it.
 _NO_DICTATION_MODEL = "Choose a dictation model in /model first."
@@ -312,14 +312,7 @@ class App:
 
     def _model_facts(self) -> "models.ModelFacts":
         """The model in use as it stands (`ModelFacts`) — read off what is
-        cached, nothing asked of an engine. What leaves this machine:
-        the story when its model is on a hosted catalog, lore
-        extraction, running on idle, when its own is — with idle
-        extraction off the story leaves only when a pass is asked for,
-        so its model says nothing here — or what is said, when the
-        model saved for dictation is. The generic provider is not a
-        catalog: its url could name one, but the marker says what is
-        known, not what might be."""
+        cached, nothing asked of an engine."""
         model = self._model(ModelRole.WRITING)
         client = self._client(model)
         row = client.models.cached(model.name) if client is not None and model is not None else None
@@ -333,27 +326,6 @@ class App:
             if model is not None
             else None
         )
-        on_cloud = (
-            client is not None
-            and model is not None
-            and client.locality_of(model.name) is Locality.REMOTE
-        )
-        if not on_cloud and self._config().lore_enabled:
-            extraction = self._model(ModelRole.EXTRACTION)
-            extracting = self._client(extraction)
-            on_cloud = (
-                extracting is not None
-                and extraction is not None
-                and extracting.locality_of(extraction.name) is Locality.REMOTE
-            )
-        if not on_cloud:
-            dictation = self._model(ModelRole.DICTATION)
-            dictating = self._client(dictation)
-            on_cloud = (
-                dictating is not None
-                and dictation is not None
-                and dictating.locality_of(dictation.name) is Locality.REMOTE
-            )
         return models.ModelFacts(
             model=model,
             client=client,
@@ -361,8 +333,29 @@ class App:
             vision=caps is not None and caps.vision is True,
             text_completion=caps is not None and caps.text_completion is True,
             text_template=template,
-            on_cloud=on_cloud,
+            on_cloud=self._is_on_cloud(),
         )
+
+    def _is_on_cloud(self) -> bool:
+        """Whether what is typed or said leaves this machine: the model a
+        role asks is on a hosted catalog — the story's, dictation's, the
+        one decisions ask, or lore extraction's while it runs on idle
+        (with idle extraction off the story leaves only when a pass is
+        asked for, so its model says nothing here). The generic provider
+        is not a catalog: its url could name one, but the marker says
+        what is known, not what might be. Off the cache, nothing asked
+        of an engine."""
+        roles = [ModelRole.WRITING, ModelRole.DICTATION, ModelRole.DECISION]
+        if self._config().lore_enabled:
+            roles.append(ModelRole.EXTRACTION)
+        for role in roles:
+            model = self._model(role)
+            client = self._client(model)
+            if model is None or client is None:
+                continue
+            if client.locality_of(model.name) is Locality.REMOTE:
+                return True
+        return False
 
     def _make_current(self) -> list[str]:
         """The model in use made current — at launch and on a switch —

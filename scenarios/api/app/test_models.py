@@ -10,11 +10,15 @@ import time
 import tomllib
 
 import pytest
+from prompt_toolkit.application import create_app_session
+from prompt_toolkit.input import create_pipe_input
+from prompt_toolkit.output import DummyOutput
 
 from otaku.backend.api import ModelRole, NotFound, Refused
 from otaku.backend.app.models.schemas import ParameterSetting
 from otaku.backend.app.models.services import PARAMETERS, THINK_MENU
 from otaku.backend.app.paths import Paths
+from otaku.providers import ModelKind
 from otaku.terminal.api import models as api_models
 from otaku.terminal.screens import models as screen_models
 from scenarios.api.app.test_app import (
@@ -806,6 +810,36 @@ class TestManagedPicker:
                 run_screen("d" + ENTER + ESC, lambda: self.settled_pick(app), patience=_SETTLING)
             assert _saved(app, ModelRole.DICTATION) == ""
             assert _model(app) == "alpha"
+        finally:
+            app.close()
+            server.close()
+
+    def test_a_decision_model_is_listed_among_neither_the_models_nor_the_dictation_ones(
+        self, tmp_path
+    ) -> None:
+        # The picker has a view for the models to play with and one for
+        # dictation, none for decisions: a decision model arrives with
+        # its provider's rows and is shown in neither.
+        app, server = self.launch_managed(tmp_path)
+        server.models.append("judge")
+        server.capabilities = {
+            "alpha": ["completion"],
+            "beta": ["completion", "audio"],
+            "judge": ["decision"],
+        }
+        try:
+            providers = list(app.api.providers.list(probe=False).providers)
+            # Built off any console, as every screen here is (Windows has none).
+            with create_pipe_input() as pipe, create_app_session(input=pipe, output=DummyOutput()):
+                picker = screen_models.ModelPicker(
+                    app.api, providers, [], initial_spec="ollama/alpha", fetch=["ollama"]
+                )
+                _settled(lambda: not picker.pending)
+                kinds = {entry.model: entry.kinds for entry in picker.all}
+                assert kinds["judge"] == {ModelKind.DECISION}
+                assert {entry.model for entry in picker.filtered} == {"alpha", "beta"}
+                dictating = {name for name, held in kinds.items() if ModelKind.DICTATION in held}
+                assert dictating == {"beta"}
         finally:
             app.close()
             server.close()

@@ -65,6 +65,10 @@ _STALE_MODEL_PIN = {
         "The remembered dictation model ({spec}) names no configured provider; "
         "dictation has no model."
     ),
+    ModelRole.DECISION: (
+        "The remembered decision model ({spec}) names no configured provider; "
+        "decisions have no model."
+    ),
 }
 
 
@@ -122,7 +126,8 @@ def open_app(root: str | Path | None = None, *, ask_secret: AskSecret | None = N
     # A model remembered for a role whose provider is still configured
     # stands; a stale one is reported and dropped — the writing one leaves the
     # app modelless, every model-facing door saying so until a pick;
-    # extraction then follows the writing one, dictation has none.
+    # extraction then follows the writing one, dictation and decisions
+    # have none.
     stale: dict[str, Any] = {}
     kept = dict(state.models)
     for role, spec in state.models.items():

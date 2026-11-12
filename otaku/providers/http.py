@@ -66,6 +66,7 @@ LISTING_TIMEOUT = 5.0  # the picker's fan-out: one dead provider costs at most t
 REPLY_TIMEOUT = 600.0  # a reply, read chunk by chunk for as long as a model takes
 LOAD_TIMEOUT = 600.0  # a load or unload, start to finish: weights read from disk, or fetched
 DICTATION_TIMEOUT = 120.0  # a recording written down, the model loaded first where it was not
+DECISION_TIMEOUT = 30.0  # a request's typed questions, answered by a model that is loaded
 # How often a thread waiting on another's call asks its caller whether
 # anybody still waits (`ticking`).
 _IDLE_TICK = 0.05
