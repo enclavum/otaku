@@ -57,7 +57,6 @@ _V2_MESSAGES = """CREATE TABLE messages (
     CHECK (parent_id IS NULL OR parent_id < id)
 )"""
 
-
 _V1_CHARACTERS = """CREATE TABLE characters (
     id          INTEGER PRIMARY KEY AUTOINCREMENT,
     story_id    INTEGER NOT NULL REFERENCES stories(id) ON DELETE CASCADE,

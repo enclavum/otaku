@@ -284,14 +284,14 @@ def message(
                 piece = spaced(fed) + piece.lstrip("\n")
                 after_call = False
             streamer.feed(piece)
-        elif segment["tool"] == "question":
+        elif segment["tag"] == "question":
             if "question" not in shown:
                 after_call = True  # left out — and the hole it would leave with it
                 continue
             block: BlockStream = QuestionStream(out, width or terminal_width())
             piece = block.open(streamer, fed) + block.feed(piece) + block.close()
             after_call = True
-        elif segment["tool"] == "note":
+        elif segment["tag"] == "note":
             if "note" not in shown:
                 after_call = True  # left out — and the hole it would leave with it
                 continue
@@ -311,7 +311,7 @@ def message(
             # the calls with no look yet print as they streamed, in the
             # language's canonical form (`context.tools`), which the
             # terminal may not import — `chat.stream` spells it the same
-            piece = f"```otk-{segment['tool']}\n{piece}\n```"
+            piece = f"```otk-{segment['tag']}\n{piece}\n```"
             streamer.feed(piece)
         fed += piece
     streamer.flush()

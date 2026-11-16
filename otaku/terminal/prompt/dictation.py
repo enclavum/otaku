@@ -31,7 +31,7 @@ from otaku.terminal.tty.spinner import FRAMES
 _LISTENING = "listening… "
 _LISTENING_PLACEHOLDER = FormattedText([("class:placeholder", "Listening…")])
 # The status row's words while the reader speaks, and while the text is on
-# its way: the transient fragments a worker updates in place.
+# its way: the transient fragments an agent updates in place.
 _RECORDING_NOTE = "enter or esc to stop"
 _WRITING_NOTE = "transcribing…"
 # The row moves while it works: an equalizer — how loud each band of pitch

@@ -241,7 +241,7 @@ export async function landed(
 const HEARTBEAT = 5000;
 
 /** Both directions — the page finds out that otaku stopped, and that it
-    is back. It also carries the background worker's voice: a pass that
+    is back. It also carries the extractor agent's voice: a pass that
     starts on its own after five idle minutes says so here, as it does
     in the terminal's status row.
 
@@ -263,31 +263,34 @@ export function watchServer(boot) {
     reachable = false;
     disconnected();
   });
-  let beating = ""; // the worker's line, while the page is showing it
+  let beating = ""; // the extractor agent's line, while the page is showing it
   setInterval(async () => {
     try {
       const beat = await api.app.status.get();
+      const agents = Object.values(beat.agents ?? {});
+      const line = beat.agents?.extractor?.message ?? "";
       /* Every sentence of the beat, not the last: the beat DRAINS the
-         worker's mailbox, so one shown is the rest lost forever. One
+         server's mailbox, so one shown is the rest lost forever. One
          line holds them ellipsised, and hovering reads them whole
          (`status.tell` puts the text in the title). */
       const sentence = beat.notices?.length ? beat.notices.join(" ") : "";
       if (sentence) {
         tell(sentence);
         beating = "";
-      } else if (beat.status) {
-        tell(beat.status);
-        beating = beat.status;
+      } else if (line) {
+        tell(line);
+        beating = line;
       } else if (beating && told() === beating) {
         // The pass is over. Its line goes with it — unless the reader
         // has been told something else since, which stays.
         tell("");
         beating = "";
       }
-      /* The lamp says what is RUNNING, whoever started it. This beat
-         speaks for the WORKER alone, so it must never put out a lamp it
-         did not light: a reply is minutes long, the beat seconds. */
-      if (!watcher && !isPlaying()) working(Boolean(beat.status));
+      /* The lamp says what is RUNNING, whoever started it: lit while any
+         agent is at work. This beat speaks for the AGENTS alone, so it
+         must never put out a lamp it did not light: a reply is minutes
+         long, the beat seconds. */
+      if (!watcher && !isPlaying()) working(agents.some((agent) => agent.state === "running"));
     } catch {
       // A beat that cannot be made is the disconnection above, said once.
     }
@@ -485,7 +488,9 @@ export function wireLayout(written) {
       guard(async () => {
         if (layoutStory === null || isPlaying() || button.getAttribute("aria-pressed") === "true") return;
         const value = button.dataset.transcriptMode;
-        const answer = await api.stories.settings.update(layoutStory, SETTING, { layout: value });
+        const answer = await api.stories.settings.update(layoutStory, SETTING, {
+          values: { layout: value },
+        });
         if (answer.refused) {
           tell(answer.notice, "otk-error");
           return;

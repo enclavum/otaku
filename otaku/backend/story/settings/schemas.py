@@ -2,16 +2,31 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
+from typing import Any
+
 from otaku.backend.base import Schema
-from otaku.backend.story.settings.services import StorySettingLayout
-from otaku.store.story import InjectionPosition, Layout
+from otaku.backend.story.settings.services import StorySettingLayout, StorySettingSupervisor
 
 # The layout setting: the name a story stores it under, and the layout a
 # story is read in until it says otherwise — a story not made yet's too.
 LAYOUT_SETTING = StorySettingLayout.name
 
-
 DEFAULT_LAYOUT = StorySettingLayout.default_layout
+
+# The supervisor's setting: the name a story stores it under.
+SUPERVISOR_SETTING = StorySettingSupervisor.name
+
+
+class StorySettingValue(Schema):
+    """One value a setting takes beside its switch, as a frontend draws
+    it: the value as it stands, and what it is one of where it is a
+    choice (empty for a flag or a text). A choice's value and its choices
+    are positions or an enum's members, each naming itself (a position's
+    `.text`)."""
+
+    value: Any
+    choices: tuple[Any, ...]
 
 
 class StorySetting(Schema):
@@ -20,10 +35,11 @@ class StorySetting(Schema):
     name (None for none); whether it is on; the text it injects as
     `/context` names it and the prompts.toml key of otaku's prompt it
     sends (None where it injects nothing, or the text is the reader's
-    own); where it rides and the closed list a frontend offers (None and
-    empty where it takes none — each position names itself, `.text`);
-    and the story's own reminder, whether the notes are shown and the
-    layout — each None where the setting has none."""
+    own); and the values it takes beside its switch, each under the name
+    a write names it by — where its text rides ("position"), the story's
+    own reminder ("reminder_text"), whether the notes are shown
+    ("display_notes"), the layout ("layout"), what the supervisor reads
+    ("mode") — a setting holding only its own."""
 
     name: str
     label: str
@@ -31,8 +47,4 @@ class StorySetting(Schema):
     enabled: bool
     injection_label: str | None
     prompt_name: str | None
-    injection_position: InjectionPosition | None
-    allowed_positions: tuple[InjectionPosition, ...]
-    reminder_text: str | None
-    display_notes: bool | None
-    layout: Layout | None
+    values: Mapping[str, StorySettingValue]

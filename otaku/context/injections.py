@@ -2,7 +2,8 @@
 
 Never stored, never seen by the lore pass, shown by `/context` because
 it is on the wire. This module owns what one IS and where it GOES, by
-the position it asked for, whatever the story's length: in the system
+the position it asked for (`InjectionPosition`), whatever the story's
+length: in the system
 message, after the premise (`system_injections`), or placed itself
 before one of the reader's messages (`inject_into_tail`) — a piece of
 the request of its own, which the chat wire's merge then joins to its
@@ -15,9 +16,38 @@ assembler's.
 
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
-from typing import Protocol, TypeVar
+from typing import Protocol, Self, TypeVar
 
-from otaku.store.story import InjectionPosition
+
+@dataclass(frozen=True)
+class InjectionPosition:
+    """Where an injected text rides: before the reader's `depth`-th
+    message from the end (1 the newest), or, with no depth, in the
+    system message. `value` is the plain form a story's settings and the
+    wire hold — "system" or the number — and `from_value` reads one back;
+    `text` names it as every frontend does ("system", "2nd last" for 1:
+    the reader's newest message is the last; the page copies the rule
+    in `tools.js placeName`)."""
+
+    depth: int | None = None
+
+    @property
+    def value(self) -> str | int:
+        return "system" if self.depth is None else self.depth
+
+    @property
+    def text(self) -> str:
+        if self.depth is None:
+            return "system"
+        nth = self.depth + 1
+        return f"{nth}{'nd' if nth == 2 else 'rd' if nth == 3 else 'th'} last"
+
+    @classmethod
+    def from_value(cls, value: object) -> Self | None:
+        """ "system" or an int from 1 (by type: True is not one); else None."""
+        if value == "system":
+            return cls()
+        return cls(value) if type(value) is int and value >= 1 else None
 
 
 @dataclass(frozen=True)

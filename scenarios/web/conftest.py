@@ -320,8 +320,8 @@ def _serving(
         # already remembered: an answer, never a fault.
         with contextlib.suppress(Refused):
             Api(app).app.update(models={ModelRole.WRITING: ModelRef(provider, MODEL)})
-        # The worker `otaku serve` starts as it serves.
-        app.start_worker()
+        # The agents `otaku serve` starts as it serves.
+        app.start_agents()
         server = run_beside(app)
         try:
             # Dialled at the IPv4 loopback the server listens on, never at

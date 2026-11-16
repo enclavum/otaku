@@ -415,7 +415,7 @@ paths:
       operationId: updateStorySetting
       tags: [Stories]
       summary: Change one setting of a story
-      description: The fields given, laid over it; what each may take is the setting's to refuse (422). A field of the wrong type is a 400.
+      description: The fields given, laid over it; what each may take is the setting's to refuse (422). A field of the wrong type, or a value the setting does not declare, is a 400.
       requestBody:
         required: true
         content:
@@ -424,12 +424,11 @@ paths:
               type: object
               properties:
                 enabled: { type: boolean }
-                position:
-                  description: '"system", or before the Nth of the reader''s messages counted from the end; one of `allowed_positions`.'
-                  oneOf: [{ type: string, enum: [system] }, { type: integer, minimum: 1 }]
-                reminder_text: { type: string }
-                display_notes: { type: boolean }
-                layout: { type: string, enum: [novel, canvas, manuscript, chat] }
+                values:
+                  type: object
+                  description: Any of its values, each under the name the setting holds it by (`StorySetting.values`), in its plain form — a flag's boolean, a text's string, a choice's own value (a position's is "system", or before the Nth of the reader's messages counted from the end).
+                  additionalProperties:
+                    oneOf: [{ type: boolean }, { type: string }, { type: integer, minimum: 1 }]
       responses:
         default: { $ref: "#/components/responses/Failed" }
         "200":
@@ -1107,7 +1106,7 @@ paths:
       operationId: createExtraction
       tags: [Lore]
       summary: Run the extraction over the story now
-      description: The gate and the settle margin dropped, closing right up to the last message. Answered at once, running — a pass already running is the one answered — and polled where `Location` says until it is done. Without a model to extract with, refused (409).
+      description: The gate and the settle margin dropped, closing right up to the last message. Answered at once, running — a forced pass already waiting or running is the one answered — and polled where `Location` says until it is done. Without a model to extract with, refused (409).
       responses:
         default: { $ref: "#/components/responses/Failed" }
         "202":
@@ -1124,8 +1123,8 @@ paths:
     get:
       operationId: getExtraction
       tags: [Lore]
-      summary: The story's forced pass as it stands
-      description: The one running, or the last one asked for; a story no pass was asked for is a 404.
+      summary: The story's newest pass as it stands
+      description: Forced or automatic — waiting, running, or the last one; a story with no pass this launch is a 404.
       responses:
         default: { $ref: "#/components/responses/Failed" }
         "200":
@@ -1138,8 +1137,8 @@ paths:
     delete:
       operationId: deleteExtraction
       tags: [Lore]
-      summary: Give up the story's forced pass
-      description: Nothing half-done commits; scenes already closed stay. None running is refused (409) — a pass can finish between the asking and this.
+      summary: Give up the story's newest pass
+      description: Nothing half-done commits; scenes already closed stay. None waiting or running is refused (409) — a pass can finish between the asking and this.
       responses:
         default: { $ref: "#/components/responses/Failed" }
         "200":
@@ -2439,9 +2438,9 @@ components:
     Model:
       { name: model, in: path, required: true, schema: { type: string }, description: "The model's name as its provider lists it, percent-encoded — a slash as %2F." }
     Setting:
-      { name: setting, in: path, required: true, schema: { type: string }, description: "A story setting's name: use_shared_reminder, use_story_reminder, allow_assistant_notes, allow_questions, allow_system_info, allow_web_search, emulate_text_completion, layout." }
+      { name: setting, in: path, required: true, schema: { type: string }, description: "A story setting's name: shared_reminder, story_reminder, notes, questions, system_info, web_search, emulate_text_completion, layout, supervisor." }
     Tool:
-      { name: tool, in: path, required: true, schema: { type: string }, description: "A tool's name, as a story setting's `tool` names it: question, note, system-info, web-search." }
+      { name: tool, in: path, required: true, schema: { type: string }, description: "A tool's name, as a story setting's `tool` names it: questions, notes, system_info, web_search." }
     Prompt:
       { name: prompt, in: path, required: true, schema: { type: string }, description: "A prompt's prompts.toml key, as a story setting's `prompt_name` names it — one no tool owns: emulate_text_completion_prompt." }
     Card:
@@ -2776,8 +2775,8 @@ components:
                   pictures: { type: integer }
                   provenance:
                     type: string
-                    enum: [system, message, card, pinned_message, pinned_header, header, history, scene, injection]
-                    description: "Where it comes from: the system message's own text; a stored message, sent as it is; a card's message, imported rather than played; a pinned message quoted in the summary, out of its place, or the header over the pinned messages quoted there; the summary standing in for the middle — the header over it, the story so far, or one scene's summary; or an injection."
+                    enum: [system, message, pinned_message, card_message, history, scene, injection, helper]
+                    description: "Where it comes from: the system message's own text; a stored message, sent as it is; a pinned message quoted in the summary, out of its place; a card's message, imported rather than played; the summary standing in for the middle — the story so far, or one scene's summary; an injection; or a line of otaku's opening the group after it — the summaries, or the pinned messages quoted there."
                   scene_num: { type: [integer, "null"], description: "A scene summary's scene, numbered as the dossier numbers it; null on every other part." }
                   scene_title: { type: string, description: 'A scene summary''s scene title; "" on every other part.' }
                   injection_label: { type: string, description: 'An injection''s name, as its setting names what it injects; "" on every other part.' }
@@ -2807,7 +2806,7 @@ components:
 
     Extraction:
       type: object
-      description: A story's forced extraction pass as it stands.
+      description: A story's newest extraction pass as it stands.
       properties:
         story_id: { type: integer }
         status: { type: string, enum: [running, done, cancelled, failed] }
@@ -2986,10 +2985,10 @@ components:
                   kind: { const: chapter_title }
                   text: { type: string }
               - type: object
-                description: A tool call — a known tool's carries what it read; one of a name no tool owns, its tool and text alone.
+                description: A tool call — a known tool's carries what it read; one of a tag no tool owns, its tag and text alone.
                 properties:
                   kind: { const: tool_call }
-                  tool: { type: string }
+                  tag: { type: string, description: "The word the call is written under, after `otk-` — question, note, system-info, web-search." }
                   label: { type: string }
                   actor: { type: string, enum: [nobody, user, system] }
                   text: { type: string }
@@ -3112,11 +3111,11 @@ components:
             text: { type: string }
             join_type: { type: [string, "null"], enum: [inline, paragraph, null], description: "How the arriving reply joins the text before it, on the canvas — on the reply's first piece alone; null on every later piece." }
         - type: object
-          description: A piece of a tool call — the tool's name and its inside, never a fence.
+          description: A piece of a tool call — the tool's tag and its inside, never a fence.
           properties:
             type: { const: assistant_tool_call }
-            tool: { type: string, description: "The tool's name — question, note, system-info, web-search; a name no tool owns is a call all the same." }
-            label: { type: string, description: 'What a frontend calls the tool; "" for a name no tool owns.' }
+            tag: { type: string, description: "The word the call is written under, after `otk-` — question, note, system-info, web-search; a tag no tool owns is a call all the same." }
+            label: { type: string, description: 'What a frontend calls the tool; "" for a tag no tool owns.' }
             actor: { type: [string, "null"], enum: [nobody, user, system, null], description: "Who acts on the call — nobody (an aside), the user (the reply ends there), the system (otaku runs the tool, and the reply goes on); null for a name no tool owns." }
             status: { type: string, description: "What the status row says while the call is made." }
             text: { type: string }
@@ -3296,7 +3295,14 @@ components:
     Status:
       type: object
       properties:
-        status: { type: string, description: 'The backend''s one-line account of what it is doing; "" when idle.' }
+        agents:
+          type: object
+          description: Each background agent, by its name — extractor, supervisor.
+          additionalProperties:
+            type: object
+            properties:
+              state: { type: string, enum: [idle, running, error], description: "Idle; running a job; or idle with its last run failed, held until its next run starts." }
+              message: { type: string, description: 'What the run is doing while it runs; why its last run failed in error; otherwise "", or a finished run''s last line still held on screen.' }
         notices:
           type: array
           items: { type: string }
@@ -3389,20 +3395,27 @@ components:
       properties:
         name: { type: string }
         label: { type: string }
-        tool: { type: [string, "null"], description: "The tool it switches on; null for a reminder, the emulation and the layout." }
+        tool: { type: [string, "null"], description: "The tool it switches on; null for a reminder, the emulation, the layout and the supervisor." }
         enabled: { type: boolean }
-        injection_label: { type: [string, "null"], description: "The text it injects, lowercase; null for the layout." }
-        prompt_name: { type: [string, "null"], description: "The prompts.toml key of the prompt it sends; null where the text is the reader's own, and for the layout." }
-        injection_position:
-          description: Where its text rides; null for one that injects nothing.
-          oneOf: [{ $ref: "#/components/schemas/Position" }, { type: "null" }]
-        allowed_positions:
+        injection_label: { type: [string, "null"], description: "The text it injects, lowercase; null for the layout and the supervisor." }
+        prompt_name: { type: [string, "null"], description: "The prompts.toml key of the prompt it sends; null where the text is the reader's own, and for the layout and the supervisor." }
+        values:
+          type: object
+          description: The values it takes beside its switch, each under its name, a setting holding only its own — `position`, where the text of one that injects rides; `reminder_text`, the story reminder's own text; `display_notes`, whether the reader is shown the model's notes; `layout`, the layout the story is read in (novel, canvas, manuscript, chat); `mode`, what the supervisor reads of the story to track its state after each reply (off, full — the whole story as the play sends it — or tail, its last messages).
+          additionalProperties: { $ref: "#/components/schemas/StorySettingValue" }
+
+    StorySettingValue:
+      type: object
+      description: One value of a setting, as it stands.
+      properties:
+        value:
+          description: A flag's boolean, a text's string, a choice's own — a position, or a name.
+          oneOf: [{ type: boolean }, { type: string }, { $ref: "#/components/schemas/Position" }]
+        choices:
           type: array
-          description: The positions it may take — a closed list a page offers and decides nothing about.
-          items: { $ref: "#/components/schemas/Position" }
-        reminder_text: { type: [string, "null"], description: "The story reminder's own text; null for every other setting." }
-        display_notes: { type: [boolean, "null"], description: "Whether the reader is shown the model's notes; null for every setting but the notes'." }
-        layout: { type: [string, "null"], enum: [novel, canvas, manuscript, chat, null], description: "The layout the story is read in; null for every setting but the layout's." }
+          description: What a choice is one of — a closed list a page offers and decides nothing about; empty for a flag and a text.
+          items:
+            oneOf: [{ type: string }, { $ref: "#/components/schemas/Position" }]
 
     StorySummary:
       type: object

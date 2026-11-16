@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
+
+from otaku.agents.runner import AgentStatus
 from otaku.backend.base import Schema
 from otaku.providers import ModelCapabilities
 from otaku.settings.state import ModelRole
@@ -21,6 +24,13 @@ class AppInfo(Schema):
     model: ModelInUse | None
     models: dict[ModelRole, ListedModel]
     on_cloud: bool
+
+
+class AppStatus(Schema):
+    """What the app is doing in the background: each agent as it stands,
+    by its name (`extractor`, `supervisor`, `warm-up`) — one snapshot."""
+
+    agents: Mapping[str, AgentStatus]
 
 
 class LaunchFacts(Schema):

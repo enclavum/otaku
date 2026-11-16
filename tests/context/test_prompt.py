@@ -4,11 +4,16 @@ its pieces — and how each wire sends it. The chat wire merges each run
 of one role into a turn, a tool's result the reader's, a turn volatile
 from the first injected piece on; the text wire joins the chat wire's
 turns into one text in a template's markers; the preview's pieces of
-the text wire join back into exactly what is sent.
+the text wire join back into exactly what is sent. A request is cut
+where a stored row of it begins (`cut_at`) — its own beginning kept,
+the whole request where it sends no such row — and pieces are appended
+at its end (`append`), each changing the transcript's estimate by what
+it left out or added.
 """
 
 from itertools import pairwise
 
+from otaku.context.injections import InjectionPosition
 from otaku.context.prompt import (
     IMAGE_TOKENS_ESTIMATE,
     AssembledPrompt,
@@ -24,7 +29,6 @@ from otaku.context.prompt import (
     join,
 )
 from otaku.providers.openai.templates import PLAIN, TEXT_TEMPLATES
-from otaku.store.story import InjectionPosition
 
 CAT = WirePicture(b"cat", "image/jpeg")
 DOG = WirePicture(b"dog", "image/png")
@@ -200,7 +204,7 @@ class TestTheFigures:
 
     def test_the_scenes_summarized_are_the_scene_pieces(self) -> None:
         prompt = request(
-            recap_piece(Provenance.HEADER, "[So far:]"),
+            recap_piece(Provenance.HELPER, "[So far:]"),
             recap_piece(Provenance.HISTORY, "So far."),
             recap_piece(Provenance.SCENE, "One."),
             recap_piece(Provenance.SCENE, "Two."),
@@ -369,6 +373,33 @@ class TestTheTextWireInPieces:
 # ---------- helpers ----------
 
 
+class TestCutAndAppend:
+    def test_a_cut_keeps_what_comes_before_the_row(self) -> None:
+        sent = request(premise("Be terse."), row("One.", 1), row("Two.", 2), row("Three.", 3))
+        cut = sent.cut_at(2)
+        assert [piece.text for piece in cut.pieces] == ["Be terse.", "One."]
+        assert cut.transcript_tokens == sent.transcript_tokens - (
+            estimate_tokens("Two.") + estimate_tokens("Three.")
+        )
+
+    def test_a_cut_at_a_row_it_does_not_send_keeps_it_whole(self) -> None:
+        sent = request(premise("Be terse."), row("One.", 1))
+        assert sent.cut_at(9) == sent
+
+    def test_an_appended_piece_rides_its_end_and_counts(self) -> None:
+        sent = request(row("One.", 1))
+        question = said("user", "What changed?")
+        asked = sent.append(question)
+        assert asked.pieces == (*sent.pieces, question)
+        assert asked.transcript_tokens == sent.transcript_tokens + estimate_tokens("What changed?")
+        assert roles_and_bodies(asked) == [("user", "One.\n\nWhat changed?")]
+
+    def test_the_budget_stays_the_requests(self) -> None:
+        sent = request(row("One.", 1), row("Two.", 2))
+        asked = sent.cut_at(2).append(said("user", "What changed?"))
+        assert (asked.limit, asked.story_framing) == (sent.limit, sent.story_framing)
+
+
 def request(
     *pieces: PromptPiece,
     story_framing: str = FRAMING,
@@ -401,7 +432,7 @@ def everything() -> AssembledPrompt:
         premise("Be brief."),
         injected("ASK HOW", AT_SYSTEM, owner="ask"),
         card_piece("Elara", "Elara, a smuggler.", images=(CAT,)),
-        recap_piece(Provenance.HEADER, "[So far:]"),
+        recap_piece(Provenance.HELPER, "[So far:]"),
         recap_piece(Provenance.HISTORY, "The heist went wrong."),
         recap_piece(Provenance.SCENE, "They hid.", scene_num=3, scene_title="The weir"),
         said("user", "I was waiting"),
@@ -433,8 +464,14 @@ def said(
     return PromptPiece(role=role, text=text, images=images, join_type=join_type, metadata=metadata)
 
 
+def row(text: str, message_id: int, role: str = "user") -> PromptPiece:
+    """A stored row's piece, sent in its own place: it carries its id."""
+    metadata = PromptPieceMetadata(Provenance.MESSAGE, message_id=message_id)
+    return PromptPiece(role=role, text=text, metadata=metadata)
+
+
 def card_piece(name: str, text: str, *, images: tuple[WirePicture, ...] = ()) -> PromptPiece:
-    metadata = PromptPieceMetadata(Provenance.CARD, card_name=name)
+    metadata = PromptPieceMetadata(Provenance.CARD_MESSAGE, card_name=name)
     return PromptPiece(role="user", text=text, images=images, metadata=metadata)
 
 

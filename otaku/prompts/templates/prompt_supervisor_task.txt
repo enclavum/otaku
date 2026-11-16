@@ -1,0 +1,4 @@
+The author also asks you to keep track of the following. Report how it stands now in "task", or
+leave "task" empty where nothing about it changed:
+
+{task}

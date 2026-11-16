@@ -54,7 +54,7 @@ in pieces, and how each wire sends it — is `context.prompt`'s.
 """
 
 from bisect import bisect_left
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Collection, Iterator, Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import Protocol
 
@@ -130,43 +130,8 @@ class ContextShape:
 
     head_messages: int
     min_tail_messages: int  # the tail never targets fewer; case 5 lowers it in emergencies
-    # What a request is cut to (`context_in_force`) — or, in a job's
-    # shape, the limit alone until the warm-up finishes it.
+    # What a request is cut to (`context_in_force`).
     context_in_force: int
-
-
-def get_join_type(previous: Message | None, next: Message) -> JoinType:
-    """How `next` joins `previous`, the row before it — the wire's and
-    the canvas's one rule, read off the two rows and the newlines at the
-    boundary: INLINE where both were written in story mode, neither
-    stands alone (a card's line or greeting, a chapter), and no newline
-    stands at the end of the one or the start of the other; PARAGRAPH
-    otherwise — the first row, a chat row or a row standing alone on
-    either side, a break the reader typed or the model wrote at the
-    edge. Spaces at the edges decide nothing. A tool's result runs on in
-    story mode like any row written there: story mode does not draw it,
-    so the reply after it goes on in the paragraph the call interrupted."""
-    if previous is None:
-        return JoinType.PARAGRAPH
-    rows = (previous, next)
-    if any(row.mode is not StoryMode.STORY for row in rows):
-        return JoinType.PARAGRAPH
-    # A card's line and greeting stand alone in any mode: nobody wrote
-    # them into the text. So does a chapter, a heading over the text.
-    if any(row.kind in ("card", "chapter") or row.provider == CARD_PROVIDER for row in rows):
-        return JoinType.PARAGRAPH
-    if previous.body.rstrip(" \t").endswith("\n") or next.body.lstrip(" \t").startswith("\n"):
-        return JoinType.PARAGRAPH
-    return JoinType.INLINE
-
-
-def context_in_force(context_window: int | None, context_limit: int) -> int:
-    """The context a prompt is cut to: the model's window (or the
-    default where nobody states one), or the context limit where it is
-    lower — 0 for no limit. The one rule, so the turn, the preview and
-    the warm-up cut alike."""
-    window = context_window or _DEFAULT_CONTEXT
-    return min(window, context_limit) if context_limit else window
 
 
 def assemble_story(
@@ -183,8 +148,8 @@ def assemble_story(
 ) -> AssembledPrompt:
     """The next request — the one door of the turn, the preview and the
     warm-up. What the caller holds is handed in (a story may not exist
-    yet, a warm-up works from a snapshot), the injections built; the
-    scenes, the card profiles and the pictures are read from the store.
+    yet), the injections built; the scenes, the card profiles and the
+    pictures are read from the store.
     Raises `ContextOverflowError` (case 6) when even the case-5 floor
     cannot fit."""
     scenes: list[Scene] = []
@@ -224,18 +189,78 @@ def assemble_story(
     )
 
 
+def summarized_scenes(
+    message_ids: Sequence[int],
+    scenes: Sequence[Scene],
+    *,
+    head_messages: int,
+    tail_target: int,
+) -> list[Scene]:
+    """The scenes a request over the rows `message_ids` summarizes rather
+    than sends verbatim: each with a summary ending past the head and
+    strictly BEFORE the tail, whose first row sits `tail_target`-plus-one
+    from the end. Decided by count alone, never by tokens, so a row not
+    stored yet counts whatever its length; none while the rows fit head
+    and tail."""
+    count = len(message_ids)
+    if count <= head_messages + tail_target:
+        return []
+    position = {message_id: at for at, message_id in enumerate(message_ids)}
+    tail_start = count - tail_target - 1
+    return [
+        scene
+        for scene in scenes
+        if scene.summary and head_messages - 1 < position.get(scene.end_message_id, -1) < tail_start
+    ]
+
+
+def get_join_type(previous: Message | None, next: Message) -> JoinType:
+    """How `next` joins `previous`, the row before it — the wire's and
+    the canvas's one rule, read off the two rows and the newlines at the
+    boundary: INLINE where both were written in story mode, neither
+    stands alone (a card's line or greeting, a chapter), and no newline
+    stands at the end of the one or the start of the other; PARAGRAPH
+    otherwise — the first row, a chat row or a row standing alone on
+    either side, a break the reader typed or the model wrote at the
+    edge. Spaces at the edges decide nothing. A tool's result runs on in
+    story mode like any row written there: story mode does not draw it,
+    so the reply after it goes on in the paragraph the call interrupted."""
+    if previous is None:
+        return JoinType.PARAGRAPH
+    rows = (previous, next)
+    if any(row.mode is not StoryMode.STORY for row in rows):
+        return JoinType.PARAGRAPH
+    # A card's line and greeting stand alone in any mode: nobody wrote
+    # them into the text. So does a chapter, a heading over the text.
+    if any(row.kind in ("card", "chapter") or row.provider == CARD_PROVIDER for row in rows):
+        return JoinType.PARAGRAPH
+    if previous.body.rstrip(" \t").endswith("\n") or next.body.lstrip(" \t").startswith("\n"):
+        return JoinType.PARAGRAPH
+    return JoinType.INLINE
+
+
+def context_in_force(context_window: int | None, context_limit: int) -> int:
+    """The context a prompt is cut to: the model's window (or the
+    default where nobody states one), or the context limit where it is
+    lower — 0 for no limit. The one rule, so the turn, the preview and
+    the warm-up cut alike."""
+    window = context_window or _DEFAULT_CONTEXT
+    return min(window, context_limit) if context_limit else window
+
+
 # ---------- the cases ----------
 
 
 @dataclass
 class _CoveredScene:
     """One scene covering part of the middle, as the recap tells it:
-    its number and title (the dossier's), its summary, the story-so-far
+    its id, its number and title (the dossier's), its summary, the story-so-far
     rollup THROUGH it (its rung of the ladder), and the rows its span held
     that ride whole — its cards, to go in front of the summary, and its
     pinned rows, after it, each in story order — paired so case 4 can
     replace a summary without losing what must float."""
 
+    scene_id: int
     scene_num: int
     scene_title: str
     cards: list[Message]
@@ -350,7 +375,7 @@ class _Assembly:
         pictures_attached = sum(len(m.attachments) for m in head + whole + tail)
         pictures_sent = sum(len(pictures) for pictures in pictures_of.values())
         return AssembledPrompt(
-            pieces=(*system, *self._pieces(rows, pictures_of)),
+            pieces=(*system, *self._pieces(rows, pictures_of, riding)),
             story_framing=self.story_framing,
             limit=limit,
             transcript_tokens=head_tokens
@@ -384,26 +409,27 @@ class _Assembly:
         as no covered scenes — everything verbatim, the head split off all
         the same."""
         messages, head_messages = self.messages, self.shape.head_messages
-        if len(messages) <= head_messages + tail_target:
-            return messages[:head_messages], [], messages[head_messages:]
-        position = {m.id: i for i, m in enumerate(messages)}
-        head_end = head_messages - 1
-        # The tail's first message sits tail_target-plus-one from the end;
-        # only a scene ending strictly BEFORE it may be summarized.
-        tail_start = len(messages) - tail_target - 1
-        covering = [
-            s
-            for s in self.scenes
-            if s.summary and head_end < position.get(s.end_message_id, -1) < tail_start
-        ]
+        covering = summarized_scenes(
+            [m.id for m in messages],
+            self.scenes,
+            head_messages=head_messages,
+            tail_target=tail_target,
+        )
         if not covering:
             return messages[:head_messages], [], messages[head_messages:]
+        position = {m.id: i for i, m in enumerate(messages)}
         boundary = position[covering[-1].end_message_id]
         # numbered as the dossier numbers them: among the current scenes
         number = {s.id: n for n, s in enumerate(self.scenes, 1)}
         covered = [
             _CoveredScene(
-                number[s.id], s.title, cards=[], pinned=[], summary=s.summary, history=s.history
+                s.id,
+                number[s.id],
+                s.title,
+                cards=[],
+                pinned=[],
+                summary=s.summary,
+                history=s.history,
             )
             for s in covering
         ]
@@ -478,11 +504,7 @@ class _Assembly:
             rows.extend(self._pinned_pieces([m for s in replaced for m in s.pinned], pictures_of))
             for scene in kept:
                 rows.extend(scene.cards)
-                rows.append(
-                    _recap_piece(
-                        scene.summary, Provenance.SCENE, scene.scene_num, scene.scene_title
-                    )
-                )
+                rows.append(_recap_piece(scene.summary, Provenance.SCENE, scene))
                 rows.extend(self._pinned_pieces(scene.pinned, pictures_of))
             summary = (Provenance.HISTORY, Provenance.SCENE)
             first = next(
@@ -494,7 +516,7 @@ class _Assembly:
                 None,
             )
             if self.recap_header and first is not None:
-                rows.insert(first, _recap_piece(self.recap_header, Provenance.HEADER))
+                rows.insert(first, _recap_piece(self.recap_header, Provenance.HELPER))
             recap = "\n\n".join(self._text_of(row) for row in rows)
             yield _RecapLevel(rows, estimate_tokens(recap) if rows else 0, rolled)
 
@@ -513,7 +535,7 @@ class _Assembly:
                 metadata = PromptPieceMetadata(Provenance.PINNED_MESSAGE)
                 out.append(PromptPiece(role="user", text=body, images=pictures, metadata=metadata))
         if out and self.pinned_header:
-            out.insert(0, _recap_piece(self.pinned_header, Provenance.PINNED_HEADER))
+            out.insert(0, _recap_piece(self.pinned_header, Provenance.HELPER))
         return out
 
     # ---- the pieces ----
@@ -531,10 +553,12 @@ class _Assembly:
         self,
         rows: Sequence[Message | PromptPiece | Injection],
         pictures_of: Mapping[Message, tuple[WirePicture, ...]],
+        riding: Collection[Message],
     ) -> list[PromptPiece]:
         """The transcript in pieces, in order: a stored row as it goes on
         the wire — its text composed, its pictures, its seam with the row
-        before it (`get_join_type`), a card as a card — the recap's own as
+        before it (`get_join_type`), a card as a card, its id where it is
+        in its own place and not `riding` the recap — the recap's own as
         they were made, a pinned row it quotes among them, and an
         injection as its own piece. A row with nothing to send — a
         reply that was only a call of a tool now off — is no piece: an
@@ -554,10 +578,13 @@ class _Assembly:
             if isinstance(row, Injection):
                 out.append(_injection_piece(row, "user"))
                 continue
+            message_id = None if row in riding else row.id
             if row.kind == "card":
-                metadata = PromptPieceMetadata(Provenance.CARD, card_name=row.speaker or "")
+                metadata = PromptPieceMetadata(
+                    Provenance.CARD_MESSAGE, message_id=message_id, card_name=row.speaker or ""
+                )
             else:
-                metadata = PromptPieceMetadata(Provenance.MESSAGE)
+                metadata = PromptPieceMetadata(Provenance.MESSAGE, message_id=message_id)
             previous = rows[at - 1] if at else None
             out.append(
                 PromptPiece(
@@ -614,12 +641,20 @@ class _Assembly:
 
 
 def _recap_piece(
-    text: str, provenance: Provenance, scene_num: int | None = None, scene_title: str = ""
+    text: str, provenance: Provenance, scene: _CoveredScene | None = None
 ) -> PromptPiece:
     """One of the recap's own pieces — its header, the history, a scene's
-    summary, the header over the pinned rows it quotes — a user row of
-    the wire, never stored."""
-    metadata = PromptPieceMetadata(provenance, scene_num=scene_num, scene_title=scene_title)
+    summary (`scene`, the one it summarizes), the header over the pinned
+    rows it quotes — a user row of the wire, never stored."""
+    if scene is None:
+        metadata = PromptPieceMetadata(provenance)
+    else:
+        metadata = PromptPieceMetadata(
+            provenance,
+            scene_id=scene.scene_id,
+            scene_num=scene.scene_num,
+            scene_title=scene.scene_title,
+        )
     return PromptPiece(role="user", text=text, metadata=metadata)
 
 

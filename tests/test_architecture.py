@@ -680,6 +680,9 @@ _ON_THE_PAGE = {
     # the layout switch in the contents rail writes the setting the
     # terminal's two modes store
     "/set mode": "PATCH /api/stories/{story}/settings/{setting}",
+    # A gap for now: the story setting's PATCH takes the supervisor's
+    # mode, but neither Tools tab names it yet.
+    "/set supervisor": "none:no screen offers the supervisor yet",
     # the Support request button in the Help docket's footer opens it
     "/support": "screen:/support",
     "/help": "screen:/help",

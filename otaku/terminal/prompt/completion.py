@@ -60,7 +60,6 @@ THINK_LEAF = "<level>"
 # each followed by its `reset`.
 PARAMETER_LEAF = "<parameter>"
 
-
 CompletionTree = dict[str, "CompletionTree | str | None"]
 
 # The terminal's completion SHAPES: which command's argument is a path,

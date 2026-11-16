@@ -154,7 +154,7 @@ def _unsealed(app: App, value: str) -> str:
 def _key_a_search_sends(app: App) -> str:
     """The credential the engine is asked with when the narrator calls
     for a search: a story with the tool on, a line played."""
-    app.api.stories.settings.update(app.ensure_story(), "allow_web_search", enabled=True)
+    app.api.stories.settings.update(app.ensure_story(), "web_search", enabled=True)
     app.server.script = _after_the_tool(
         "Nothing to find.", first="```otk-web-search\ntides\n```", marker="Web search"
     )

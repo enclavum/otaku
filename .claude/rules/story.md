@@ -37,6 +37,14 @@ paths:
 What a user sees as features are, below the frontends, a STORY's
 settings: one switch each, one class each in
 `backend.story.settings.services`, which says what each injects and when.
+Beside its switch a setting holds the VALUES its class declares
+(`values`: a `Flag`, a `Text`, a `Choice`), each stored under its own
+name — where its text rides, the story reminder's text, the notes'
+display — so a new value is a line in its class: the column, the
+interface and the HTTP body carry any (`update(…, values={name: …})`).
+A write stores what it names and nothing more; a value the story never
+said reads as its default.
+
 One setting is a VALUE rather than a switch: the LAYOUT the story is
 read in (`novel`, `canvas`, `manuscript`, `chat`). Two facts derive from
 it — the look (`mode`) and the wire (`completion_type`) — and the
@@ -44,7 +52,9 @@ frontends read the facts, never the layout, except to show and set it.
 The mode is the layout's, never a setting of its own: every behaviour is
 the layout's, its mode's or the wire's. The page draws the look off
 `data-transcript` (`play/shell.js`); the terminal draws it as one text
-(`render.flow`) or as blocks.
+(`render.flow`) or as blocks. The supervisor's setting is a value too:
+what it reads of the story (`SupervisorMode`: off, full, tail), beside
+what the author asks it to keep track of (`task`).
 
 ## The canvas and the join rule
 
@@ -76,10 +86,12 @@ are `providers.openai.templates`'.
 
 Every setting reaches a frontend as the same row, the interface's
 `StorySetting` (`backend.story.settings`), so a frontend draws them
-alike. A settings write moves no head, so it names none. Both Tools tabs
-keep one caption table, `_ABOUT`, in the same order and groups —
-`terminal/screens/dossier/tools.py` and `web/static/js/screens/tools.js`:
-change one, change both.
+alike: its switch, and its values by name, each as it stands and, for
+a choice, what it is one of. A frontend draws the values it has a
+control and words for, and no other. A settings write moves no head, so
+it names none. Both Tools tabs keep one caption table, `_ABOUT`, in the
+same order and groups — `terminal/screens/dossier/tools.py` and
+`web/static/js/screens/tools.js`: change one, change both.
 
 An injection setting's PROMPT is "prompt" on the backend and the wire,
 whatever a frontend calls it (the page's "Prompt", the terminal's

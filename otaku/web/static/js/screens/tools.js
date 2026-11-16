@@ -22,14 +22,14 @@ import { landed } from "../play/shell.js";
    without a caption is not drawn — nothing on the page could say what
    it is for. */
 const _ABOUT = {
-  allow_questions:
+  questions:
     "The narrator may ask you something directly and wait for an answer before going on.",
-  allow_web_search: "The narrator may look something up on the internet.",
-  allow_system_info: "The narrator may ask for local system facts.",
-  allow_assistant_notes:
+  web_search: "The narrator may look something up on the internet.",
+  system_info: "The narrator may ask for local system facts.",
+  notes:
     "The narrator may keep a short note to itself between turns, never played into the story.",
-  use_story_reminder: "Injected into this story with every reply.",
-  use_shared_reminder: "Injected into the story with every reply, common across stories.",
+  story_reminder: "Injected into this story with every reply.",
+  shared_reminder: "Injected into the story with every reply, common across stories.",
   emulate_text_completion:
     "Only in the story mode. The narrator is told to continue the text from where it ends, " +
     "as a text completion would, instead of answering it.",
@@ -41,15 +41,15 @@ const _LEAD = { emulate_text_completion: "Only in the story mode." };
 
 /* The settings that open a group: a rule stands before each, after the
    first row — the tools, then the reminders, then the canvas's own. */
-const _OPENS_GROUP = new Set(["use_story_reminder", "emulate_text_completion"]);
+const _OPENS_GROUP = new Set(["story_reminder", "emulate_text_completion"]);
 
 /* The one setting whose text is not the story's: every story is sent
    the same reminder, read and written at its own endpoint. */
-const _SHARED_REMINDER = "use_shared_reminder";
+const _SHARED_REMINDER = "shared_reminder";
 
 /* The one setting with a key behind it: the web search key, every
    story's, read and written at its own endpoint. */
-const _WEB_SEARCH = "allow_web_search";
+const _WEB_SEARCH = "web_search";
 
 /* What a setting injects is named by the backend (`injection_label`,
    lowercase): the ruler's row and the prompt dialog's title capitalise
@@ -511,21 +511,30 @@ async function saveSetting(view, setting, fields) {
 }
 
 async function writeSetting(view, setting, fields) {
-  /* One field of one setting, the rest left as it stands; a refusal
-     keeps the control where it was. */
-  const answer = await api.stories.settings.update(view.subject.id, setting.name, fields);
+  /* One field of one setting — its switch (`enabled`), or a value under
+     the name the setting holds it by — the rest left as it stands; a
+     refusal keeps the control where it was. */
+  const { enabled, ...values } = fields;
+  const body = enabled === undefined ? { values } : { enabled };
+  const answer = await api.stories.settings.update(view.subject.id, setting.name, body);
   if (!answer.refused) Object.assign(setting, fields);
   return answer;
 }
 
-/** A setting as this tab draws it: where its text rides and the places
-    it may take, each as its plain value — "system" or a count from 1 —
-    as the tab compares and writes them; the names are `placeName`'s. */
+/** A setting as this tab draws it, the values it holds beside its
+    switch each under its own name, null for one it has not: where its
+    text rides and the places it may take, each as its plain value —
+    "system" or a count from 1 — as the tab compares and writes them
+    (the names are `placeName`'s); whether the notes are shown; the
+    story reminder's text. */
 function settingOf(row) {
+  const { position, display_notes: display, reminder_text: reminder } = row.values;
   return {
     ...row,
-    position: row.injection_position?.value ?? null,
-    allowed_positions: row.allowed_positions.map((each) => each.value),
+    position: position?.value.value ?? null,
+    allowed_positions: position?.choices.map((each) => each.value) ?? [],
+    display_notes: display?.value ?? null,
+    reminder_text: reminder?.value ?? null,
   };
 }
 

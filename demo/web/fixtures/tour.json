@@ -7814,314 +7814,328 @@
  ],
  "settings": [
   {
-   "name": "use_shared_reminder",
+   "name": "shared_reminder",
    "label": "Use shared reminder",
    "tool": null,
    "enabled": false,
    "injection_label": "shared reminder",
    "prompt_name": null,
-   "injection_position": {
-    "value": 2,
-    "text": "3rd last"
-   },
-   "allowed_positions": [
-    {
-     "value": 1,
-     "text": "2nd last"
-    },
-    {
-     "value": 2,
-     "text": "3rd last"
-    },
-    {
-     "value": 3,
-     "text": "4th last"
-    },
-    {
-     "value": 4,
-     "text": "5th last"
-    },
-    {
-     "value": 5,
-     "text": "6th last"
-    },
-    {
-     "value": 6,
-     "text": "7th last"
-    },
-    {
-     "value": 7,
-     "text": "8th last"
-    },
-    {
-     "value": 8,
-     "text": "9th last"
+   "values": {
+    "position": {
+     "value": {
+      "value": 2,
+      "text": "3rd last"
+     },
+     "choices": [
+      {
+       "value": 1,
+       "text": "2nd last"
+      },
+      {
+       "value": 2,
+       "text": "3rd last"
+      },
+      {
+       "value": 3,
+       "text": "4th last"
+      },
+      {
+       "value": 4,
+       "text": "5th last"
+      },
+      {
+       "value": 5,
+       "text": "6th last"
+      },
+      {
+       "value": 6,
+       "text": "7th last"
+      },
+      {
+       "value": 7,
+       "text": "8th last"
+      },
+      {
+       "value": 8,
+       "text": "9th last"
+      }
+     ]
     }
-   ],
-   "reminder_text": null,
-   "display_notes": null,
-   "layout": null
+   }
   },
   {
-   "name": "use_story_reminder",
+   "name": "story_reminder",
    "label": "Set story reminder",
    "tool": null,
    "enabled": false,
    "injection_label": "story reminder",
    "prompt_name": null,
-   "injection_position": {
-    "value": 2,
-    "text": "3rd last"
-   },
-   "allowed_positions": [
-    {
-     "value": 1,
-     "text": "2nd last"
+   "values": {
+    "reminder_text": {
+     "value": "",
+     "choices": []
     },
-    {
-     "value": 2,
-     "text": "3rd last"
-    },
-    {
-     "value": 3,
-     "text": "4th last"
-    },
-    {
-     "value": 4,
-     "text": "5th last"
-    },
-    {
-     "value": 5,
-     "text": "6th last"
-    },
-    {
-     "value": 6,
-     "text": "7th last"
-    },
-    {
-     "value": 7,
-     "text": "8th last"
-    },
-    {
-     "value": 8,
-     "text": "9th last"
+    "position": {
+     "value": {
+      "value": 2,
+      "text": "3rd last"
+     },
+     "choices": [
+      {
+       "value": 1,
+       "text": "2nd last"
+      },
+      {
+       "value": 2,
+       "text": "3rd last"
+      },
+      {
+       "value": 3,
+       "text": "4th last"
+      },
+      {
+       "value": 4,
+       "text": "5th last"
+      },
+      {
+       "value": 5,
+       "text": "6th last"
+      },
+      {
+       "value": 6,
+       "text": "7th last"
+      },
+      {
+       "value": 7,
+       "text": "8th last"
+      },
+      {
+       "value": 8,
+       "text": "9th last"
+      }
+     ]
     }
-   ],
-   "reminder_text": "",
-   "display_notes": null,
-   "layout": null
+   }
   },
   {
-   "name": "allow_assistant_notes",
+   "name": "notes",
    "label": "Allow assistant notes",
-   "tool": "note",
+   "tool": "notes",
    "enabled": false,
-   "injection_label": "assistant notes",
-   "prompt_name": "tool_assistant_notes_prompt",
-   "injection_position": {
-    "value": 5,
-    "text": "6th last"
-   },
-   "allowed_positions": [
-    {
-     "value": "system",
-     "text": "system"
+   "injection_label": "notes",
+   "prompt_name": "tool_notes_prompt",
+   "values": {
+    "display_notes": {
+     "value": true,
+     "choices": []
     },
-    {
-     "value": 1,
-     "text": "2nd last"
-    },
-    {
-     "value": 2,
-     "text": "3rd last"
-    },
-    {
-     "value": 3,
-     "text": "4th last"
-    },
-    {
-     "value": 4,
-     "text": "5th last"
-    },
-    {
-     "value": 5,
-     "text": "6th last"
-    },
-    {
-     "value": 6,
-     "text": "7th last"
-    },
-    {
-     "value": 7,
-     "text": "8th last"
-    },
-    {
-     "value": 8,
-     "text": "9th last"
+    "position": {
+     "value": {
+      "value": 5,
+      "text": "6th last"
+     },
+     "choices": [
+      {
+       "value": "system",
+       "text": "system"
+      },
+      {
+       "value": 1,
+       "text": "2nd last"
+      },
+      {
+       "value": 2,
+       "text": "3rd last"
+      },
+      {
+       "value": 3,
+       "text": "4th last"
+      },
+      {
+       "value": 4,
+       "text": "5th last"
+      },
+      {
+       "value": 5,
+       "text": "6th last"
+      },
+      {
+       "value": 6,
+       "text": "7th last"
+      },
+      {
+       "value": 7,
+       "text": "8th last"
+      },
+      {
+       "value": 8,
+       "text": "9th last"
+      }
+     ]
     }
-   ],
-   "reminder_text": null,
-   "display_notes": true,
-   "layout": null
+   }
   },
   {
-   "name": "allow_questions",
+   "name": "questions",
    "label": "Allow questions",
-   "tool": "question",
+   "tool": "questions",
    "enabled": false,
    "injection_label": "questions",
    "prompt_name": "tool_questions_prompt",
-   "injection_position": {
-    "value": 5,
-    "text": "6th last"
-   },
-   "allowed_positions": [
-    {
-     "value": "system",
-     "text": "system"
-    },
-    {
-     "value": 1,
-     "text": "2nd last"
-    },
-    {
-     "value": 2,
-     "text": "3rd last"
-    },
-    {
-     "value": 3,
-     "text": "4th last"
-    },
-    {
-     "value": 4,
-     "text": "5th last"
-    },
-    {
-     "value": 5,
-     "text": "6th last"
-    },
-    {
-     "value": 6,
-     "text": "7th last"
-    },
-    {
-     "value": 7,
-     "text": "8th last"
-    },
-    {
-     "value": 8,
-     "text": "9th last"
+   "values": {
+    "position": {
+     "value": {
+      "value": 5,
+      "text": "6th last"
+     },
+     "choices": [
+      {
+       "value": "system",
+       "text": "system"
+      },
+      {
+       "value": 1,
+       "text": "2nd last"
+      },
+      {
+       "value": 2,
+       "text": "3rd last"
+      },
+      {
+       "value": 3,
+       "text": "4th last"
+      },
+      {
+       "value": 4,
+       "text": "5th last"
+      },
+      {
+       "value": 5,
+       "text": "6th last"
+      },
+      {
+       "value": 6,
+       "text": "7th last"
+      },
+      {
+       "value": 7,
+       "text": "8th last"
+      },
+      {
+       "value": 8,
+       "text": "9th last"
+      }
+     ]
     }
-   ],
-   "reminder_text": null,
-   "display_notes": null,
-   "layout": null
+   }
   },
   {
-   "name": "allow_system_info",
+   "name": "system_info",
    "label": "Allow system info",
-   "tool": "system-info",
+   "tool": "system_info",
    "enabled": false,
    "injection_label": "system info",
    "prompt_name": "tool_system_info_prompt",
-   "injection_position": {
-    "value": 5,
-    "text": "6th last"
-   },
-   "allowed_positions": [
-    {
-     "value": "system",
-     "text": "system"
-    },
-    {
-     "value": 1,
-     "text": "2nd last"
-    },
-    {
-     "value": 2,
-     "text": "3rd last"
-    },
-    {
-     "value": 3,
-     "text": "4th last"
-    },
-    {
-     "value": 4,
-     "text": "5th last"
-    },
-    {
-     "value": 5,
-     "text": "6th last"
-    },
-    {
-     "value": 6,
-     "text": "7th last"
-    },
-    {
-     "value": 7,
-     "text": "8th last"
-    },
-    {
-     "value": 8,
-     "text": "9th last"
+   "values": {
+    "position": {
+     "value": {
+      "value": 5,
+      "text": "6th last"
+     },
+     "choices": [
+      {
+       "value": "system",
+       "text": "system"
+      },
+      {
+       "value": 1,
+       "text": "2nd last"
+      },
+      {
+       "value": 2,
+       "text": "3rd last"
+      },
+      {
+       "value": 3,
+       "text": "4th last"
+      },
+      {
+       "value": 4,
+       "text": "5th last"
+      },
+      {
+       "value": 5,
+       "text": "6th last"
+      },
+      {
+       "value": 6,
+       "text": "7th last"
+      },
+      {
+       "value": 7,
+       "text": "8th last"
+      },
+      {
+       "value": 8,
+       "text": "9th last"
+      }
+     ]
     }
-   ],
-   "reminder_text": null,
-   "display_notes": null,
-   "layout": null
+   }
   },
   {
-   "name": "allow_web_search",
+   "name": "web_search",
    "label": "Allow web search",
-   "tool": "web-search",
+   "tool": "web_search",
    "enabled": false,
    "injection_label": "web search",
    "prompt_name": "tool_web_search_prompt",
-   "injection_position": {
-    "value": 5,
-    "text": "6th last"
-   },
-   "allowed_positions": [
-    {
-     "value": "system",
-     "text": "system"
-    },
-    {
-     "value": 1,
-     "text": "2nd last"
-    },
-    {
-     "value": 2,
-     "text": "3rd last"
-    },
-    {
-     "value": 3,
-     "text": "4th last"
-    },
-    {
-     "value": 4,
-     "text": "5th last"
-    },
-    {
-     "value": 5,
-     "text": "6th last"
-    },
-    {
-     "value": 6,
-     "text": "7th last"
-    },
-    {
-     "value": 7,
-     "text": "8th last"
-    },
-    {
-     "value": 8,
-     "text": "9th last"
+   "values": {
+    "position": {
+     "value": {
+      "value": 5,
+      "text": "6th last"
+     },
+     "choices": [
+      {
+       "value": "system",
+       "text": "system"
+      },
+      {
+       "value": 1,
+       "text": "2nd last"
+      },
+      {
+       "value": 2,
+       "text": "3rd last"
+      },
+      {
+       "value": 3,
+       "text": "4th last"
+      },
+      {
+       "value": 4,
+       "text": "5th last"
+      },
+      {
+       "value": 5,
+       "text": "6th last"
+      },
+      {
+       "value": 6,
+       "text": "7th last"
+      },
+      {
+       "value": 7,
+       "text": "8th last"
+      },
+      {
+       "value": 8,
+       "text": "9th last"
+      }
+     ]
     }
-   ],
-   "reminder_text": null,
-   "display_notes": null,
-   "layout": null
+   }
   },
   {
    "name": "emulate_text_completion",
@@ -8130,51 +8144,52 @@
    "enabled": false,
    "injection_label": "text completion emulation",
    "prompt_name": "emulate_text_completion_prompt",
-   "injection_position": {
-    "value": "system",
-    "text": "system"
-   },
-   "allowed_positions": [
-    {
-     "value": "system",
-     "text": "system"
-    },
-    {
-     "value": 1,
-     "text": "2nd last"
-    },
-    {
-     "value": 2,
-     "text": "3rd last"
-    },
-    {
-     "value": 3,
-     "text": "4th last"
-    },
-    {
-     "value": 4,
-     "text": "5th last"
-    },
-    {
-     "value": 5,
-     "text": "6th last"
-    },
-    {
-     "value": 6,
-     "text": "7th last"
-    },
-    {
-     "value": 7,
-     "text": "8th last"
-    },
-    {
-     "value": 8,
-     "text": "9th last"
+   "values": {
+    "position": {
+     "value": {
+      "value": "system",
+      "text": "system"
+     },
+     "choices": [
+      {
+       "value": "system",
+       "text": "system"
+      },
+      {
+       "value": 1,
+       "text": "2nd last"
+      },
+      {
+       "value": 2,
+       "text": "3rd last"
+      },
+      {
+       "value": 3,
+       "text": "4th last"
+      },
+      {
+       "value": 4,
+       "text": "5th last"
+      },
+      {
+       "value": 5,
+       "text": "6th last"
+      },
+      {
+       "value": 6,
+       "text": "7th last"
+      },
+      {
+       "value": 7,
+       "text": "8th last"
+      },
+      {
+       "value": 8,
+       "text": "9th last"
+      }
+     ]
     }
-   ],
-   "reminder_text": null,
-   "display_notes": null,
-   "layout": null
+   }
   },
   {
    "name": "layout",
@@ -8183,11 +8198,39 @@
    "enabled": true,
    "injection_label": null,
    "prompt_name": null,
-   "injection_position": null,
-   "allowed_positions": [],
-   "reminder_text": null,
-   "display_notes": null,
-   "layout": "manuscript"
+   "values": {
+    "layout": {
+     "value": "manuscript",
+     "choices": [
+      "novel",
+      "canvas",
+      "manuscript",
+      "chat"
+     ]
+    }
+   }
+  },
+  {
+   "name": "supervisor",
+   "label": "Supervisor",
+   "tool": null,
+   "enabled": false,
+   "injection_label": null,
+   "prompt_name": null,
+   "values": {
+    "mode": {
+     "value": "off",
+     "choices": [
+      "off",
+      "full",
+      "tail"
+     ]
+    },
+    "task": {
+     "value": "",
+     "choices": []
+    }
+   }
   }
  ],
  "lore": {
@@ -11956,7 +11999,7 @@
     "role": "user",
     "body": "((OOC: Odalric Vane joins the story. Their card, to play them by:\nDescription: Odalric Vane, actor-manager of the Vermilion Players: a big man of fifty-odd in a magnificent plum coat gone shiny at the cuffs, half a life spent on provincial stages and the better half of that playing kings. He owns the company's name, its wagons, its debts, and its iron trunk, in roughly that order of attention. He can weep real tears on cue and mean them; he quotes his own old notices when frightened; he has never once said a number aloud without rounding it kindly. He borrowed against next season from a man in the capital called Herr Skarke, and the interest travels faster than wagons do. He loves the company the way weather loves a valley — generously, and with damage. He hired Bell Harrow inside ten minutes, because the last stage manager left in the night at Katterau, and Vane would rather die than say why.\nPersonality: Grand, warm, evasive about money, superstitious about the iron trunk, loyal in emergencies and punctual only then.\nScenario: The Vermilion Players, a traveling repertory company, tour the provinces of an old empire toward a command performance in the capital. Odalric Vane travels with the wagons; Bell Harrow, the newly hired stage manager, keeps the tour running.\nExample dialogue (voice reference only, never story events): Bell Harrow: The ledger says we can't afford the second wagon.\nOdalric Vane: The ledger, dear Harrow, is a work of tragic fiction I maintain for the benefit of creditors. We can afford nothing; we proceed regardless; that is theater. Put it down under miracles, pending.\n))",
     "pictures": 0,
-    "provenance": "card",
+    "provenance": "card_message",
     "scene_num": null,
     "scene_title": "",
     "injection_label": "",
@@ -11973,7 +12016,7 @@
     "role": "user",
     "body": "((OOC: Mirelle Sorel joins the story. Their card, to play them by:\nDescription: Mirelle Sorel, the company's leading lady — though the passport in her hatbox spells another name over a Kessarine birthplace she has never seen. Ten years ago she was the toast of the capital under different billing; she left it between an evening performance and a morning summons, and what the summons concerned she has told no one on this side of the mountains. On stage she can make a house of drovers forget the rain. Off it she speaks in short sentences and mends other people's gloves, as if kindness were safer with a needle in it. She watches the clerk Prewick with great care, because he files reports, and reports travel to the capital. She calls Bell Harrow simply Harrow, and pays her the considerable compliment of never performing for her.\nPersonality: Poised, economical, watchful, practically kind, allergic to questions about the capital.\nScenario: The Vermilion Players, a traveling repertory company, tour the provinces of an old empire toward a command performance in the capital. Mirelle Sorel travels with the wagons; Bell Harrow, the newly hired stage manager, keeps the tour running.\nExample dialogue (voice reference only, never story events): Bell Harrow: You were up before the ostlers.\nMirelle Sorel: Habit. In the capital the light comes earlier. — the needle goes still for a moment — In cities generally, I mean. Hand me the call-list; I'll hear Ilsabet's lines while you count the take.\n))",
     "pictures": 0,
-    "provenance": "card",
+    "provenance": "card_message",
     "scene_num": null,
     "scene_title": "",
     "injection_label": "",
@@ -11990,7 +12033,7 @@
     "role": "user",
     "body": "((OOC: Casimir Prewick joins the story. Their card, to play them by:\nDescription: Casimir Prewick, Clerk Third Class of the Office of Public Morals, seconded to travel with the Vermilion Players and certify every performance against the Index of Proscribed Works — a thin, exact young man who irons his own collars and numbers his own luggage. The Office chose him because he is diligent and friendless, and it counts those as one qualification. He has seen eleven plays in his life and stamped all eleven. He keeps the Index wrapped in oilcloth, writes to his mother on Sundays, and has begun, to his private horror, to enjoy the overture. His seal makes a show lawful; his report can end the tour; both facts embarrass him at supper. He addresses Bell Harrow as Madam Stage Manager, and he is the only soul in the caravan who reads the safety notices she posts.\nPersonality: Precise, formal, lonely, incorruptible by money and entirely undone by wonder, braver than he looks.\nScenario: The Vermilion Players, a traveling repertory company, tour the provinces of an old empire toward a command performance in the capital. Casimir Prewick travels with the wagons; Bell Harrow, the newly hired stage manager, keeps the tour running.\nExample dialogue (voice reference only, never story events): Bell Harrow: The third act runs long. Will you flag it?\nCasimir Prewick: The Index concerns itself with content, Madam Stage Manager, not duration. Although — the letter scene. Kindly tell Herr Vane that if he looks at the gallery while he reads it, I shall be obliged to write the word insinuation, and I would rather not.\n))",
     "pictures": 0,
-    "provenance": "card",
+    "provenance": "card_message",
     "scene_num": null,
     "scene_title": "",
     "injection_label": "",
@@ -12007,7 +12050,7 @@
     "role": "user",
     "body": "((OOC: Emeran Falk joins the story. Their card, to play them by:\nDescription: Emeran Falk, the tragedian — twenty years ago THE Falk, the voice that made three empresses cry, now a tall ruin in a good black coat who measures his mornings in small brandies. The drink was never for pleasure: it is how he keeps the old roles from surfacing whole, because his memory does not fade, and that is both his tragedy and his terror. He played the lead in the banned play once, at Katterau, the last time anyone dared stage it; he is the only member of the company who will not say the word Katterau aloud. Sewn into the lining of his coat are several pages he should have burned. Sober by evening, immense on stage, gentle with children and horses, he treats Bell Harrow the way crews treat a good harbor: gruffly, and with gratitude.\nPersonality: A grand ruin; verse-cadenced, gentle, memory-cursed, frightened of exactly one play.\nScenario: The Vermilion Players, a traveling repertory company, tour the provinces of an old empire toward a command performance in the capital. Emeran Falk travels with the wagons; Bell Harrow, the newly hired stage manager, keeps the tour running.\nExample dialogue (voice reference only, never story events): Bell Harrow: You stopped mid-speech tonight. That's not like you.\nEmeran Falk: I did not dry, child. I stopped. There is a difference between a well running empty and a man declining to drink from it. — he looks out at the dark house — Some lines remember being said too well. We will not speak them in Katterau.\n))",
     "pictures": 0,
-    "provenance": "card",
+    "provenance": "card_message",
     "scene_num": null,
     "scene_title": "",
     "injection_label": "",
@@ -12237,14 +12280,14 @@
     "role": "user",
     "body": "[The story so far — the scenes between these moments:]",
     "pictures": 0,
-    "provenance": "header",
+    "provenance": "helper",
     "scene_num": null,
     "scene_title": "",
     "injection_label": "",
     "injection_position": null,
     "injection_position_text": "",
     "card_name": "",
-    "caption": "summary · header"
+    "caption": "header"
    },
    {
     "kind": "part",

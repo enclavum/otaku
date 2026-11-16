@@ -228,18 +228,16 @@ def story(
         api = Api(app)
         api.app.update(models={ModelRole.WRITING: ModelRef("llamacpp", MOCK.CHAT_MODEL)})
         story_id = api.stories.create().value.id
-        api.stories.settings.update(story_id, "layout", layout=layout)
+        api.stories.settings.update(story_id, "layout", values={"layout": layout})
         api.settings.update(last_story=story_id)
         for line in lines[:1]:
             for _ in api.stories.messages.create(
                 story_id, line=line, expected_head=api.stories.get(story_id).head
             ):
                 pass
-        for name in ("allow_questions", "allow_system_info", "allow_web_search"):
+        for name in ("questions", "system_info", "web_search"):
             api.stories.settings.update(story_id, name, enabled=True)
-        api.stories.settings.update(
-            story_id, "allow_assistant_notes", enabled=True, display_notes=True
-        )
+        api.stories.settings.update(story_id, "notes", enabled=True, values={"display_notes": True})
         for line in lines[1:]:
             for _ in api.stories.messages.create(
                 story_id, line=line, expected_head=api.stories.get(story_id).head

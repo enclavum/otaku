@@ -126,6 +126,7 @@ COMMANDS: tuple[CommandSpec, ...] = (
     # Models and settings
     CommandSpec("/model", "[PROVIDER/MODEL]", "Switch model", "settings", CommandType.INTERACTIVE),
     CommandSpec("/set parameter", "<name> <val>", "Set an inference parameter for the model", "settings", CommandType.OPERATION),
+    CommandSpec("/set supervisor", "off|full|tail", "Track the story's state after each reply: from the full story, or from its tail", "settings", CommandType.OPERATION),
     CommandSpec("/set mode", "chat|story", "Read the story as a chat, or as one text", "settings", CommandType.OPERATION),
     CommandSpec("/set think", "<level>", "Set the thinking effort for the model, or a thinking budget in tokens where supported", "settings", CommandType.OPERATION),
     CommandSpec("/set show_thinking", "on|off", "Print the model's thinking as it streams", "settings", CommandType.OPERATION),

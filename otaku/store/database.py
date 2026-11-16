@@ -46,13 +46,16 @@ class DatabaseError(Exception):
 @dataclass(frozen=True)
 class Note:
     """One administrative fact from opening the database. `text` is the
-    log line, always recorded; `show` is what to TELL the user, empty
-    when the log suffices — the two registers differ (the log speaks in
-    lowercase detail, the screen in a sentence), so each carries its
-    own wording rather than one being derived from the other."""
+    log line, always recorded at its `level` — "INFO", "WARNING" or
+    "ERROR", as the system log names them; `show` is what to TELL the
+    user, empty when the log suffices — the two registers differ (the log
+    speaks in lowercase detail, the screen in a sentence), so each
+    carries its own wording rather than one being derived from the
+    other."""
 
     text: str
     show: str = ""
+    level: str = "INFO"
 
 
 class Database:
@@ -175,7 +178,7 @@ class Database:
             # size of the database for as long as otaku runs.
             self.conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
         except sqlite3.Error as e:
-            return Note(f"database vacuum skipped: {e}")
+            return Note(f"database vacuum skipped: {e}", level="WARNING")
         finally:
             self.conn.execute(f"PRAGMA busy_timeout = {_BUSY_TIMEOUT_MS}")
         return Note(
@@ -281,7 +284,11 @@ class Database:
             # A backup that did not happen is the user's business, not the
             # log's alone: they are one crash away from needing it.
             self.notes.append(
-                Note(f"daily backup failed: {e}", show=f"The daily database backup failed: {e}")
+                Note(
+                    f"daily backup failed: {e}",
+                    show=f"The daily database backup failed: {e}",
+                    level="ERROR",
+                )
             )
 
     def _prune_backups(self, db_path: Path, backups_dir: Path, *, keep: int) -> None:

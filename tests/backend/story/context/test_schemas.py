@@ -12,6 +12,7 @@ from itertools import pairwise
 
 from otaku.backend.story.context.schemas import ContextPart, ContextSeparator, as_context_report
 from otaku.backend.story.context.services import Preview, separate
+from otaku.context.injections import InjectionPosition
 from otaku.context.prompt import (
     AssembledPrompt,
     PromptPiece,
@@ -19,7 +20,6 @@ from otaku.context.prompt import (
     Provenance,
     WirePicture,
 )
-from otaku.store.story import InjectionPosition
 
 CAT = WirePicture(b"cat", "image/jpeg")
 AT_SYSTEM = InjectionPosition()
@@ -29,7 +29,7 @@ DEEP = InjectionPosition(3)
 class TestFigures:
     def test_the_figures_are_the_prompts_and_the_previews(self) -> None:
         pieces = (
-            piece(Provenance.CARD, "Elara.", images=(CAT,), card_name="Elara"),
+            piece(Provenance.CARD_MESSAGE, "Elara.", images=(CAT,), card_name="Elara"),
             piece(Provenance.INJECTION, "Remember.", injection_owner="r", injection_position=DEEP),
             piece(Provenance.MESSAGE, "Hi.", images=(CAT,)),
         )
@@ -56,7 +56,7 @@ class TestParts:
     def test_each_piece_is_a_part_in_order_its_facts_copied(self) -> None:
         pieces = (
             piece(Provenance.SYSTEM, "Be brief.", role="system"),
-            piece(Provenance.CARD, "Elara.", images=(CAT,), card_name="Elara"),
+            piece(Provenance.CARD_MESSAGE, "Elara.", images=(CAT,), card_name="Elara"),
             piece(Provenance.SCENE, "They hid.", scene_num=3, scene_title="The Weir"),
             piece(Provenance.INJECTION, "Remember.", injection_owner="r", injection_position=DEEP),
             piece(Provenance.MESSAGE, "Hi.", role="assistant"),
@@ -65,7 +65,7 @@ class TestParts:
         parts = [part for part in report.parts if isinstance(part, ContextPart)]
         assert [(p.provenance, p.role, p.body, p.pictures) for p in parts] == [
             (Provenance.SYSTEM, "system", "Be brief.", 0),
-            (Provenance.CARD, "user", "Elara.", 1),
+            (Provenance.CARD_MESSAGE, "user", "Elara.", 1),
             (Provenance.SCENE, "user", "They hid.", 0),
             (Provenance.INJECTION, "user", "Remember.", 0),
             (Provenance.MESSAGE, "assistant", "Hi.", 0),
@@ -83,11 +83,11 @@ class TestParts:
         kinds = (
             Provenance.SYSTEM,
             Provenance.INJECTION,
-            Provenance.CARD,
-            Provenance.HEADER,
+            Provenance.CARD_MESSAGE,
+            Provenance.HELPER,
             Provenance.HISTORY,
             Provenance.SCENE,
-            Provenance.PINNED_HEADER,
+            Provenance.HELPER,
             Provenance.PINNED_MESSAGE,
             Provenance.PINNED_MESSAGE,
             Provenance.SCENE,
@@ -139,9 +139,9 @@ class TestInjectionsAndCards:
 
     def test_the_cards_in_the_order_sent(self) -> None:
         pieces = (
-            piece(Provenance.CARD, "Elara.", card_name="Elara"),
+            piece(Provenance.CARD_MESSAGE, "Elara.", card_name="Elara"),
             piece(Provenance.MESSAGE, "Hi."),
-            piece(Provenance.CARD, "Wren.", card_name="Wren"),
+            piece(Provenance.CARD_MESSAGE, "Wren.", card_name="Wren"),
         )
         found = preview(*pieces)
         cards = as_context_report(found).cards

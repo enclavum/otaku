@@ -504,7 +504,7 @@ class Dossier(PremiseTab, MessagesTab, ScenesTab, CastTab, ToolsTab):
                     self.notice = self.api.shared_reminder.update(text=new).notice
                     self._reload_settings()
                 else:
-                    self._write_setting(setting, reminder_text=new)
+                    self._write_setting(setting, values={"reminder_text": new})
                 return
             f = self.fields[self.cursor]
             _update_field(self.api, self.story_id, f, new)
@@ -586,11 +586,11 @@ class Dossier(PremiseTab, MessagesTab, ScenesTab, CastTab, ToolsTab):
 
         @kb.add("up", filter=choosing)
         def _choose_up(event: Any) -> None:
-            self.choice = (self.choice - 1) % len(self.settings[self.cursor].allowed_positions)
+            self.choice = (self.choice - 1) % len(self._places())
 
         @kb.add("down", filter=choosing)
         def _choose_down(event: Any) -> None:
-            self.choice = (self.choice + 1) % len(self.settings[self.cursor].allowed_positions)
+            self.choice = (self.choice + 1) % len(self._places())
 
         @kb.add("enter", filter=choosing)
         def _choose_enter(event: Any) -> None:

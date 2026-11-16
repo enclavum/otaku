@@ -25,7 +25,7 @@ import random
 from collections.abc import Sequence
 from itertools import combinations, pairwise
 
-from otaku.agents.extraction import numbered_chat, pack, plan_scenes
+from otaku.agents.extractor.run import numbered_chat, pack, plan_scenes
 from otaku.store.pictures import Attachment
 from otaku.store.schema import Message
 

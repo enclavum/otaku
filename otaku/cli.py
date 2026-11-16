@@ -156,20 +156,20 @@ main.add_command(
 
 @main.group(
     cls=_DeclaredOrderGroup,
-    short_help="Rotated logs: requests, system and error",
+    short_help="Rotated logs: requests, agents, system, and error",
 )
 def logs() -> None:
-    """Rotated logs: `requests` (what the models were sent), `system`
-    (the background worker's own account), and `error` (crash
-    tracebacks)."""
+    """Rotated logs: `requests` (what was sent to the models), `agents`
+    (the background agents' work), `system` (the app's background work),
+    and `error` (crash tracebacks)."""
 
 
-@logs.command("requests", short_help="Show the model-request log")
+@logs.command("requests", short_help="Show the requests to the models and their answers")
 @click.argument("day", required=False)
 @click.option("--list", "list_days", is_flag=True, help="List the available log days.")
 def logs_requests(day: str | None, list_days: bool) -> None:
     """Print one day's model-request log (DAY as YYYY-MM-DD, default
-    today) — the sealed bodies unlocked the way the app unlocks."""
+    today)."""
     ctx = click.get_current_context()
     root = resolve_root()
     try:
@@ -183,12 +183,22 @@ def logs_requests(day: str | None, list_days: bool) -> None:
     _page(request_log, day, list_days, "request", logging.render_requests)
 
 
-@logs.command("system", short_help="Show the background work")
+@logs.command("agents", short_help="Show the background agents' work")
+@click.argument("day", required=False)
+@click.option("--list", "list_days", is_flag=True, help="List the available log days.")
+def logs_agents(day: str | None, list_days: bool) -> None:
+    """Print one day's agents log — every background job and what it did
+    (DAY as YYYY-MM-DD, default today)."""
+    _page(backend_launch.agents_log(resolve_root()), day, list_days, "agents", logging.render_plain)
+
+
+@logs.command("system", short_help="Show the app's background work")
 @click.argument("day", required=False)
 @click.option("--list", "list_days", is_flag=True, help="List the available log days.")
 def logs_system(day: str | None, list_days: bool) -> None:
-    """Print one day's system log — the background worker's account of
-    itself (DAY as YYYY-MM-DD, default today)."""
+    """Print one day's system log — the app's background work: the
+    store's upkeep at launch, log pruning, app updates (DAY as
+    YYYY-MM-DD, default today)."""
     _page(backend_launch.system_log(resolve_root()), day, list_days, "system", logging.render_plain)
 
 
@@ -217,7 +227,9 @@ def update() -> None:
         backend_launch.system_log(root).record(f"app update finished ({' '.join(command)})")
         click.echo("Done — the new version runs at the next otaku.")
         return
-    backend_launch.system_log(root).record(f"app update failed ({' '.join(command)}, exit {code})")
+    backend_launch.system_log(root).record(
+        f"app update failed ({' '.join(command)}, exit {code})", logging.LogLevel.ERROR
+    )
     click.echo("The update did not finish — run the one matching your install:", err=True)
     for manual in updater.MANUAL_COMMANDS:
         click.echo(f"  {manual}", err=True)

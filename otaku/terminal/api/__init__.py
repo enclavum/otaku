@@ -22,6 +22,8 @@ from otaku.backend.api import (
     NO_SUCH_STORY,
     UNCHANGED,
     Actor,
+    AgentState,
+    AgentStatus,
     Api,
     App,
     Attachment,
@@ -42,6 +44,7 @@ from otaku.backend.api import (
     NotFound,
     Refused,
     StoryMode,
+    SupervisorMode,
     Unavailable,
     Unchanged,
 )
@@ -62,7 +65,12 @@ from otaku.backend.story.messages.schemas import (
     ToolMessage,
     UserMessage,
 )
-from otaku.backend.story.settings.schemas import DEFAULT_LAYOUT, LAYOUT_SETTING, StorySetting
+from otaku.backend.story.settings.schemas import (
+    DEFAULT_LAYOUT,
+    LAYOUT_SETTING,
+    SUPERVISOR_SETTING,
+    StorySetting,
+)
 from otaku.backend.story.transfer.schemas import EXPORT_SUFFIX, NOTHING_TO_EXPORT
 
 __all__ = [
@@ -73,8 +81,11 @@ __all__ = [
     "NO_MODEL_HINT",
     "NO_STORY_HINT",
     "NO_SUCH_STORY",
+    "SUPERVISOR_SETTING",
     "UNCHANGED",
     "Actor",
+    "AgentState",
+    "AgentStatus",
     "Api",
     "App",
     "AssistantMessage",
@@ -107,6 +118,7 @@ __all__ = [
     "Refused",
     "StoryMode",
     "StorySetting",
+    "SupervisorMode",
     "ToolMessage",
     "Unavailable",
     "Unchanged",

@@ -1,0 +1,3 @@
+Clarification questions asked before, with the author's answers. Each answer is a fact of the story:
+
+{clarifications}

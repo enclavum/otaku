@@ -17,12 +17,10 @@ from otaku.terminal.screens.models.base import ModelEntry, ModelPickerBase
 
 _FIELD_LABELS = {"url": "URL:", "api_key": "API key:"}
 
-
 # How the api key field reads: its value is never displayed, only where
 # it comes from. The page captions the same fact
 # (`web/static/js/screens/models.js keyField`).
 _KEY_CAPTIONS = {KeySource.CONFIG: "(set)", KeySource.ENV: "(from environment)", None: ""}
-
 
 # How long an edit's "loading…" holds before the fresh rows land — see
 # `_refresh_provider(settled=...)`.

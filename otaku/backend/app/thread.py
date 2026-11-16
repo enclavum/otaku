@@ -6,7 +6,9 @@ the app's caches hold no lock — so from the end of the launch one thread
 owns it, and every caller (a frontend's main thread, a page's request
 threads) hands it work and waits for the answer: serialization comes
 free. A call made on that thread runs where it is, and so does one made
-before the thread starts, the launch's own.
+before the thread starts, the launch's own. One caller hands work over
+without waiting (`run_nowait`): a thread that must never wait on this
+one.
 
 TWO lanes, and the difference between them is what a job may do. A write
 moves the story, so it waits its turn behind whatever is running — a
@@ -127,6 +129,15 @@ class AppThread:
         if job.error is not None:
             raise job.error
         return job.value  # type: ignore[no-any-return]
+
+    def run_nowait(self, call: Callable[[], object]) -> None:
+        """`run` without the wait: `call` queued for the app's thread on the
+        write lane, behind what is queued already — from the app's own
+        thread too — and the caller gone at once; the way onto the app for
+        a thread that must never wait on it (the agents', as a job ends).
+        What it raises is its own to catch. Raises StoppingError once the
+        thread is closing."""
+        self._put(_Work(call), reading=False)
 
     def stream(self, start: Callable[[], Iterator[E]]) -> Iterator[E]:
         """A reply: `start` called on the app's thread — refusing there,

@@ -1,87 +1,19 @@
 """The `settings` column's text: one JSON object, a key per setting.
-`StorySettingDB.from_json` reads every setting it holds as the column records
-it — a switch, a position, a text, a layout — and what it cannot
-make sense of as unsaid; it knows no setting by name.
-`StorySettingDB.to_json` puts settings into the text and keeps every key
-it does not know. `Layout` is the four readings of a story and the two
-facts each derives: its mode and its wire. `StoryMode` is the mode a row
-was written in, as the `mode` column records it.
+`StorySettingDB.from_json` reads every setting it holds — its switch,
+and its values as JSON holds them — and a switch that is not `true` as
+off; it knows no setting by name, nor what a value's word makes sense
+as. A setting stored under a name it no longer has is read under its new
+one. `StorySettingDB.to_json` puts settings into the text, their values
+laid over the ones held, and keeps every key it does not know.
+`StoryMode` is the mode a row was written in, as the `mode` column
+records it.
 """
 
 import json
-from dataclasses import replace
 
-from otaku.store.story import CompletionType, InjectionPosition, Layout, StoryMode, StorySettingDB
+from otaku.store.story import StoryMode, StorySettingDB
 
-ASKING = StorySettingDB("allow_questions", enabled=True)
-
-
-class TestInjectionPosition:
-    """`InjectionPosition` — where an injected text rides: the system
-    message (no depth) or before the reader's Nth-last message. Its
-    plain form is what the column and the wire hold; `text` names it as
-    the depth ruler does."""
-
-    def test_the_plain_form_is_system_or_the_depth(self) -> None:
-        assert InjectionPosition().value == "system"
-        assert InjectionPosition(1).value == 1
-        assert InjectionPosition(8).value == 8
-
-    def test_the_plain_form_reads_back(self) -> None:
-        for position in (InjectionPosition(), *(InjectionPosition(d) for d in range(1, 9))):
-            assert InjectionPosition.from_value(position.value) == position
-
-    def test_what_is_not_a_position_reads_as_none(self) -> None:
-        # By type first: to Python True is 1 and 1.0 is 1, and neither is a position.
-        for value in (0, -1, True, 1.0, "3", "end", None, [1], {"depth": 1}):
-            assert InjectionPosition.from_value(value) is None, value
-
-    def test_named_as_the_depth_ruler_names_it(self) -> None:
-        # The reader's newest message is the last; before it is "2nd last".
-        assert InjectionPosition().text == "system"
-        assert [InjectionPosition(d).text for d in (1, 2, 3, 4, 8)] == [
-            "2nd last",
-            "3rd last",
-            "4th last",
-            "5th last",
-            "9th last",
-        ]
-
-    def test_equal_by_value(self) -> None:
-        assert InjectionPosition(2) == InjectionPosition(2)
-        assert InjectionPosition() == InjectionPosition()
-        assert InjectionPosition(2) != InjectionPosition(3) != InjectionPosition()
-        assert len({InjectionPosition(2), InjectionPosition(2), InjectionPosition()}) == 2
-
-
-class TestLayout:
-    """`Layout` — the four ways a story is read, and the two facts derived
-    from one: its `mode` (the look) and its `completion_type` (the wire,
-    given whether the model in use can complete text)."""
-
-    def test_each_name_reads_back_as_itself(self) -> None:
-        assert [each.value for each in Layout] == ["novel", "canvas", "manuscript", "chat"]
-        for layout in Layout:
-            assert Layout.from_value(layout.value) is layout
-
-    def test_anything_else_is_none(self) -> None:
-        for said in ("Canvas", "", "story", 1, None, True, ["canvas"]):
-            assert Layout.from_value(said) is None, said
-
-    def test_the_canvas_and_the_novel_are_story_mode_and_the_rest_chat(self) -> None:
-        assert Layout.NOVEL.mode is StoryMode.STORY
-        assert Layout.CANVAS.mode is StoryMode.STORY
-        assert Layout.MANUSCRIPT.mode is StoryMode.CHAT
-        assert Layout.CHAT.mode is StoryMode.CHAT
-
-    def test_the_text_wire_is_the_novels_alone_and_only_where_the_model_can(self) -> None:
-        assert Layout.NOVEL.completion_type(True) is CompletionType.TEXT
-        # a novel reopened on a model that cannot complete text plays as a canvas
-        assert Layout.NOVEL.completion_type(False) is CompletionType.CHAT
-        for other in (Layout.CANVAS, Layout.MANUSCRIPT, Layout.CHAT):
-            assert other.completion_type(True) is CompletionType.CHAT, other
-            assert other.completion_type(False) is CompletionType.CHAT, other
-        assert {each.value for each in CompletionType} == {"chat", "text"}
+ASKING = StorySettingDB("questions", enabled=True)
 
 
 class TestStoryMode:
@@ -103,27 +35,20 @@ class TestSettingsColumn:
     def test_a_story_without_settings_has_none(self) -> None:
         assert StorySettingDB.from_json("") == ()
 
-    def test_every_setting_is_read_as_the_column_records_it(self) -> None:
+    def test_every_setting_is_read_with_the_values_it_holds(self) -> None:
         raw = json.dumps(
             {
-                "allow_questions": {"enabled": True, "position": "system"},
-                "use_story_reminder": {
-                    "enabled": True,
-                    "position": 5,
-                    "reminder_text": "Stay grim.",
-                },
-                "allow_assistant_notes": {"display_notes": False},
+                "questions": {"enabled": True, "position": "system"},
+                "story_reminder": {"enabled": True, "position": 5, "reminder_text": "Grim."},
+                "notes": {"display_notes": False},
             }
         )
         assert StorySettingDB.from_json(raw) == (
-            StorySettingDB("allow_questions", enabled=True, position=InjectionPosition()),
+            StorySettingDB("questions", enabled=True, values={"position": "system"}),
             StorySettingDB(
-                "use_story_reminder",
-                enabled=True,
-                position=InjectionPosition(5),
-                reminder_text="Stay grim.",
+                "story_reminder", enabled=True, values={"position": 5, "reminder_text": "Grim."}
             ),
-            StorySettingDB("allow_assistant_notes", display_notes=False),
+            StorySettingDB("notes", values={"display_notes": False}),
         )
 
     def test_a_setting_it_never_heard_of_is_read_all_the_same(self) -> None:
@@ -132,97 +57,96 @@ class TestSettingsColumn:
             StorySettingDB("story_mode", enabled=True),
         )
 
-    def test_what_makes_no_sense_reads_as_unsaid(self) -> None:
-        # By type first: to Python True is 1 and 1.0 is 1, and neither is a position.
-        for said in ("end", "2", 0, -3, True, 1.0, None):
-            raw = json.dumps({"allow_questions": {"position": said}})
-            assert StorySettingDB.from_json(raw) == (StorySettingDB("allow_questions"),), said
+    def test_a_switch_that_is_not_true_is_off(self) -> None:
         for said in ("yes", 1, None):
-            raw = json.dumps({"allow_questions": {"enabled": said}})
-            assert StorySettingDB.from_json(raw) == (StorySettingDB("allow_questions"),), said
-        # A display flag that is not `false` reads as displayed, the default.
-        for said in ("no", 0, None):
-            raw = json.dumps({"allow_assistant_notes": {"display_notes": said}})
-            found = StorySettingDB.from_json(raw)
-            assert found == (StorySettingDB("allow_assistant_notes"),), said
-            assert found[0].display_notes is True
+            raw = json.dumps({"questions": {"enabled": said}})
+            assert StorySettingDB.from_json(raw) == (StorySettingDB("questions"),), said
 
-    def test_a_layout_is_read_by_its_name_and_anything_else_is_unsaid(self) -> None:
-        raw = json.dumps({"layout": {"enabled": True, "layout": "novel"}})
-        assert StorySettingDB.from_json(raw) == (
-            StorySettingDB("layout", enabled=True, layout=Layout.NOVEL),
+    def test_a_setting_under_an_older_name_is_read_under_its_new_one(self) -> None:
+        # The names an older build stored: what each was renamed to.
+        raw = json.dumps(
+            {
+                "allow_questions": {"enabled": True, "position": 2},
+                "allow_assistant_notes": {"enabled": True, "display_notes": False},
+                "allow_system_info": {"enabled": True},
+                "allow_web_search": {"enabled": True},
+                "use_story_reminder": {"enabled": True, "reminder_text": "Grim."},
+                "use_shared_reminder": {"enabled": True},
+            }
         )
-        for said in ("Canvas", "story", 3, None):
-            raw = json.dumps({"layout": {"layout": said}})
-            assert StorySettingDB.from_json(raw) == (StorySettingDB("layout"),), said
-
-    def test_a_written_layout_reads_back(self) -> None:
-        row = StorySettingDB("layout", enabled=True, layout=Layout.CHAT)
-        assert StorySettingDB.from_json(StorySettingDB.to_json([row], "")) == (row,)
-        assert json.loads(StorySettingDB.to_json([row], "")) == {
-            "layout": {"enabled": True, "layout": "chat"}
+        found = {row.name: row for row in StorySettingDB.from_json(raw)}
+        assert set(found) == {
+            "questions",
+            "notes",
+            "system_info",
+            "web_search",
+            "story_reminder",
+            "shared_reminder",
         }
+        assert all(row.enabled for row in found.values())
+        assert found["questions"].values == {"position": 2}
+        assert found["story_reminder"].values == {"reminder_text": "Grim."}
+        # the next write stores it under its new name, the old one gone
+        written = json.loads(StorySettingDB.to_json([found["questions"]], raw))
+        assert "questions" in written and "allow_questions" not in written
+
+    def test_a_new_name_already_stored_wins_over_the_old_one(self) -> None:
+        # the old row is left as a name no setting answers to
+        raw = json.dumps({"allow_questions": {"enabled": True}, "questions": {"enabled": False}})
+        found = {row.name: row for row in StorySettingDB.from_json(raw)}
+        assert found["questions"] == StorySettingDB("questions")
 
     def test_text_that_is_not_an_object_of_objects_holds_no_settings(self) -> None:
-        for raw in ("not json", "[1, 2]", '"text"', '{"allow_questions": "on"}'):
+        for raw in ("not json", "[1, 2]", '"text"', '{"questions": "on"}'):
             assert StorySettingDB.from_json(raw) == ()
 
     def test_a_written_setting_reads_back(self) -> None:
         setting = StorySettingDB(
-            "use_story_reminder",
-            enabled=True,
-            position=InjectionPosition(4),
-            reminder_text="Stay grim.",
+            "story_reminder", enabled=True, values={"position": 4, "reminder_text": "Grim."}
         )
         assert StorySettingDB.from_json(StorySettingDB.to_json([setting], "")) == (setting,)
-        hidden = StorySettingDB("allow_assistant_notes", enabled=True, display_notes=False)
-        assert StorySettingDB.from_json(StorySettingDB.to_json([hidden], "")) == (hidden,)
+        layout = StorySettingDB("layout", enabled=True, values={"layout": "chat"})
+        assert json.loads(StorySettingDB.to_json([layout], "")) == {
+            "layout": {"enabled": True, "layout": "chat"}
+        }
 
     def test_every_key_it_does_not_know_is_kept(self) -> None:
         # A JSON key bumps no schema version: an older build can meet a
         # newer one's settings, and must hand them back whole.
-        raw = json.dumps({"story_mode": {"enabled": True}, "allow_questions": {"tone": "dry"}})
+        raw = json.dumps({"story_mode": {"enabled": True}, "questions": {"tone": "dry"}})
         written = json.loads(StorySettingDB.to_json([ASKING], raw))
         assert written == {
             "story_mode": {"enabled": True},
-            "allow_questions": {"tone": "dry", "enabled": True},
+            "questions": {"tone": "dry", "enabled": True},
         }
 
-    def test_only_what_is_said_is_written(self) -> None:
-        # No position, no reminder, the notes displayed: the defaults are
-        # not written, so only the exception ever is.
-        assert json.loads(StorySettingDB.to_json([ASKING])) == {
-            "allow_questions": {"enabled": True}
+    def test_a_value_not_named_stays_as_it_is(self) -> None:
+        raw = StorySettingDB.to_json(
+            [StorySettingDB("story_reminder", values={"position": 3, "reminder_text": "Grim."})]
+        )
+        written = json.loads(
+            StorySettingDB.to_json([StorySettingDB("story_reminder", values={"position": 1})], raw)
+        )
+        assert written == {
+            "story_reminder": {"enabled": False, "position": 1, "reminder_text": "Grim."}
         }
-        hidden = StorySettingDB("allow_assistant_notes", display_notes=False)
-        assert json.loads(StorySettingDB.to_json([hidden])) == {
-            "allow_assistant_notes": {"enabled": False, "display_notes": False}
-        }
+
+    def test_the_text_never_depends_on_the_order_of_writes(self) -> None:
+        reminding = StorySettingDB("story_reminder", values={"reminder_text": "Grim."})
+        one = StorySettingDB.to_json([ASKING, reminding])
+        other = StorySettingDB.to_json([reminding, ASKING])
+        assert one == other
+        assert list(json.loads(one)) == ["questions", "story_reminder"]
 
     def test_several_settings_are_written_at_once(self) -> None:
         reminding = StorySettingDB(
-            "use_story_reminder",
-            enabled=True,
-            position=InjectionPosition(3),
-            reminder_text="Stay grim.",
+            "story_reminder", enabled=True, values={"position": 3, "reminder_text": "Grim."}
         )
         assert StorySettingDB.from_json(StorySettingDB.to_json([ASKING, reminding])) == (
             ASKING,
             reminding,
         )
 
-    def test_an_emptied_reminder_leaves_the_column(self) -> None:
-        reminding = StorySettingDB("use_story_reminder", enabled=True, reminder_text="Stay grim.")
-        raw = StorySettingDB.to_json([reminding])
-        cleared = json.loads(StorySettingDB.to_json([replace(reminding, reminder_text="")], raw))
-        assert cleared == {"use_story_reminder": {"enabled": True}}
-
-    def test_notes_displayed_again_leave_the_flag_out(self) -> None:
-        hidden = StorySettingDB("allow_assistant_notes", enabled=True, display_notes=False)
-        raw = StorySettingDB.to_json([hidden])
-        shown = json.loads(StorySettingDB.to_json([replace(hidden, display_notes=True)], raw))
-        assert shown == {"allow_assistant_notes": {"enabled": True}}
-
     def test_over_garbage_it_starts_clean(self) -> None:
         written = json.loads(StorySettingDB.to_json([ASKING], "not json"))
-        assert written == {"allow_questions": {"enabled": True}}
+        assert written == {"questions": {"enabled": True}}

@@ -45,7 +45,6 @@ OPENERS: tuple[LanguageRow, ...] = tuple(
     LanguageRow(token, args) for token, args in domain_language.OPENERS
 )
 
-
 # The inliners a line may carry after whitespace, each behind a `…`.
 INLINERS: tuple[LanguageRow, ...] = tuple(
     LanguageRow(token, args) for token, args in domain_language.INLINERS

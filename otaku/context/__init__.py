@@ -1,5 +1,5 @@
 """The story's text on its way to and from the model — the key of the
-project. Read below the backend, by the assembler and the worker.
+project. Read below the backend, by the assembler and the agents.
 
 `syntax` owns the user's typed language and the one dispatch from a
 stored turn to its wire text; `blocks` what the model writes that is

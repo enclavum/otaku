@@ -1,4 +1,4 @@
-"""`otaku logs`: the day-rotated request and system logs, printed."""
+"""`otaku logs`: the day-rotated request, agents, system and error logs, printed."""
 
 import pytest
 
@@ -41,16 +41,28 @@ class TestErrors:
         assert "no error log for 2001-01-01" in refused.stderr
 
 
+class TestAgents:
+    def test_the_agents_account_prints(self, app: App) -> None:
+        for i in range(3):
+            app.play(f"Turn number {i}.")
+        app.play("/extract")
+        result = run_otaku(app.paths.root, "logs", "agents")
+        assert result.returncode == 0
+        # Every job's life, alike for every agent, under its name; the
+        # agent's own details beside; what decided it, under the
+        # orchestrator's.
+        assert "extractor" in result.stdout and "started (story" in result.stdout
+        assert "finished (story" in result.stdout
+        assert "scene close started (story" in result.stdout
+        assert "orchestrator" in result.stdout and "the reader forced a pass" in result.stdout
+
+
 class TestSystem:
-    def test_the_workers_account_prints(self, app: App) -> None:
+    def test_the_apps_own_work_prints_and_no_agents_line(self, app: App) -> None:
         for i in range(3):
             app.play(f"Turn number {i}.")
         app.play("/extract")
         result = run_otaku(app.paths.root, "logs", "system")
         assert result.returncode == 0
-        # Long operations log uniformly: a started line, and a finished
-        # line carrying the elapsed time.
-        assert "extraction started (story" in result.stdout
-        assert "extraction finished (story" in result.stdout
-        assert "scene close started (story" in result.stdout
-        assert "scene close finished (story" in result.stdout
+        assert "daily database backup written" in result.stdout
+        assert "scene close" not in result.stdout  # the agents' log has that

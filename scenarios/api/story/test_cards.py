@@ -598,17 +598,19 @@ class TestWhatACardInjects:
         wire = "\n".join(str(m["content"]) for m in app.server.requests[-1]["messages"])
         assert "Never lie." not in wire and "Riddles." not in wire
 
-    def test_the_preview_and_the_warm_up_carry_what_the_turn_sends(self, app: App) -> None:
+    def test_the_turn_and_the_preview_carry_what_the_card_injects(self, app: App) -> None:
         card = app.api.cards.create(name="Wren", system_prompt="Never lie.", reminder="Riddles.")
         story = app.ensure_story()
         app.api.stories.cards.create(
             story, card_id=card.value.id, name=card.value.name, persona="Alex", expected_head=None
         )
         app.play("I knock.")
-        turn = request.assemble(app.backend, story, None).injections
-        job = request.build_job(app.backend, story).injections
-        assert [(i.owner, i.position) for i in turn] == [(i.owner, i.position) for i in job]
-        assert {i.text for i in job} == {"Never lie.", "Riddles."}
+        # The one binding every request goes through — the turn's, the
+        # preview's and the warm-up's alike (`story.request.assemble`).
+        turn = request.assemble(app.backend, story, None)
+        assert [i.owner for i in turn.injections] == ["Wren's system prompt", "Wren's reminder"]
+        sent = "\n".join(piece.text for piece in turn.pieces)
+        assert "Never lie." in sent and "Riddles." in sent
         report = app.api.stories.context.get(story)
         assert len(report.injections) == 2
         (sent,) = report.cards

@@ -4,7 +4,9 @@ from __future__ import annotations
 
 from datetime import datetime
 
+from otaku.backend.app.models.services import CompletionType
 from otaku.backend.base import Schema
+from otaku.backend.story.settings.services import Layout
 
 # Re-exported: the refusals a frontend says itself where it has no story
 # to ask.
@@ -13,7 +15,7 @@ from otaku.backend.story.stories.services import NOTHING_TO_REVERT as NOTHING_TO
 from otaku.backend.story.stories.services import NOTHING_TO_UNDO as NOTHING_TO_UNDO
 from otaku.context.prompt import JoinType
 from otaku.formatting import LABEL_WIDTH, truncate_label
-from otaku.store.story import CompletionType, Layout, StoryMode
+from otaku.store.story import StoryMode
 
 
 class StorySummary(Schema):

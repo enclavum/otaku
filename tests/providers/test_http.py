@@ -100,6 +100,29 @@ class TestFiling:
     def test_without_a_sink_nothing_is_filed_and_nothing_breaks(self) -> None:
         Http("engine", {}).record(UnreachableError("Could not reach engine."), "load")
 
+    def test_a_view_that_skips_errors_files_nothing_and_neither_do_its_views(self) -> None:
+        sink = _Sink()
+        failure = UnreachableError("Could not reach engine.")
+        skipping = Http("engine", {}, sink).within(1.0, "listing").skip_errors()
+        skipping.record(failure)
+        skipping.within(0.5, "model").record(failure)
+        assert sink.filed == []
+
+    def test_a_view_that_skips_errors_still_raises_them(self) -> None:
+        sink = _Sink()
+        view = Http("engine", {}, sink).within(0.5, "listing").skip_errors()
+        with pytest.raises(UnreachableError):
+            view.get("http://127.0.0.1:9/v1/models")
+        assert sink.filed == []
+
+    def test_skipping_errors_leaves_the_transport_it_came_from_filing(self) -> None:
+        sink = _Sink()
+        failure = UnreachableError("Could not reach engine.")
+        transport = Http("engine", {}, sink)
+        transport.skip_errors()
+        transport.record(failure, "load")
+        assert sink.filed == [("engine [load]", failure)]
+
 
 class TestTicking:
     def test_the_answer_comes_back_and_the_hook_ticks_meanwhile(self) -> None:

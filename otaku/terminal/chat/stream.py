@@ -196,7 +196,7 @@ def show(chat: Chat, events: Iterator[PlayEvent]) -> bool:
     streamer = Streamer(out)
     watcher = _StreamWatcher()
     # The activity line survives the prompt's absence: entering `pinned`
-    # reserves the bottom terminal row and paints the worker's status
+    # reserves the bottom terminal row and paints the agents' status
     # there for the whole stream, and on until the next prompt takes the
     # row over.
     # A failure or a refusal in story mode ends the row it broke off,
@@ -237,12 +237,12 @@ def show(chat: Chat, events: Iterator[PlayEvent]) -> bool:
                     chat.status_line.set_note("thinking" if is_story_mode else "")
                 elif isinstance(event, AssistantToolCall):
                     is_drawn = (
-                        event.name in shown and (event.name == "question" or not is_story_mode)
-                        if event.name in ("question", "note")
+                        event.tag in shown and (event.tag == "question" or not is_story_mode)
+                        if event.tag in ("question", "note")
                         else not is_story_mode
                     )
                     chat.status_line.set_note(
-                        "" if is_drawn else (event.label or event.name).lower()
+                        "" if is_drawn else (event.label or event.tag).lower()
                     )
                 elif not isinstance(event, AssistantMessage):
                     chat.status_line.set_note("")
@@ -347,7 +347,7 @@ def show(chat: Chat, events: Iterator[PlayEvent]) -> bool:
                 elif isinstance(event, AssistantToolCall):
                     if block_name == "thinking":
                         close_block()
-                    if is_story_mode and event.name != "question":
+                    if is_story_mode and event.tag != "question":
                         # story mode's text draws no tool's block but the
                         # question it is asked (`render.flow`)
                         after_call = True
@@ -363,8 +363,8 @@ def show(chat: Chat, events: Iterator[PlayEvent]) -> bool:
                             put_label(f"{event.status[:1].upper()}{event.status[1:]}…")
                         after_call = True
                         continue
-                    if event.name in ("question", "note"):
-                        if event.name not in shown:
+                    if event.tag in ("question", "note"):
+                        if event.tag not in shown:
                             # A tool the story does not show — the notes' display
                             # off, or the tool itself — and the prose goes on as
                             # after any block, so no hole marks the place.
@@ -375,16 +375,16 @@ def show(chat: Chat, events: Iterator[PlayEvent]) -> bool:
                         # options parting from it line by line; a note dim.
                         if block is None:
                             width = terminal_width()
-                            if event.name == "question" and is_story_mode:
+                            if event.tag == "question" and is_story_mode:
                                 # where the prose ends, for the answer to take
                                 # the question back to (`drop_question`)
                                 streamer.flush()
                                 chat.ledger.question_begins()
-                            if event.name == "question":
+                            if event.tag == "question":
                                 block = QuestionStream(out, width)
                             else:
                                 block = BlockStream(out, width, dim=True)
-                            block_name = event.name
+                            block_name = event.tag
                             fed += block.open(streamer, fed)
                             in_text = False
                         written = block.feed(event.text)
@@ -399,7 +399,7 @@ def show(chat: Chat, events: Iterator[PlayEvent]) -> bool:
                     # piece that closed it — the language's canonical form
                     # (`context.tools`), which the terminal may not
                     # import, so spelled here as `render.message` spells it.
-                    opening = "" if call_open else f"```otk-{event.name}\n"
+                    opening = "" if call_open else f"```otk-{event.tag}\n"
                     closing = "\n```" if event.closed else ""
                     call_open = not event.closed
                     streamer.feed(opening + event.text + closing)

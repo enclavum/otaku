@@ -12,6 +12,7 @@ from typing import assert_never
 
 from otaku.backend.base import Report, Schema
 from otaku.backend.story.context import services as domain_context
+from otaku.context.injections import InjectionPosition
 from otaku.context.prompt import (
     IMAGE_TOKENS_ESTIMATE,
     PromptPiece,
@@ -19,7 +20,6 @@ from otaku.context.prompt import (
     Provenance,
 )
 from otaku.formatting import format_context
-from otaku.store.story import InjectionPosition
 
 
 class ContextReport(Report):
@@ -248,14 +248,10 @@ def _caption(meta: PromptPieceMetadata, *, role: str, pictures: int, label: str,
             return "system"
         case Provenance.MESSAGE:
             return f"{role}{riding}"
-        case Provenance.CARD:
+        case Provenance.CARD_MESSAGE:
             return f"card · {meta.card_name}{riding}" if meta.card_name else f"card{riding}"
         case Provenance.PINNED_MESSAGE:
             return f"pinned · {role}{riding}"
-        case Provenance.PINNED_HEADER:
-            return "pinned · header"
-        case Provenance.HEADER:
-            return "summary · header"
         case Provenance.HISTORY:
             return "summary · history"
         case Provenance.SCENE:
@@ -266,6 +262,8 @@ def _caption(meta: PromptPieceMetadata, *, role: str, pictures: int, label: str,
             return f"{place} · injection · {label}"
         case Provenance.INJECTION:
             return f"injection · {label} · {place}"
+        case Provenance.HELPER:
+            return "header"
         case _:
             assert_never(meta.provenance)
 

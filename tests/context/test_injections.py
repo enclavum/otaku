@@ -8,12 +8,17 @@ row or another injection is never counted — never above the wall
 (where the recap ends) and never after the newest row; injections
 sharing a place keep the order given, and an empty one is not sent. A
 system injection is the system message's, never placed. Only a story
-with no rows at all sends one on its own.
+with no rows at all sends one on its own. `InjectionPosition` is where an
+injected text rides, in a plain form the column and the wire hold.
 """
 
-from otaku.context.injections import Injection, inject_into_tail, system_injections
+from otaku.context.injections import (
+    Injection,
+    InjectionPosition,
+    inject_into_tail,
+    system_injections,
+)
 from otaku.store.schema import Message
-from otaku.store.story import InjectionPosition
 
 ONE = Injection("one", "One.", InjectionPosition(1))
 TWO = Injection("two", "Two.", InjectionPosition(2))
@@ -118,3 +123,41 @@ def rows(n: int) -> list[Message]:
 
 def bodies(placed: list[Message | Injection]) -> list[str]:
     return [row.text if isinstance(row, Injection) else row.body for row in placed]
+
+
+class TestInjectionPosition:
+    """`InjectionPosition` — where an injected text rides: the system
+    message (no depth) or before the reader's Nth-last message. Its
+    plain form is what the column and the wire hold; `text` names it as
+    the depth ruler does."""
+
+    def test_the_plain_form_is_system_or_the_depth(self) -> None:
+        assert InjectionPosition().value == "system"
+        assert InjectionPosition(1).value == 1
+        assert InjectionPosition(8).value == 8
+
+    def test_the_plain_form_reads_back(self) -> None:
+        for position in (InjectionPosition(), *(InjectionPosition(d) for d in range(1, 9))):
+            assert InjectionPosition.from_value(position.value) == position
+
+    def test_what_is_not_a_position_reads_as_none(self) -> None:
+        # By type first: to Python True is 1 and 1.0 is 1, and neither is a position.
+        for value in (0, -1, True, 1.0, "3", "end", None, [1], {"depth": 1}):
+            assert InjectionPosition.from_value(value) is None, value
+
+    def test_named_as_the_depth_ruler_names_it(self) -> None:
+        # The reader's newest message is the last; before it is "2nd last".
+        assert InjectionPosition().text == "system"
+        assert [InjectionPosition(d).text for d in (1, 2, 3, 4, 8)] == [
+            "2nd last",
+            "3rd last",
+            "4th last",
+            "5th last",
+            "9th last",
+        ]
+
+    def test_equal_by_value(self) -> None:
+        assert InjectionPosition(2) == InjectionPosition(2)
+        assert InjectionPosition() == InjectionPosition()
+        assert InjectionPosition(2) != InjectionPosition(3) != InjectionPosition()
+        assert len({InjectionPosition(2), InjectionPosition(2), InjectionPosition()}) == 2

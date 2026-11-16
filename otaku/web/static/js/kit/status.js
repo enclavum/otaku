@@ -1,6 +1,6 @@
 /* The one line otaku speaks in: the reserved row at the foot of the
    contents. Everything the app has to SAY arrives here — what a command
-   answered, what the worker is doing, that the server went away —
+   answered, what the agents are doing, that the server went away —
    because the transcript is the story, and a story is only what was
    played into it.
 

@@ -833,6 +833,14 @@ class _Generation:
     cancel: threading.Event
 
 
+class _Generations:
+    """The cards being written from their pictures, by card: what a
+    cancel sets — remembered this launch (`App._state`)."""
+
+    def __init__(self) -> None:
+        self.by_card: dict[int, threading.Event] = {}
+
+
 def generate_card(app: App, card_id: int, *, language: str = DEFAULT_LANGUAGE) -> str:
     """A card written by the model in use from its pictures — every one,
     in order — and the prompt (`card_from_picture_prompt`), in `language`
@@ -852,9 +860,11 @@ def generate_card(app: App, card_id: int, *, language: str = DEFAULT_LANGUAGE) -
         raise Invalid("A language is named in one short line.")
     asked = app.run(lambda: _generation(app, card_id, wanted))
     try:
-        text, stats = _generated(asked)
+        # A user call: the agents give way on its engine while it lasts.
+        with app._agents.give_way(asked.model.provider, on_idle=lambda: not asked.cancel.is_set()):
+            text, stats = _generated(asked)
     finally:
-        app.run(lambda: app._card_generations.pop(card_id, None))
+        app.run(lambda: app._state(_Generations).by_card.pop(card_id, None))
     return app.run(lambda: _write_generated_card(app, card_id, asked, text, stats))
 
 
@@ -863,7 +873,7 @@ def cancel_generation(app: App, card_id: int) -> str:
     written — and the sentence. Safe from any thread: it sets the run's
     flag alone. Raises Conflict where none is running: one can finish
     between the asking and this."""
-    cancel = app._card_generations.get(card_id)
+    cancel = app._state(_Generations).by_card.get(card_id)
     if cancel is None:
         raise Conflict(_NO_GENERATION)
     cancel.set()
@@ -884,7 +894,8 @@ def _generation(app: App, card_id: int, language: str) -> _Generation:
     pictures = tuple(WirePicture(*file) for file in found if file is not None)
     if not pictures:
         raise Conflict(_NO_PICTURE)
-    if card_id in app._card_generations:
+    generations = app._state(_Generations).by_card
+    if card_id in generations:
         raise Conflict(f"{card.name} is being written already.")
     # The name the reader gave stands, and the model writes the card
     # around it; the placeholder is no name, so the model chooses one.
@@ -893,7 +904,7 @@ def _generation(app: App, card_id: int, language: str) -> _Generation:
         name="" if card.name == NEW_CARD_NAME else card.name,
         language=language,
     )
-    cancel = app._card_generations[card_id] = threading.Event()
+    cancel = generations[card_id] = threading.Event()
     return _Generation(
         model,
         client,

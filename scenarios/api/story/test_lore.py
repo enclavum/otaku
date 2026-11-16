@@ -214,7 +214,7 @@ class TestExtract:
     def test_a_tool_turn_is_invisible_to_the_pass(self, app: App) -> None:
         # A tool otaku ran left its result as a turn of its own — not the
         # scene: the analyst never sees it, and the numbering skips it.
-        app.api.stories.settings.update(app.ensure_story(), "allow_system_info", enabled=True)
+        app.api.stories.settings.update(app.ensure_story(), "system_info", enabled=True)
         call = "```otk-system-info\n```"
 
         def script(body: dict[str, Any]) -> str:
@@ -650,7 +650,7 @@ class TestFailedPass:
             def run(self, **kwargs: Any) -> None:
                 raise RuntimeError("boom")
 
-        monkeypatch.setattr("otaku.agents.Extractor", Exploding)
+        monkeypatch.setattr("otaku.agents.extractor.agent.ExtractorRun", Exploding)
         app.play("I enter the hall.")
         capsys.readouterr()
         app.play("/extract")
@@ -1124,7 +1124,10 @@ class TestWarmUp:
         app = launch(root, server, spec="llamacpp/test-model")
         try:
             app.api.stories.settings.update(
-                app.ensure_story(), "use_story_reminder", enabled=True, reminder_text="Rain."
+                app.ensure_story(),
+                "story_reminder",
+                enabled=True,
+                values={"reminder_text": "Rain."},
             )
             remembered(app)
             assert _warm_requests(app.server, within=5.0) == 1

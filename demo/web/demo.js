@@ -356,22 +356,18 @@ function settingsFields(body) {
   return fields;
 }
 
+/* A setting's write as the body carries it (`web.api.story.settings`):
+   its switch, and its values by name — what each takes is the store's
+   to say, as it is the backend's. */
 function settingFields(body) {
   const fields = {};
-  for (const name of ["enabled", "display_notes"]) if (name in body) fields[name] = flag(body, name);
-  if ("reminder_text" in body) fields.reminder_text = need(body, "reminder_text");
-  if ("position" in body) {
-    const value = body.position;
-    if (value !== "system" && !(Number.isInteger(value) && value >= 1)) {
-      throw new Fault(400, 'TypeError: position is not "system" or a count from 1');
+  if ("enabled" in body) fields.enabled = flag(body, "enabled");
+  if ("values" in body) {
+    const { values } = body;
+    if (values === null || typeof values !== "object" || Array.isArray(values)) {
+      throw new Fault(400, "TypeError: values is not an object");
     }
-    fields.position = value;
-  }
-  if ("layout" in body) {
-    if (!["novel", "canvas", "manuscript", "chat"].includes(body.layout)) {
-      throw new Fault(400, "TypeError: layout is not one of novel, canvas, manuscript, chat");
-    }
-    fields.layout = body.layout;
+    fields.values = values;
   }
   return fields;
 }
@@ -1004,6 +1000,7 @@ window.fetch = async (input, init = {}) => {
       return problem(e.status, e.detail, e.extra, headers);
     }
     if (e instanceof Fault) return problem(e.status, e.why);
+    if (e instanceof store.Malformed) return problem(400, e.why);
     throw e;
   }
 };

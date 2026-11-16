@@ -64,6 +64,9 @@ def main() -> None:
     # app budgets on the assembler's default and the tour does not fit. So
     # the harness holds it loaded.
     server.loaded.add(MODEL)
+    # A chat model's card says "completion", as a real engine's does: with
+    # no word the app reads it as no chat model, its capabilities unknown.
+    server.capabilities[MODEL] = ["completion"]
     try:
         with tempfile.TemporaryDirectory(prefix="otaku-demo-fixtures-") as root_str:
             root = Path(root_str)
@@ -252,7 +255,7 @@ class _served:
         set_config(self._root, web_host="127.0.0.1", web_port=port)
         self._app = backend_launch.open_app(self._root)
         Api(self._app).app.update(models={ModelRole.WRITING: ModelRef(ENGINE, MODEL)})
-        self._app.start_worker()
+        self._app.start_agents()
         self._server = run_beside(self._app)
         url = f"http://127.0.0.1:{port}"
         for _ in range(150):

@@ -2,19 +2,21 @@
 in appearance order, the current timeline's journal records — a scene, a
 character and a journal record each read and corrected, a character
 linked to a library card or unlinked, merged or deleted; and the forced
-extraction pass, started through the worker, kept per story while it
+extraction pass, started through the agents, kept per story while it
 runs and after (a run is read without the app's thread), and given up."""
 
 import tomllib
 from collections.abc import Iterable, Mapping
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from typing import Any, TypeVar
 
+from otaku.agents.base.job import AgentJobStatus, status_of
+from otaku.agents.extractor.job import ExtractorJob, ExtractorResult, ExtractorStatus
+from otaku.agents.runner import EXTRACTOR
 from otaku.backend.app.core.services import App
-from otaku.backend.app.runs import WorkerRun
 from otaku.backend.errors import NO_MODEL_HINT, NO_SUCH_STORY, Conflict, Invalid, NotFound
 from otaku.backend.library.cards import services as library_cards
-from otaku.backend.story import request
+from otaku.backend.story.agents import AgentOrchestrator
 from otaku.context.cards import read_toml
 from otaku.settings.state import ModelRole
 from otaku.store.pictures import Attachment
@@ -22,16 +24,6 @@ from otaku.store.schema import Card, Character, Journal, Scene
 
 # A row of a story's memory, as `_theirs` finds it.
 R = TypeVar("R", Scene, Character, Journal)
-
-
-@dataclass(frozen=True)
-class ExtractionState:
-    """A forced pass as it stands: its `status` — "running", "done",
-    "cancelled" or "failed" — and, once it is not running, its one-line
-    `report`."""
-
-    status: str
-    report: str | None
 
 
 @dataclass(frozen=True)
@@ -119,66 +111,80 @@ class Memory:
 # ---------- the forced pass ----------
 
 
-def create_extraction(app: App, story_id: int) -> tuple[ExtractionState, str]:
-    """Run the extraction over a story right now, through the worker (one
-    path into a pass, so a forced close can never race an automatic one):
-    gate and settle margin dropped, closing right up to the last message
-    — the pass as it stands, and the sentence. A pass already running for
-    the story is the one answered: a second would set the first aside,
-    and whoever waits on it would never read its report. Raises NotFound
-    for a story that is not there, Conflict without a model to extract
-    with."""
+def create_extraction(app: App, story_id: int) -> tuple[AgentJobStatus, str]:
+    """Run the extraction over a story right now, through the extractor
+    agent (one path into a pass, so a forced close can never race an
+    automatic one): gate and settle margin dropped, closing right up to
+    the last message — the pass as it stands, and the sentence. A forced
+    pass already waiting or running for the story is the one answered: a
+    second would close nothing the first does not; an automatic one
+    waiting is replaced, and one running is followed by the forced one.
+    Raises NotFound for a story that is not there, Conflict without a
+    model to extract with."""
     if not app._store.stories.exists(story_id):
         raise NotFound(NO_SUCH_STORY)
-    running = app._extraction_runs.get(story_id)
-    if running is not None and running.poll() is None:
-        return _state_of(running), "A pass is already running."
+    newest = app._agents.future(EXTRACTOR, story_id)
+    if (
+        newest is not None
+        and not newest.done()
+        and isinstance(newest.job, ExtractorJob)
+        and newest.job.force
+    ):
+        return status_of(newest, _pass_report), "A pass is already running."
     if app._client(app._model(ModelRole.EXTRACTION)) is None:
         raise Conflict(NO_MODEL_HINT)
-    run = WorkerRun(app._worker)
-    job = replace(request.build_job(app, story_id, force=True), on_done=run._finish)
-    app._worker.schedule(job, now=True)
-    app._extraction_runs[story_id] = run
-    return _state_of(run), "Extracting lore from the recent messages\u2026"
+    future = AgentOrchestrator(app).on_pass_forced(story_id)
+    return status_of(future, _pass_report), "Extracting lore from the recent messages\u2026"
 
 
-def get_extraction(app: App, story_id: int) -> ExtractionState:
-    """A story's forced pass as it stands — the one running, or the last
-    one asked for. Safe from any thread: a run is read without the app's.
-    Raises NotFound where none was asked for."""
-    run = app._extraction_runs.get(story_id)
-    if run is None:
+def get_extraction(app: App, story_id: int) -> AgentJobStatus:
+    """A story's newest pass as it stands — waiting, running, or the last
+    one, forced or automatic. Safe from any thread: a future is read
+    without the app's. Raises NotFound where the story had none this
+    launch."""
+    future = app._agents.future(EXTRACTOR, story_id)
+    if future is None:
         raise NotFound("No pass was asked for this story.")
-    return _state_of(run)
+    return status_of(future, _pass_report)
 
 
 def delete_extraction(app: App, story_id: int) -> str:
-    """Give up a story's forced pass — nothing half-done commits;
+    """Give up a story's newest pass — nothing half-done commits;
     already-closed scenes stay — and the sentence that says so. Refused
-    where none is running: a pass can finish between the asking and
-    this, and an automatic pass is the worker's own, which nobody asked
-    for and nobody cancels."""
-    run = app._extraction_runs.get(story_id)
-    if run is None or run.poll() is not None:
+    where none is waiting or running: a pass can finish between the
+    asking and this."""
+    future = app._agents.future(EXTRACTOR, story_id)
+    if future is None or future.done():
         raise Conflict("No pass is running.")
-    return run.cancel()
+    if not future.cancel():
+        result = future.result()
+        assert isinstance(result, ExtractorResult)
+        return _pass_report(result)
+    return "Cancelled — nothing half-done commits; already-closed scenes stay."
 
 
-def _state_of(run: WorkerRun) -> ExtractionState:
-    """A pass as it stands: running, or done with its report — scenes
-    closed, journals written, too little new play yet — cancelled, or
-    failed."""
-    report = run.poll()
-    status = (
-        "running"
-        if report is None
-        else "cancelled"
-        if run.cancelled
-        else "failed"
-        if run.failed
-        else "done"
-    )
-    return ExtractionState(status, report)
+def _pass_report(result: ExtractorResult) -> str:
+    """How a pass ended, as one sentence. A pass that CRASHED names the
+    real cause, the error's type, instead of blaming the model's reply
+    for every failure. Composed from the pass's own data alone — no store
+    reads, so any thread can make it."""
+    status, report = result.status, result.report
+    if status is ExtractorStatus.NO_STORY:
+        return "Nothing is recorded for this story, so there is nothing to extract."
+    if status is ExtractorStatus.TOO_SHORT:
+        return "Nothing new since the last scene."
+    if status is ExtractorStatus.CANCELLED:
+        return "Cancelled — nothing half-done commits; already-closed scenes stay."
+    if status is ExtractorStatus.FAILED:
+        reason = result.error or "bad reply or request error"
+        return f"Extraction failed ({reason}) — the tail stays open; try again."
+    rolled = f", {report.histories} history rollup(s)" if report.histories else ""
+    refreshed = "; story-so-far refreshed" if report.scene_histories else ""
+    journals = f"{report.journals} journal(s) written{rolled}{refreshed}."
+    if report.scenes > 1:
+        return f"{report.scenes} scenes closed: {journals}"
+    title = f" '{report.last_scene_title}'" if report.last_scene_title else ""
+    return f"Scene{title} closed: {journals}"
 
 
 # ---------- the memory ----------
@@ -461,7 +467,7 @@ def _ensure_cast_idle(app: App, story_id: int) -> None:
     """A pass resolves names against the cast it read at its start and
     writes each row alone, so a row removed under it would fail a scene
     half-written: the cast is not rewritten while one runs."""
-    if app._worker.extracting_story_id == story_id:
+    if app._agents.running_story_id(EXTRACTOR) == story_id:
         raise Conflict("An extraction pass is running — try again when it lands.")
 
 

@@ -5,6 +5,7 @@ use as the terminal spells them, "provider/name" — read off the app
 
 from otaku.backend.api import Api, Changed, Invalid, ModelRef, ModelRole
 from otaku.backend.app.core.schemas import AppInfo as AppInfo
+from otaku.backend.app.core.schemas import AppStatus as AppStatus
 from otaku.backend.app.core.schemas import Dictation as Dictation
 from otaku.backend.app.core.schemas import DictationCheck as DictationCheck
 from otaku.backend.app.core.schemas import LaunchFacts as LaunchFacts

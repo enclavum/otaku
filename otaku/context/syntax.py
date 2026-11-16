@@ -16,7 +16,7 @@ when the turn records, and never again. This module reads no settings.
 
 Why this lives in `context`, not `backend`: what a stored turn sends is
 context composition — the assembler runs `to_wire` for every row it puts
-on the wire, and the worker's extraction composes rows the same way
+on the wire, and the extractor agent composes rows the same way
 (`numbered_chat`); both sit BELOW backend and may not reach up. And
 reading and writing are one vocabulary — the same Line classes that
 parse a typed line define how its stored turn composes — so splitting

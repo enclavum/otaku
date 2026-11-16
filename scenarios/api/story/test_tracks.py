@@ -3,8 +3,8 @@ store keeps them — the model's answer and the story's state there, one
 track to a message, a state merged into by its keys, the newest on the
 story's chain, an undone message's left out until the story stands there
 again, a fork's copies, a deleted story's gone with it, and the two
-texts sealed with the story. No pass writes a track yet: these write
-them through the store, as the supervisor will.
+texts sealed with the story — written through the store, as the
+supervisor writes them.
 """
 
 import pytest

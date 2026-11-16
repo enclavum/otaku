@@ -291,8 +291,12 @@ class TestBackups:
 
 class TestLogs:
     """The logs keep `[logs] days` of files, today the first, pruned at
-    launch; 0 turns the request and system logs off, and the error log
-    keeps a week of its own."""
+    launch; 0 turns the request, agents and system logs off, and the
+    error log keeps a week of its own. A line of the agents or the system
+    log reads `<time> - <source> - <LEVEL> - <message>`, local time to the
+    second and the level padded, the agents' source padded too; a crash
+    is a `=== <time> <context>` header and its traceback, a blank line
+    after it."""
 
     def test_the_days_past_the_kept_are_pruned_at_launch(
         self, server: ModelServer, tmp_path
@@ -304,7 +308,39 @@ class TestLogs:
         _plant_logs(logs_dir, ages=(0, 2, 3, 30))
         launch(root, server).close()
         kept = {_day(0), _day(2)}
-        assert _log_days(logs_dir) == {"requests": kept, "system": kept, "error": kept}
+        assert _log_days(logs_dir) == {
+            "requests": kept,
+            "agents": kept,
+            "system": kept,
+            "error": kept,
+        }
+
+    def test_a_line_stands_in_columns(self, tmp_path) -> None:
+        logs = tmp_path / "logs"
+        otaku_logging.SystemLog(logs).record("daily database backup written")
+        otaku_logging.AgentsLog(logs).record(
+            "extractor", "started (story 3)", otaku_logging.LogLevel.WARNING
+        )
+        stamp = r"\d{4}-\d\d-\d\d \d\d:\d\d:\d\d"
+        (system,) = _lines(logs, "system")
+        assert re.fullmatch(rf"{stamp} - system - INFO    - daily database backup written", system)
+        (agents,) = _lines(logs, "agents")
+        assert re.fullmatch(rf"{stamp} - extractor    - WARNING - started \(story 3\)", agents)
+
+    def test_a_crash_is_its_header_and_traceback_a_blank_line_after(self, tmp_path) -> None:
+        logs = tmp_path / "logs"
+        for _ in range(2):
+            try:
+                raise RuntimeError("boom")
+            except RuntimeError as e:
+                otaku_logging.ErrorLog(logs).record("llamacpp [load]", e)
+        text = next(logs.glob("error-*.log")).read_text(encoding="utf-8")
+        headers = re.findall(r"^=== (.*)$", text, re.M)
+        assert len(headers) == 2
+        assert all(
+            re.fullmatch(r"\d{4}-\d\d-\d\d \d\d:\d\d:\d\d llamacpp \[load\]", h) for h in headers
+        )
+        assert text.count("RuntimeError: boom\n\n") == 2
 
     def test_zero_turns_the_request_and_system_logs_off(
         self, server: ModelServer, tmp_path
@@ -500,7 +536,7 @@ class TestSchemaMigration:
             # The v6 `settings` column trails the story's row: a v1 story
             # reads none, takes some, and the table v6 created answers.
             assert store.stories.get_settings(1) == ()
-            asking = StorySettingDB("allow_questions", enabled=True)
+            asking = StorySettingDB("questions", enabled=True)
             store.stories.set_setting(1, asking)
             assert store.stories.get_settings(1) == (asking,)
             # The row carries them, as a message carries its attachments.
@@ -1616,7 +1652,7 @@ class TestFirstLaunch:
             assert all(s.history for s in app.store.scenes.get_current(story_id, ids))
             # The river ends on a question, and an off tool's calls are
             # neither drawn nor sent: it lands with the questions tool on.
-            assert [s.name for s in story.settings if s.enabled] == ["allow_questions"]
+            assert [s.name for s in story.settings if s.enabled] == ["questions"]
             # The second sample landed whole: the long play, memory and all.
             others = [s for s in app.store.stories.list() if s.id != story_id]
             assert [s.title for s in others] == ["The Vermilion Tour"]
@@ -1980,6 +2016,7 @@ def _plant_logs(logs_dir: Path, *, ages: tuple[int, ...]) -> None:
     for age in ages:
         for name in (
             f"requests-{_day(age)}.jsonl",
+            f"agents-{_day(age)}.log",
             f"system-{_day(age)}.log",
             f"error-{_day(age)}.log",
         ):
@@ -1988,11 +2025,16 @@ def _plant_logs(logs_dir: Path, *, ages: tuple[int, ...]) -> None:
                 path.write_text("planted\n", encoding="utf-8")
 
 
+def _lines(logs_dir: Path, log: str) -> list[str]:
+    """Today's lines of the log named `log`."""
+    return (logs_dir / f"{log}-{_day(0)}.log").read_text(encoding="utf-8").splitlines()
+
+
 def _log_days(logs_dir: Path) -> dict[str, set[str]]:
     """The days each log has a file for."""
     days: dict[str, set[str]] = {}
     for path in logs_dir.iterdir():
-        found = re.fullmatch(r"(requests|system|error)-(\d{8})\.(jsonl|log)", path.name)
+        found = re.fullmatch(r"(requests|agents|system|error)-(\d{8})\.(jsonl|log)", path.name)
         if found:
             days.setdefault(found[1], set()).add(found[2])
     return days

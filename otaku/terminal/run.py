@@ -1,6 +1,6 @@
 """The terminal frontend's life, as `web.run` is the page's. `run` owns
-the launch chrome (theme, notices, banner, resume echo, worker start
-with the repaint hook) and the prompt → submission loop with its spacing
+the launch chrome (theme, notices, banner, resume echo, the agents
+started with the repaint hook) and the prompt → submission loop with its spacing
 contract; `submit` routes one line (a command dispatches through
 `dispatch`, story syntax plays through the stream renderer,
 Ctrl+R loops regenerate in place) and contains its crashes at the line
@@ -94,7 +94,7 @@ def _run(app: App, terminated: threading.Event) -> None:
     bold hint over the resumed scene), then the banner, open the model picker
     when the app arrived model-less (nothing remembered — the launch-time
     pick is THIS loop's, not the backend's), echo the resumed scene into
-    the ledger, start the worker with the repaint hook, then prompt →
+    the ledger, start the agents with the repaint hook, then prompt →
     submit; the serving stops with the chat. `app.close()` stays the
     caller's (cli's)."""
     api = Api(app)
@@ -195,7 +195,7 @@ def _run(app: App, terminated: threading.Event) -> None:
     # Typing is activity: every buffer change pushes a pending pass back
     # a full idle window, so it starts on REAL idle, not mid-composition.
     prompt_session.default_buffer.on_text_changed += lambda _buf: app.note_typing()
-    app.start_worker(on_status=repaint)
+    app.start_agents(on_status=repaint)
 
     while not chat.quit and not terminated.is_set():
         # The story as it stands: played on, or deleted, elsewhere since
@@ -434,7 +434,6 @@ def submit(chat: Chat, line: str) -> None:
     every store write is transactional, so nothing is half-done. The
     error line prints past the screen ledger, so it invalidates it."""
     app = chat.app
-    app.note_submission()
     try:
         if dispatch(chat, line):
             return

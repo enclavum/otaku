@@ -17,8 +17,7 @@ import tomllib
 from dataclasses import dataclass, fields
 from typing import Any, Self
 
-from otaku.context.injections import Injection
-from otaku.store.story import InjectionPosition
+from otaku.context.injections import Injection, InjectionPosition
 
 # The macro spellings the corpus actually uses: `{{char}}`/`{{user}}` in
 # any case, and the TavernAI-era `<BOT>`/`<USER>`.

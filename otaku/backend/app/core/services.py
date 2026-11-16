@@ -1,11 +1,12 @@
 """The app: otaku opened over one home folder — what one launch is made of
-(the paths, the store, the providers, the integrations, the worker, the
-extraction runs asked for), the channels a frontend holds (the worker's,
-the crash log, the idle hook), and the backend's own reads of the
-settings files and the model in use, and what the launch that opened
-it had to say (`LaunchFacts`). It holds no story, no setting and no
-fact of its own: those are the domain's reads and writes, every one
-taking the app first; a story's chain is operated by `backend.story.chain`.
+(the paths, the store, the providers, the integrations, the agents),
+the channels a frontend holds (the agents', the crash log, the idle
+hook), the backend's own reads of the settings files and the model in
+use, and what the launch that opened it had to say (`LaunchFacts`). It
+holds no story, no setting and no fact of its own: those are the
+domain's reads and writes, every one taking the app first; what a
+feature remembers this launch the app keeps for it by the feature's own
+class, naming none (`_state`).
 
 The boundary is the DOMAIN: its modules use the underscore names, and
 nothing above it does but the launch that composes the app (the
@@ -16,8 +17,8 @@ Concurrency: from the end of the launch the app has a thread of its own
 at a time, whichever thread calls — `run` makes several calls one unit,
 `stream` hands a reply's events across. The exceptions run on their
 caller's thread: the channels below, the verbs marked `any_thread`
-(`backend.base`), and a `WorkerRun`'s `wait`/`poll`/`cancel`, which touch
-only the run's own event.
+(`backend.base`), and the agents' futures (`agents.base.job.AgentJobFuture`),
+which are thread-safe of their own.
 """
 
 import contextlib
@@ -30,12 +31,11 @@ from pathlib import Path
 from typing import Any, Self, TypeVar, cast
 
 from otaku import prompts as prompts_file
-from otaku.agents import Worker
+from otaku.agents.runner import AgentRunner, AgentStatus
 from otaku.backend.app import passwords
 from otaku.backend.app.models import services as models
 from otaku.backend.app.models.services import SavedModelSettings
 from otaku.backend.app.paths import Paths
-from otaku.backend.app.runs import WorkerRun
 from otaku.backend.app.thread import AppThread
 from otaku.backend.errors import Conflict, Refused, StoppingError, Unavailable
 from otaku.formatting import pretty_path
@@ -66,6 +66,7 @@ _NO_DICTATION_MODEL = "Choose a dictation model in /model first."
 
 T = TypeVar("T")
 E = TypeVar("E")
+S = TypeVar("S")
 
 
 class App:
@@ -79,24 +80,19 @@ class App:
     _store: Store
     _providers: Registry
     _integrations: Integrations  # as bound
-    _worker: Worker
+    # The background agents' runner: the app's one handle on them — what
+    # they do is the story's orchestrator's (`story.agents`).
+    _agents: AgentRunner
     # The app's own thread, and the queue every call goes through.
     _thread: AppThread
     # What its launch had to say — set by `open_app` once it is said.
     _launch_facts: "LaunchFacts"
-    # The forced extraction passes asked for, the newest per story.
-    _extraction_runs: dict[int, WorkerRun]
-    # The cards being written from their pictures, by card: what a cancel
-    # sets (`library.cards.services.generate_card`).
-    _card_generations: dict[int, threading.Event]
-    # Each story's discards since it last grew, newest last: what a revert
-    # puts back (`backend.story.chain`). Memory only — a launch forgets them.
-    _discards: dict[int, list["Discard"]]
-    # Caches: each settings file as last read, by its stat (`_read_file`);
-    # the stories content index behind `api.stories.list_stories` — built
-    # on the first search, reset by every chain write (`backend.story.chain`).
+    # What the features remember this launch, one value each, by its
+    # class: each feature declares its own and reads it (`_state`), and
+    # the app names none. Memory only — a launch forgets them.
+    _states: dict[type, object]
+    # Each settings file as last read, by its stat (`_read_file`).
     _file_cache: dict[Path, tuple[tuple[int, int, int] | None, Any]]
-    _search_index: dict[int, str] | None
     # What a wait on the model does with the app's thread: the reads
     # queued answered, and False once the caller gave up (`AppThread.idle`).
     _on_idle: Callable[[], bool]
@@ -111,7 +107,7 @@ class App:
         store: Store,
         providers: Registry,
         integrations: Integrations,
-        worker: Worker,
+        agent_runner: AgentRunner,
     ) -> Self:
         """The app over one home folder. `config` is config.toml as the
         launch read it — a web password hashed where the file could not
@@ -123,52 +119,44 @@ class App:
         app._store = store
         app._providers = providers
         app._integrations = integrations
-        app._worker = worker
+        app._agents = agent_runner
         app._thread = AppThread()
         app._launch_facts = LaunchFacts()
-        app._extraction_runs = {}
-        app._card_generations = {}
-        app._discards = {}
+        app._states = {}
         app._file_cache = {paths.config_file: (_file_key(paths.config_file), config)}
-        app._search_index = None
         app._on_idle = app._thread.idle
         app._closed = False
         return app
 
     def close(self) -> None:
         """Stop the app's thread — the job in hand given up on and waited
-        out, every call still queued answered StoppingError — shut the
-        worker down (non-blocking) and close the store. Idempotent."""
+        out, every call still queued answered StoppingError — stop the
+        agents (non-blocking) and close the store. Idempotent."""
         if self._closed:
             return
         self._closed = True
         self._thread.close()
-        self._worker.shutdown()
+        self._agents.shutdown()
         self._store.close()
 
     # ---------- the channels a frontend holds ----------
 
-    def start_worker(self, *, on_status: Callable[[], None] | None = None) -> None:
-        """Start the background worker, the moment the frontend can draw
+    def start_agents(self, *, on_status: Callable[[], None] | None = None) -> None:
+        """Start the background agents, the moment the frontend can draw
         (`open_app` builds it unstarted so no status line races the first
-        draw) — `on_status` repainting where the worker's line shows
-        (`api.app.get_status`), thread-safe on the caller's side. A second
+        draw) — `on_status` repainting where what they are doing shows
+        (`api.app.status`), thread-safe on the caller's side. A second
         call starts nothing, and keeps the repaint hook it was given
         before."""
         if on_status is not None:
-            self._worker.on_status = on_status
-        self._worker.start()
+            self._agents.on_status = on_status
+        self._agents.start()
 
     def note_typing(self) -> None:
-        """The reader is typing: a pending extraction pass waits a full
-        idle window again. Called per keystroke; stays cheap. Any
-        thread."""
-        self._worker.touch()
-
-    def note_submission(self) -> None:
-        """The reader submitted: the queued background job is dropped and
-        the warm-up skipped; a running pass is left alone. Any thread."""
-        self._worker.defer()
+        """The reader is typing: every agent's pending job that waits for
+        the reader to go quiet waits a full idle time again. Called per
+        keystroke; stays cheap. Any thread."""
+        self._agents.touch()
 
     def record_crash(self, context: str, exc: BaseException) -> str:
         """A contained crash into the error log; the day-file's pretty
@@ -230,6 +218,32 @@ class App:
         as they come: `start` refuses before the first, and closing the
         answer cancels the reply, what arrived kept. Any thread."""
         return self._thread.stream(start)
+
+    def _run_nowait(self, work: Callable[[], object], context: str) -> None:
+        """`run` without the wait (`AppThread.run_nowait`): `work` queued for
+        the app's thread, the caller gone at once — a background thread's
+        way onto the app (an agent's end). What it raises is filed in the
+        error log under `context`; nothing runs once the app is closing."""
+
+        def guarded() -> None:
+            try:
+                work()
+            except Exception as e:
+                self.record_crash(context, e)
+
+        with contextlib.suppress(StoppingError):
+            self._thread.run_nowait(guarded)
+
+    def _state(self, kind: type[S]) -> S:
+        """What a feature remembers this launch: the app's one `kind`,
+        made empty — `kind()` — the first time it is asked for. The
+        feature declares the class and reads it here; the app names none.
+        Any thread: two first asks at once still get one value."""
+        state = self._states.get(kind)
+        if state is None:
+            state = self._states.setdefault(kind, kind())
+        assert isinstance(state, kind)
+        return state
 
     # ---------- primitives (backend package internal): the settings files ----------
 
@@ -443,17 +457,6 @@ class LaunchFacts:
     newer_version: str = ""
 
 
-@dataclass(frozen=True)
-class Discard:
-    """One discard on a story's history, made by an undo or a regenerate:
-    the head before it, which a revert puts back, and the head after it —
-    the history is current only while the story stands there. Held by the
-    app (`App._discards`), operated by `backend.story.chain`."""
-
-    head_before: int | None
-    head_after: int | None
-
-
 # ---------- the app's own facts, for the interface ----------
 
 
@@ -477,7 +480,9 @@ def dictate(app: App, audio: bytes, audio_format: str) -> str:
     it reads the files and asks the provider, never the store."""
     model, client = _dictation_client(app)
     try:
-        return client.dictation.transcribe(model.name, audio, audio_format)
+        # A user call: the agents give way on its engine while it lasts.
+        with app._agents.give_way(model.provider):
+            return client.dictation.transcribe(model.name, audio, audio_format)
     except ProviderError as e:
         raise Unavailable(str(e)) from e
 
@@ -492,10 +497,12 @@ def _dictation_client(app: App) -> tuple[ModelRef, OpenAIClient]:
     return model, client
 
 
-def get_status(app: App) -> str:
-    """The background worker's one-line account; "" when idle. Safe from
-    any thread."""
-    return app._worker.status()
+def get_agent_statuses(app: App) -> dict[str, AgentStatus]:
+    """Each background agent as it stands, by its name (`extractor`,
+    `supervisor`, `warm-up`): at work while a job of its runs, its line
+    the run's progress or a failure held until its next run. One
+    snapshot; safe from any thread."""
+    return app._agents.statuses()
 
 
 def _file_key(path: Path) -> tuple[int, int, int] | None:

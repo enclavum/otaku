@@ -17,7 +17,10 @@ join rule (`get_join_type`, its write side `join`) decides how a row
 joins the text before it — off the two rows' modes and the line breaks
 at their edges — on the wire and in the canvas alike. Every piece the
 request carries says where it comes from, for a preview to show it as
-what it is. How each wire sends the pieces is `test_prompt`'s.
+what it is. Which scenes a request summarizes is decided by count alone
+(`summarized_scenes`): each with a summary, ending past the head and
+before the tail — a row still to come counted whatever its length. How
+each wire sends the pieces is `test_prompt`'s.
 """
 
 from dataclasses import dataclass, replace
@@ -30,8 +33,9 @@ from otaku.context.assembler import (
     assemble_story,
     context_in_force,
     get_join_type,
+    summarized_scenes,
 )
-from otaku.context.injections import Injection
+from otaku.context.injections import Injection, InjectionPosition
 from otaku.context.prompt import (
     IMAGE_TOKENS_ESTIMATE,
     AssembledPrompt,
@@ -44,7 +48,7 @@ from otaku.context.tools import ToolSet
 from otaku.providers import PicturesRide
 from otaku.store.pictures import Attachment
 from otaku.store.schema import Character, Message, Scene
-from otaku.store.story import InjectionPosition, StoryMode
+from otaku.store.story import StoryMode
 
 CAT = Attachment(file="pic-0001-20260918-a3f9c1e2.jpg", width=2, height=2, size=3)
 CAT_PICTURE = WirePicture(b"cat", "image/jpeg")
@@ -213,6 +217,33 @@ class TestScenesCoverTheMiddle:
         prompt = assemble("", turns(220), 65536, scenes=(scene(64, "sum"),))
         assert not prompt.history
         assert prompt.tail_target == 150
+
+
+class TestSummarizedScenes:
+    def test_none_while_the_rows_fit_the_head_and_the_tail(self) -> None:
+        assert (
+            summarized_scenes(range(1, 11), [scene(4, "s")], head_messages=5, tail_target=5) == []
+        )
+
+    def test_a_scene_ending_past_the_head_and_before_the_tail_is_summarized(self) -> None:
+        ids = list(range(1, 41))
+        scenes = [scene(3, "in the head"), scene(20, "middle"), scene(38, "in the tail")]
+        found = summarized_scenes(ids, scenes, head_messages=5, tail_target=10)
+        assert [each.end_message_id for each in found] == [20]
+
+    def test_a_scene_without_a_summary_is_not(self) -> None:
+        ids = list(range(1, 41))
+        assert summarized_scenes(ids, [scene(20)], head_messages=5, tail_target=10) == []
+
+    def test_a_row_not_stored_yet_moves_the_tail_whatever_its_length(self) -> None:
+        # The tail begins tail_target + 1 rows from the end: one row more —
+        # a line not stored yet, id 0 — and a scene that ended just inside
+        # the tail falls before it.
+        ids = list(range(1, 31))
+        at_the_edge = [scene(20, "edge")]
+        assert summarized_scenes(ids, at_the_edge, head_messages=5, tail_target=10) == []
+        moved = summarized_scenes([*ids, 0], at_the_edge, head_messages=5, tail_target=10)
+        assert [each.end_message_id for each in moved] == [20]
 
 
 class TestCharacterCards:
@@ -630,8 +661,9 @@ class TestWhereEachPieceComesFrom:
     under; the recap's own are its header, the history and each scene's
     summary, a scene numbered and titled as the dossier has it, and each
     pinned row it quotes under their header, all user rows; an injection
-    at a depth is a user row of its own. A row with nothing to send is no
-    piece."""
+    at a depth is a user row of its own. A row sent in its own place
+    carries its id, one the recap quotes does not, and a scene's summary
+    carries its scene's. A row with nothing to send is no piece."""
 
     def test_the_premise_and_each_system_injection_open_the_request(self) -> None:
         prompt = assemble("Be terse.", exchange(), 8192, injections=(system("Ask rarely."),))
@@ -649,12 +681,13 @@ class TestWhereEachPieceComesFrom:
 
     def test_a_stored_row_is_a_message_in_its_own_role(self) -> None:
         rows = [user("One."), assistant("Two."), chapter("The Weir"), tool("Tides.")]
+        rows = [replace(row, id=at) for at, row in enumerate(rows, start=1)]
         prompt = assemble("", rows, 8192)
         assert [(p.role, p.metadata) for p in prompt.pieces] == [
-            ("user", PromptPieceMetadata(Provenance.MESSAGE)),
-            ("assistant", PromptPieceMetadata(Provenance.MESSAGE)),
-            ("user", PromptPieceMetadata(Provenance.MESSAGE)),
-            ("tool", PromptPieceMetadata(Provenance.MESSAGE)),
+            ("user", PromptPieceMetadata(Provenance.MESSAGE, message_id=1)),
+            ("assistant", PromptPieceMetadata(Provenance.MESSAGE, message_id=2)),
+            ("user", PromptPieceMetadata(Provenance.MESSAGE, message_id=3)),
+            ("tool", PromptPieceMetadata(Provenance.MESSAGE, message_id=4)),
         ]
 
     def test_a_card_is_a_card_under_its_name_wherever_it_rides(self) -> None:
@@ -665,9 +698,16 @@ class TestWhereEachPieceComesFrom:
         scenes = (scene(42, "sum two"), scene(64, "sum three"))
         prompt = assemble("", rows, 65536, scenes=scenes, min_tail_messages=150)
         assert [(p.text, p.metadata) for p in prompt.pieces if p.text.endswith("joins.")] == [
-            ("Elara joins.", PromptPieceMetadata(Provenance.CARD, card_name="Elara")),
-            ("Wren joins.", PromptPieceMetadata(Provenance.CARD, card_name="Wren")),
-            ("Mara joins.", PromptPieceMetadata(Provenance.CARD, card_name="Mara")),
+            (
+                "Elara joins.",
+                PromptPieceMetadata(Provenance.CARD_MESSAGE, message_id=3, card_name="Elara"),
+            ),
+            # quoted by the recap, out of its own place: no id
+            ("Wren joins.", PromptPieceMetadata(Provenance.CARD_MESSAGE, card_name="Wren")),
+            (
+                "Mara joins.",
+                PromptPieceMetadata(Provenance.CARD_MESSAGE, message_id=211, card_name="Mara"),
+            ),
         ]
 
     def test_a_pinned_row_is_pinned_only_riding_the_recap(self) -> None:
@@ -677,7 +717,7 @@ class TestWhereEachPieceComesFrom:
         rows[200] = pinned(rows[200])  # in the tail
         prompt = assemble("", rows, 65536, scenes=(scene(64, "sum"),), min_tail_messages=150)
         where = {p.text: (p.role, p.metadata.provenance) for p in prompt.pieces}
-        assert where["[[pinned]]"] == ("user", Provenance.PINNED_HEADER)
+        assert where["[[pinned]]"] == ("user", Provenance.HELPER)
         assert where["I mark the weir."] == ("user", Provenance.PINNED_MESSAGE)
         assert where["turn 3."] == ("user", Provenance.MESSAGE)
         assert where["turn 201."] == ("user", Provenance.MESSAGE)
@@ -697,16 +737,18 @@ class TestWhereEachPieceComesFrom:
             head_messages=5,
             min_tail_messages=10,
         )
-        own = (Provenance.HEADER, Provenance.HISTORY, Provenance.SCENE)
+        own = (Provenance.HELPER, Provenance.HISTORY, Provenance.SCENE)
         assert [
             (p.role, p.text, p.metadata) for p in prompt.pieces if p.metadata.provenance in own
         ] == [
-            ("user", "[So far:]", PromptPieceMetadata(Provenance.HEADER)),
+            ("user", "[So far:]", PromptPieceMetadata(Provenance.HELPER)),
             ("user", "Arc through two.", PromptPieceMetadata(Provenance.HISTORY)),
             (
                 "user",
                 "delta " * 700,
-                PromptPieceMetadata(Provenance.SCENE, scene_num=3, scene_title="The Weir"),
+                PromptPieceMetadata(
+                    Provenance.SCENE, scene_id=25, scene_num=3, scene_title="The Weir"
+                ),
             ),
         ]
 
@@ -1194,7 +1236,7 @@ def recapped(rows: list[Message], scenes: tuple[Scene, ...]) -> str:
 def recap(prompt: AssembledPrompt) -> str:
     """The recap's own text — its header, the history, the scene
     summaries — a blank line apart; "" when there is none."""
-    own = (Provenance.HEADER, Provenance.HISTORY, Provenance.SCENE)
+    own = (Provenance.HELPER, Provenance.HISTORY, Provenance.SCENE)
     return "\n\n".join(p.text for p in prompt.pieces if p.metadata.provenance in own)
 
 

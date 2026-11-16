@@ -13,6 +13,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any, Literal, overload
 
+from otaku.agents.base.job import AgentJobStatus
 from otaku.backend.app.core.services import App
 from otaku.backend.base import UNCHANGED, Changed, Resource, Unchanged, any_thread
 from otaku.backend.errors import Invalid
@@ -27,7 +28,7 @@ from otaku.backend.story.lore.schemas import (
     ProfileFields,
     Scene,
 )
-from otaku.backend.story.lore.services import ExtractionState, Memory
+from otaku.backend.story.lore.services import Memory
 from otaku.context.cards import CARD_PROVIDER
 from otaku.store import schema
 
@@ -247,30 +248,30 @@ class JournalsResource(Resource):
 
 
 class ExtractionResource(Resource):
-    """/stories/{story}/extraction — the story's forced extraction pass."""
+    """/stories/{story}/extraction — the story's newest extraction pass,
+    forced or automatic."""
 
     def create(self, story_id: int) -> Changed[Extraction]:
         """Run the extraction over a story right now — gate and settle
         margin dropped, closing right up to the last message — answered
         at once, running, for a client to read again until it is done; a
-        pass already running is the one answered. Raises NotFound for a
-        story that is not there, Conflict without a model to extract
-        with."""
-        state, said = domain_lore.create_extraction(self._app, story_id)
-        return Changed(_extraction(story_id, state), said)
+        forced pass already waiting or running is the one answered.
+        Raises NotFound for a story that is not there, Conflict without a
+        model to extract with."""
+        status, said = domain_lore.create_extraction(self._app, story_id)
+        return Changed(_extraction(story_id, status), said)
 
     @any_thread
     def get(self, story_id: int) -> Extraction:
-        """A story's forced pass as it stands — the one running, or the
-        last one asked for. Safe from any thread: a run is read without
-        the app's. Raises NotFound where none was asked for."""
+        """A story's newest pass as it stands — waiting, running, or the
+        last one. Safe from any thread: a pass is read without the app's.
+        Raises NotFound where the story had none this launch."""
         return _extraction(story_id, domain_lore.get_extraction(self._app, story_id))
 
     def delete(self, story_id: int) -> Changed[None]:
-        """Give up a story's forced pass — nothing half-done commits;
-        already-closed scenes stay. Refused where none is running: a pass
-        can finish between the asking and this, and an automatic pass is
-        the worker's own, which nobody asked for and nobody cancels."""
+        """Give up a story's newest pass — nothing half-done commits;
+        already-closed scenes stay. Refused where none is waiting or
+        running: a pass can finish between the asking and this."""
         return Changed(None, domain_lore.delete_extraction(self._app, story_id))
 
 
@@ -337,5 +338,5 @@ def _journal(held: Memory, row: schema.Journal) -> Journal:
     )
 
 
-def _extraction(story_id: int, state: ExtractionState) -> Extraction:
-    return Extraction(story_id=story_id, status=state.status, report=state.report)
+def _extraction(story_id: int, status: AgentJobStatus) -> Extraction:
+    return Extraction(story_id=story_id, status=status.state.value, report=status.report)

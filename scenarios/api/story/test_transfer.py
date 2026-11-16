@@ -314,7 +314,7 @@ class TestExport:
     def test_a_tools_turn_stays_out_of_the_export(self, app: App, tmp_path: Path) -> None:
         # the format has no place for it yet: the reply that called and
         # the reply that went on are story, the result between them is not
-        app.api.stories.settings.update(app.ensure_story(), "allow_system_info", enabled=True)
+        app.api.stories.settings.update(app.ensure_story(), "system_info", enabled=True)
         call = "```otk-system-info\n```"
 
         def script(body: dict) -> str:

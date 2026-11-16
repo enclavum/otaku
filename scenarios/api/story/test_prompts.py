@@ -23,8 +23,8 @@ class TestSettingPrompts:
     def test_a_saved_prompt_lands_in_the_file_and_on_the_wire(self, server, tmp_path) -> None:
         app = with_prompt(tmp_path / "state", server)
         try:
-            app.api.stories.settings.update(app.ensure_story(), "allow_questions", enabled=True)
-            said = set_prompt_of(app, "allow_questions", "ASK ANEW")
+            app.api.stories.settings.update(app.ensure_story(), "questions", enabled=True)
+            said = set_prompt_of(app, "questions", "ASK ANEW")
             assert said
             text = app.paths.prompts_file.read_text(encoding="utf-8")
             assert text.count("tool_questions_prompt = ") == 1 and "ASK ANEW" in text
@@ -32,7 +32,7 @@ class TestSettingPrompts:
             kept = list(app.paths.config_backups_dir.iterdir())  # the pre-edit file waits
             assert [path.name[: len("prompts-")] for path in kept] == ["prompts-"]
             assert HOW_TO_ASK in kept[0].read_text(encoding="utf-8")
-            assert prompt_of(app, "allow_questions") == "ASK ANEW"
+            assert prompt_of(app, "questions") == "ASK ANEW"
             app.play("I push the door.")
             assert messages(app, "I push the door.") == [
                 ("user", "((OOC: ASK ANEW))\n\nI push the door.")
@@ -43,25 +43,25 @@ class TestSettingPrompts:
     def test_an_emptied_prompt_restores_the_built_in(self, server, tmp_path) -> None:
         app = with_prompt(tmp_path / "state", server)
         try:
-            set_prompt_of(app, "allow_questions", "  ")
+            set_prompt_of(app, "questions", "  ")
             assert "tool_questions_prompt" not in app.paths.prompts_file.read_text(encoding="utf-8")
             shipped = Prompts().tool_questions_prompt
-            assert prompt_of(app, "allow_questions") == shipped
+            assert prompt_of(app, "questions") == shipped
         finally:
             app.close()
 
     def test_a_name_no_tool_answers_to_and_a_key_no_setting_sends_are_refused(
         self, app: App
     ) -> None:
-        # a tool's prompt by the tool's name — a setting's is no tool's
-        for tool in ("plan", "allow_questions"):
+        # a tool's prompt by the tool's name — its tag names one call of it
+        for tool in ("plan", "question"):
             with pytest.raises(Refused):
                 app.api.tools.prompt.get(tool)
             with pytest.raises(Refused):
                 app.api.tools.prompt.update(tool, text="x")
         # any other by its key: a reminder's text is the reader's own, the
         # layout sends none, and a tool's prompt is its tool's to answer
-        for key in ("plan", "use_story_reminder", "layout", "tool_questions_prompt"):
+        for key in ("plan", "story_reminder", "layout", "tool_questions_prompt"):
             with pytest.raises(Refused):
                 app.api.prompts.get(key)
             with pytest.raises(Refused):

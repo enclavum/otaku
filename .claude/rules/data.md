@@ -12,8 +12,8 @@ paths:
 
 `store/schema.py` is the data model's tables, always the current shape —
 what a row carries beyond its scalars beside it, a turn's and a card's
-pictures in `store/pictures.py`, a story's settings and the modes its
-layout derives in `store/story.py` — and `store/migrations` the ladder
+pictures in `store/pictures.py`, and in `store/story.py` a story's
+settings and the mode a row is written in — and `store/migrations` the ladder
 that brings an old database to it; each module's docstring says how.
 
 `created_at` / `updated_at` columns are audit fields: no business logic
@@ -40,7 +40,7 @@ is of the database file alone: the folder is not backed up.
 A delete overwrites what it removes (`secure_delete`, set in
 `Database.connect`, which every connection goes through), and the launch
 vacuums a file a quarter free (`Store.cleanup`), after the day's backup
-and before the worker connects.
+and before the agents connect.
 
 ## Store conventions
 

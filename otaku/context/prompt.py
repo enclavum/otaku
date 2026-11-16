@@ -13,8 +13,8 @@ from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from enum import Enum
 
+from otaku.context.injections import InjectionPosition
 from otaku.providers.openai.templates import TextTemplate
-from otaku.store.story import InjectionPosition
 
 # What one picture costs on the wire, as the budget counts it. Engines
 # differ widely (Gemma 3 spends 256 a picture, Qwen2.5-VL about 3,000 at
@@ -43,41 +43,47 @@ class JoinType(Enum):
 
 
 class Provenance(Enum):
-    """Where a piece of the request's text comes from. The summary that
-    stands in for the middle comes in three: the line over its summaries
-    (`HEADER`), the story so far through the scenes rolled up into it
-    (`HISTORY`), and each kept scene's summary (`SCENE`)."""
+    """Where a piece of the request's text comes from. The recap that
+    stands in for the middle holds the story so far through the scenes
+    rolled up into it (`HISTORY`), each kept scene's summary (`SCENE`)
+    and the pinned messages it quotes (`PINNED_MESSAGE`), each group
+    opened by a line of otaku's (`HELPER`)."""
 
     SYSTEM = "system"  # the premise; on the text wire, the template's markers and framing too
     MESSAGE = "message"  # a stored row as sent: a line, a reply, a chapter, a tool result
-    # A card's row, imported rather than played: its text composed from
-    # the character's profile, which the reader may never have read whole.
-    CARD = "card"
     # A pinned message that survived its scene's summary, quoted whole after
-    # it, out of its place, under the PINNED_HEADER that opens the quoted
+    # it, out of its place, under the HELPER line that opens the quoted
     # run. Anywhere else a pinned message is a MESSAGE.
     PINNED_MESSAGE = "pinned_message"
-    PINNED_HEADER = "pinned_header"
-    HEADER = "header"
+    # A card's row, imported rather than played: its text composed from
+    # the character's profile, which the reader may never have read whole.
+    CARD_MESSAGE = "card_message"
     HISTORY = "history"
     SCENE = "scene"
     INJECTION = "injection"  # a text sent besides the story: a setting's, a card's
+    # A line that opens the group after it: the summaries, the pinned
+    # messages quoted after one.
+    HELPER = "helper"
 
 
 @dataclass(frozen=True)
 class PromptPieceMetadata:
-    """Where a piece comes from (`provenance`), and which one: a scene's
-    summary names its scene (its number as the dossier counts it, and its
-    title), an injection its owner (a setting's name, a card's) and where
-    it was asked to go, a card the character it came in under — empty
-    where it does not apply."""
+    """Where a piece comes from (`provenance`), and which one. A stored
+    row sent in its own place — a played message or a card's, never one
+    the recap carries — carries its id (`message_id`); a card's, the
+    character it came in under; a scene's summary, its scene (its id, its
+    number as the dossier counts it, and its title); an injection, its
+    owner (a setting's name, a card's) and where it was asked to go. Each
+    field is empty where it does not apply."""
 
     provenance: Provenance
+    message_id: int | None = None
+    card_name: str = ""
+    scene_id: int | None = None
     scene_num: int | None = None
     scene_title: str = ""
     injection_owner: str = ""
     injection_position: InjectionPosition | None = None
-    card_name: str = ""
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -237,7 +243,7 @@ class AssembledPrompt:
                 estimate_tokens(piece.text) + IMAGE_TOKENS_ESTIMATE * len(piece.images),
             )
             for piece in self.pieces
-            if piece.metadata.provenance is Provenance.CARD
+            if piece.metadata.provenance is Provenance.CARD_MESSAGE
         )
 
     @property
@@ -249,6 +255,42 @@ class AssembledPrompt:
     def injection_tokens(self) -> int:
         """What the injections cost together, wherever each rides."""
         return sum(injection.tokens for injection in self.injections)
+
+    def cut_at(self, message_id: int) -> "AssembledPrompt":
+        """The request up to the stored row `message_id` — that row's
+        pieces and every piece after them left out; the whole request
+        where it sends no such row. What is kept is the sent request's
+        own beginning, so an engine that read it reads nothing of it again.
+        The budget's figures stay the request's as it was cut, the
+        estimate of the pieces left out taken off the transcript's."""
+        at = next(
+            (i for i, piece in enumerate(self.pieces) if piece.metadata.message_id == message_id),
+            len(self.pieces),
+        )
+        dropped = sum(
+            estimate_tokens(piece.text) + IMAGE_TOKENS_ESTIMATE * len(piece.images)
+            for piece in self.pieces[at:]
+        )
+        return replace(
+            self,
+            pieces=self.pieces[:at],
+            transcript_tokens=self.transcript_tokens - dropped,
+        )
+
+    def append(self, *pieces: PromptPiece) -> "AssembledPrompt":
+        """The request with `pieces` added at its end — the supervisor's
+        question, say — each wire joining them as it joins any other
+        piece. The size figures stay the cut request's; the pieces'
+        estimate is added to the transcript's."""
+        added = sum(
+            estimate_tokens(piece.text) + IMAGE_TOKENS_ESTIMATE * len(piece.images)
+            for piece in pieces
+        )
+        return replace(
+            self,
+            pieces=(*self.pieces, *pieces),
+            transcript_tokens=self.transcript_tokens + added,
+        )
 
     def as_chat(self) -> list[WireTurn]:
         """The request as the CHAT wire sends it: the system message, then

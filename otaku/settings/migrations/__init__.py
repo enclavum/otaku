@@ -51,7 +51,6 @@ __all__ = [
     "update_providers",
 ]
 
-
 # config.toml's shape-change table, oldest first: one factory call per
 # change across app versions, each safe to re-run on any config the app
 # ever wrote.
@@ -196,7 +195,6 @@ _CONFIG_MIGRATIONS: list[Migration] = [
         after="database",
     ),
 ]
-
 
 # The prompt_cache row as the file spells it — ONE rendering, shared by
 # the migration below and the picker's section founding

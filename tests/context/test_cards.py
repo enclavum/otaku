@@ -18,7 +18,7 @@ from otaku.context.cards import (
     card_to_wire,
     read_toml,
 )
-from otaku.store.story import InjectionPosition
+from otaku.context.injections import InjectionPosition
 
 # The block of a card none of whose fields came up.
 EMPTY = "((OOC: {name} alone.))"

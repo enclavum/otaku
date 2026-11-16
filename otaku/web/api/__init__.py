@@ -55,6 +55,7 @@ from otaku.backend.api import (
     NO_SUCH_STORY,
     UNCHANGED,
     Actor,
+    AgentStatus,
     Api,
     App,
     Attachment,
@@ -123,6 +124,7 @@ __all__ = [
     "UNCHANGED",
     "Accepted",
     "Actor",
+    "AgentStatus",
     "Api",
     "App",
     "Ask",
@@ -174,7 +176,6 @@ __all__ = [
     "story_settings",
     "transfer",
 ]
-
 
 _Row = TypeVar("_Row")
 

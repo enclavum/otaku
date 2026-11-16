@@ -2,8 +2,9 @@
 `api.settings` — pinned to the file vocabulary they order, because the
 two live in different layers and only this keeps them one thing — and
 its pure edges, how stop strings are typed and read back and how a value
-is shown. And the model in use's one choice of wire (`ModelFacts`): the
-template a story's request is rendered in, over the text wire alone."""
+is shown. And whether the model in use can complete text
+(`ModelFacts.can_complete_text`): its engine serves the text wire, and
+its template is plain."""
 
 import pytest
 
@@ -19,7 +20,6 @@ from otaku.providers.openai.completion import PROTOCOL_PARAMS
 from otaku.providers.openai.templates import PLAIN, TEXT_TEMPLATES, TextTemplate
 from otaku.providers.registry import ALL_CLIENTS
 from otaku.settings.models import THINK_UNSET
-from otaku.store.story import Layout
 
 
 class TestThinkVocabulary:
@@ -89,21 +89,14 @@ class TestParameterText:
         assert parameter_text(["\nUser:", "END"]) == '"\\nUser:" "END"'
 
 
-class TestWireTemplate:
-    """The template the turn and its preview render a story's request in:
-    the model's own, where the layout goes over the text wire; none where
-    it goes as the chat."""
+class TestCanCompleteText:
+    def test_a_plain_template_on_an_engine_with_the_text_wire_can(self) -> None:
+        assert facts(PLAIN).can_complete_text
 
-    def test_the_novel_on_a_model_that_completes_text_is_rendered_in_its_template(self) -> None:
-        assert facts(PLAIN).wire_template(Layout.NOVEL) is PLAIN
-
-    def test_every_other_layout_goes_as_the_chat(self) -> None:
-        for layout in (Layout.CANVAS, Layout.MANUSCRIPT, Layout.CHAT):
-            assert facts(PLAIN).wire_template(layout) is None, layout
-
-    def test_the_novel_on_a_model_that_cannot_complete_text_goes_as_the_chat(self) -> None:
-        assert facts(TEXT_TEMPLATES["gemma4"]).wire_template(Layout.NOVEL) is None
-        assert facts(PLAIN, text_completion=False).wire_template(Layout.NOVEL) is None
+    def test_an_instruct_template_or_no_text_wire_cannot(self) -> None:
+        assert not facts(TEXT_TEMPLATES["gemma4"]).can_complete_text
+        assert not facts(PLAIN, text_completion=False).can_complete_text
+        assert not facts(None).can_complete_text
 
 
 def facts(template: TextTemplate | None, *, text_completion: bool = True) -> ModelFacts:

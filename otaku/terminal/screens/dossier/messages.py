@@ -40,7 +40,6 @@ _PIN_NOTE = (
 # stay as siblings).
 _Landing = Literal["resume", "fork", "move"]
 
-
 # The resume dialog's rows, in order: (action, label) — on an earlier
 # message of the chain, and on a discarded one. The action is what the
 # picker returns; "cancel" closes the dialog and stays in the browser.

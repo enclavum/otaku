@@ -91,8 +91,9 @@ class Locality(enum.Enum):
     `remote_host` from ollama.com through the local client — read for
     the model in use through `OpenAIClient.locality_of`. Every reader
     picks its safe side for UNKNOWN — what costs money or waits on the
-    internet treats it as REMOTE, what edits the url treats it as
-    LOCAL, and a caption says neither."""
+    internet treats it as REMOTE, what edits the url or keeps two
+    requests from one machine apart treats it as LOCAL, and a caption
+    says neither."""
 
     LOCAL = "local"
     REMOTE = "remote"
@@ -194,8 +195,10 @@ class OpenAIModels:
     @final
     def list(self, timeout: float = ASK_TIMEOUT) -> Listing:
         """The listing, asked of the engine every time. Raises the error
-        family when the engine cannot answer, and forgets nothing then."""
-        listed = self._list(self._http.within(timeout, "listing"))
+        family when the engine cannot answer, and forgets nothing then —
+        nor files it: every caller tells the reader why, and an engine
+        not running is an answer, not a crash."""
+        listed = self._list(self._http.within(timeout, "listing").skip_errors())
         fresh: dict[str, ModelInfo] = {}
         with self._lock:
             for model in listed:

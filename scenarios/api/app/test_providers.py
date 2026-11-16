@@ -2451,18 +2451,30 @@ class TestFailures:
     def test_a_failure_is_filed_under_the_provider_and_its_purpose(
         self, server: ModelServer
     ) -> None:
-        # Filed before it raises, a listing's and a stream's alike, with
-        # the exception itself so a traceback can follow it.
+        # Filed before it raises, with the exception itself so a traceback
+        # can follow it.
         errors = Errors()
-        dead = GenericClient(ProviderConfig(name="generic", url=DEAD), error_sink=errors)
-        with pytest.raises(UnreachableError):
-            dead.models.list()
         client = GenericClient(_config(server, "generic"), error_sink=errors)
         server.refuse = lambda body: 500
         with pytest.raises(StatusError):
             _drain(client.completion.chat("m", [Turn("user", "u")], {}))
-        assert [context for context, _ in errors.filed] == ["generic [listing]", "generic [chat]"]
-        assert [type(exc) for _, exc in errors.filed] == [UnreachableError, StatusError]
+        assert [context for context, _ in errors.filed] == ["generic [chat]"]
+        assert [type(exc) for _, exc in errors.filed] == [StatusError]
+
+    def test_a_listing_that_fails_raises_and_files_nothing(self) -> None:
+        # Every caller of a listing tells the reader why itself — a picker
+        # row, a refusal — and an engine not running is an answer, not a
+        # crash worth a traceback in the error log.
+        errors = Errors()
+        dead = GenericClient(ProviderConfig(name="generic", url=DEAD), error_sink=errors)
+        with pytest.raises(UnreachableError):
+            dead.models.list()
+        registry = Registry(
+            {"generic": ProviderConfig(name="generic", url=DEAD)}, error_sink=errors
+        )
+        failure = registry.info("generic")
+        assert isinstance(failure, ProviderFailure) and failure.status is ProbeStatus.UNREACHABLE
+        assert errors.filed == []
 
     def test_a_retried_knob_and_a_quiet_read_file_nothing(self, server: ModelServer) -> None:
         # The 400 a take sends again without the knobs was no failure,

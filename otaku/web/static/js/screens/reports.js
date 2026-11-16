@@ -32,11 +32,11 @@ const _SCOPES = [
    are drawn bare; the summary's pieces in its fold (`_SUMMARY`). */
 const _BANDS = {
   system: { word: "system", modifier: "system", label: "The system message" },
-  card: { word: "card", modifier: "card", label: "A character card" },
+  card_message: { word: "card", modifier: "card", label: "A character card" },
   injection: { word: "injection", modifier: "", label: "Injected by a tool" },
   pinned_message: { word: "pinned", modifier: "pinned", label: "A pinned message, kept verbatim" },
 };
-const _SUMMARY = new Set(["header", "history", "scene"]);
+const _SUMMARY = new Set(["helper", "history", "scene"]);
 
 // ---------- context: the request as a document ----------
 

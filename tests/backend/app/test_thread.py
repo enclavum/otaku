@@ -2,8 +2,9 @@
 thread makes it — where it is made before the thread starts and on the
 thread itself; a read is answered while a write waits on the model; a
 caller may give up on its job; a reply is one job whose events are
-handed across, closed to cancel it; and a closed thread answers every
-call StoppingError."""
+handed across, closed to cancel it; one caller hands work over without
+waiting (`run_nowait`), queued behind what waits already, even from the
+thread itself; and a closed thread answers every call StoppingError."""
 
 import signal
 import sys
@@ -39,6 +40,46 @@ class TestCalls:
     def test_a_call_made_on_the_apps_thread_runs_where_it_is(self, thread: AppThread) -> None:
         # a unit that calls the interface again does not wait on itself
         assert thread.run(lambda: thread.run(lambda: 42)) == 42
+
+
+class TestRunNowait:
+    def test_the_caller_does_not_wait_for_the_work(self, thread: AppThread) -> None:
+        release = threading.Event()
+        done = threading.Event()
+        thread.run_nowait(lambda: (release.wait(5), done.set()))
+        assert not done.is_set()  # returned before the work ran
+        release.set()
+        assert done.wait(5)
+
+    def test_the_work_runs_on_the_apps_thread_behind_what_waits(self, thread: AppThread) -> None:
+        ran: list[tuple[str, threading.Thread]] = []
+        thread.run_nowait(lambda: ran.append(("first", threading.current_thread())))
+        thread.run_nowait(lambda: ran.append(("second", threading.current_thread())))
+        thread.run(lambda: ran.append(("waited", threading.current_thread())))
+        assert [name for name, _ in ran] == ["first", "second", "waited"]
+        assert all(where is not threading.current_thread() for _, where in ran)
+
+    def test_from_the_apps_thread_it_is_queued_not_run_in_place(self, thread: AppThread) -> None:
+        order: list[str] = []
+
+        def unit() -> None:
+            thread.run_nowait(lambda: order.append("posted"))
+            order.append("unit")
+
+        thread.run(unit)
+        thread.run(lambda: None)
+        assert order == ["unit", "posted"]
+
+    def test_what_the_work_raises_stays_its_own(self, thread: AppThread) -> None:
+        thread.run_nowait(lambda: 1 / 0)
+        assert thread.run(lambda: 42) == 42  # the thread goes on
+
+    def test_a_closing_thread_takes_no_more(self) -> None:
+        closed = AppThread()
+        closed.start()
+        closed.close()
+        with pytest.raises(StoppingError):
+            closed.run_nowait(lambda: None)
 
 
 class TestLanes:

@@ -1,23 +1,33 @@
 """Day-rotated logs under one directory, handed in as a plain Path.
 
-One base and three logs, one class each in this one module: `RequestLog`
+One base and four logs, one class each in this one module: `RequestLog`
 (every model-bound request body AND, as its own paired line, the answer
 that came back with its timings — both sealed with the cipher the
 caller hands in, the session's, so the log protects exactly what the
 database protects; the timings and token counts ride the plaintext
 envelope like `provider` and `purpose`, numbers and labels being the
 class of thing the envelope already carries), `SystemLog` (the app's
-account of unattended work; CONTENT-FREE by contract: ids and counts,
-never prose), and `ErrorLog` (every contained crash's traceback; frames
-and messages only, NEVER locals — this file sits in plain text beside a
-possibly-encrypted database). All best-effort: a logging failure warns
-on stderr once and never blocks anything — the one sanctioned stderr
-voice below cli. The view functions at the bottom render the logs for
-`otaku logs`.
+account of its own unattended work — the store's admin facts at launch,
+log pruning, an update; CONTENT-FREE by contract: ids and counts, never
+prose), `AgentsLog` (the background agents' account of every job and
+what it did, under the same contract), and `ErrorLog` (every contained
+crash's traceback; frames and messages only, NEVER locals — this file
+sits in plain text beside a possibly-encrypted database). All
+best-effort: a logging failure warns on stderr once and never blocks
+anything — the one sanctioned stderr voice below cli. The view
+functions at the bottom render the logs for `otaku logs`.
+
+Every log stamps local time to the second (`2026-11-11 07:57:50`). A
+line of the agents or the system log reads
+`<time> - <source> - <LEVEL> - <message>`, the source an agent's name,
+`orchestrator` or `system`; the level is padded, and so is the agents
+log's source, so a day's lines stand in columns and a reader splits them
+on the first three ` - `.
 """
 
 import base64
 import contextlib
+import enum
 import json
 import re
 import secrets
@@ -34,7 +44,25 @@ from otaku.encryption import Cipher, PlainCipher
 from otaku.formatting import decode_text, printable
 from otaku.providers import Stats
 
-__all__ = ["DailyLog", "Entry", "ErrorLog", "RequestLog", "SystemLog"]
+__all__ = ["AgentsLog", "DailyLog", "Entry", "ErrorLog", "LogLevel", "RequestLog", "SystemLog"]
+
+
+class LogLevel(enum.Enum):
+    """How much a line of the agents or the system log matters: the
+    normal course (INFO), something gone wrong but handled, the work
+    going on (WARNING), a failure (ERROR). `name` is the word a line
+    carries."""
+
+    INFO = "info"
+    WARNING = "warning"
+    ERROR = "error"
+
+
+# What the agents log's source is padded to: the longest one, the
+# orchestrator — longer than any agent's name to come ("illustrator") —
+# so every day's columns line up.
+_SOURCE_WIDTH = len("orchestrator")
+_LEVEL_WIDTH = max(len(level.name) for level in LogLevel)
 
 
 class DailyLog:
@@ -53,7 +81,7 @@ class DailyLog:
         # `[logs] days`: 0 writes nothing; None — a log only read, or one
         # written where config.toml could not be read — prunes nothing.
         self._keep_days = keep_days
-        self._lock = threading.Lock()  # appends come from worker and REPL threads
+        self._lock = threading.Lock()  # appends come from the agents' and the REPL's threads
         self._warned = False
 
     def get_days(self) -> list[tuple[str, int]]:
@@ -83,11 +111,11 @@ class DailyLog:
                     pruned += 1
         return pruned
 
-    def _append(self, text: str) -> Path:
-        """Append `text` to today's file under the lock, unless the log is
-        off; warn on stderr
-        once per instance when the write fails, naming which log it was —
-        three of these run at once. Returns the day's path."""
+    def _append(self, entry: str) -> Path:
+        """Append one `entry` to today's file under the lock, its line end
+        added, unless the log is off; warn on stderr once per instance when
+        the write fails, naming which log it was — several of these run at
+        once. Returns the day's path."""
         path = self.get_path(datetime.now().astimezone().strftime("%Y%m%d"))
         if self._keep_days == 0:
             return path
@@ -95,7 +123,7 @@ class DailyLog:
             with self._lock:
                 path.parent.mkdir(parents=True, exist_ok=True)
                 with path.open("a", encoding="utf-8") as f:
-                    f.write(text)
+                    f.write(entry + "\n")
         except OSError as e:
             if not self._warned:
                 self._warned = True
@@ -112,10 +140,11 @@ class ErrorLog(DailyLog):
         """Append one crash: a `=== <timestamp> <context>` header and the
         traceback. Returns the day's file (for the on-screen notice);
         never raises."""
-        now = datetime.now().astimezone()
-        header = f"=== {now.isoformat(timespec='seconds')} {context}\n"
+        header = f"=== {_timestamp()} {context}\n"
         body = "".join(traceback.format_exception(exc))
-        return self._append(header + body + "\n")
+        # The traceback ends its own last line: the line end added leaves
+        # a blank line between two crashes.
+        return self._append(header + body)
 
 
 class SystemLog(DailyLog):
@@ -123,11 +152,24 @@ class SystemLog(DailyLog):
     _suffix = ".log"
     _failure = "system logging failed"
 
-    def record(self, action: str) -> None:
-        """Append one timestamped action line — work done or declined
-        with the reason, never scheduling noise. Never raises."""
-        now = datetime.now().astimezone()
-        self._append(f"{now.isoformat(timespec='seconds')} {action}\n")
+    def record(self, action: str, level: LogLevel = LogLevel.INFO) -> None:
+        """Append one action line, its source `system` — work done or
+        declined with the reason, never scheduling noise. Never raises."""
+        self._append(f"{_timestamp()} - system - {level.name:<{_LEVEL_WIDTH}} - {action}")
+
+
+class AgentsLog(DailyLog):
+    _prefix = "agents-"
+    _suffix = ".log"
+    _failure = "agents logging failed"
+
+    def record(self, source: str, message: str, level: LogLevel = LogLevel.INFO) -> None:
+        """Append one line under `source`: an agent's name — a job's life,
+        written alike for every agent by the runner, or the agent's own
+        detail — or the orchestrator, for what it decided. Never raises."""
+        self._append(
+            f"{_timestamp()} - {source:<{_SOURCE_WIDTH}} - {level.name:<{_LEVEL_WIDTH}} - {message}"
+        )
 
 
 @dataclass(frozen=True)
@@ -220,7 +262,7 @@ class RequestLog(DailyLog):
         """One line: the plaintext envelope stamped, the body riding it
         sealed — inline JSON under the plain cipher."""
         entry: dict[str, object] = {
-            "ts": datetime.now().astimezone().isoformat(timespec="seconds"),
+            "ts": _timestamp(),
             **envelope,
         }
         if isinstance(self._cipher, PlainCipher):
@@ -228,7 +270,7 @@ class RequestLog(DailyLog):
         else:
             sealed = self._cipher.seal(json.dumps(body, ensure_ascii=False).encode("utf-8"))
             entry["body_sealed"] = base64.b64encode(sealed).decode()
-        self._append(json.dumps(entry, ensure_ascii=False) + "\n")
+        self._append(json.dumps(entry, ensure_ascii=False))
 
     def read(self, day: str) -> Iterator[Entry]:
         """The day's entries in order; a body the cipher cannot open (or
@@ -289,7 +331,7 @@ def _count(value: object) -> int | None:
 
 
 def render_plain(log: DailyLog, stamp: str) -> str:
-    """One day of a plain-text log (system, error) as its pager text —
+    """One day of a plain-text log (agents, system, error) as its pager text —
     those files are written display-ready, so rendering is reading."""
     return decode_text(log.get_path(stamp).read_bytes())
 
@@ -460,3 +502,8 @@ def elide_pictures(body: dict[str, object]) -> dict[str, object]:
                 parts.append(part)
         kept.append({**message, "content": parts})
     return {**body, "messages": kept}
+
+
+def _timestamp() -> str:
+    """Now as every log writes it: local time, to the second."""
+    return datetime.now().strftime("%Y-%m-%d %H:%M:%S")

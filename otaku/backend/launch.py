@@ -4,7 +4,7 @@ class; the app itself is the product.
 `open_app` is the whole composition — paths, config (first-run write
 + convergent migrations), the key ceremony (the content plane's cipher,
 shared by the store and the request log), providers (sealed keys opened,
-values injected into the registry), store, worker, the samples seeded
+values injected into the registry), store, agents, the samples seeded
 (`backend._samples`) — and
 it never prints: what a frontend should say rides on the app, its
 `LaunchFacts`, read as `api.app.get().launch_facts`.
@@ -21,7 +21,10 @@ from typing import Any, TypeVar
 
 from otaku import __version__, encryption
 from otaku import prompts as prompts_file
-from otaku.agents import Worker
+from otaku.agents.extractor.agent import Extractor
+from otaku.agents.runner import AgentRunner
+from otaku.agents.supervisor.agent import Supervisor
+from otaku.agents.warmup.agent import WarmUp
 from otaku.backend import _samples
 from otaku.backend.api import Api
 from otaku.backend.app import passwords
@@ -35,7 +38,7 @@ from otaku.encryption import AskSecret, Cipher, SealedError
 from otaku.encryption import EncryptionError as EncryptionError
 from otaku.formatting import pretty_path
 from otaku.integrations import Integrations, default_sections
-from otaku.logging import ErrorLog, RequestLog, SystemLog
+from otaku.logging import AgentsLog, ErrorLog, LogLevel, RequestLog, SystemLog
 from otaku.prompts import migrations as prompt_migrations
 from otaku.providers import ProviderConfig, Registry, autoconfigure
 from otaku.settings import Secrets, migrations, write_atomic
@@ -79,8 +82,8 @@ def open_app(root: str | Path | None = None, *, ask_secret: AskSecret | None = N
     `ask_secret` answers the passphrase provider — a frontend passes its
     own prompt; None refuses a passphrase-encrypted store rather than
     block headless. Order: config before cipher before store (the key
-    ceremony must precede any content); the worker is built but not
-    started — the frontend starts it once it can repaint. A fresh
+    ceremony must precede any content); the agents are built but not
+    started — the frontend starts them once it can repaint. A fresh
     database is seeded with the shipped sample stories (`backend._samples`;
     the first by name remembered as the one to land in), the hint
     landing in `LaunchFacts.hint` (the one bold post-scene line); EVERY
@@ -142,31 +145,34 @@ def open_app(root: str | Path | None = None, *, ask_secret: AskSecret | None = N
     store = Store.open(
         paths.database_file, cipher, backups_dir=paths.backups_dir, keep=config.backups
     )
-    # After the day's backup, before the worker's connection.
+    # After the day's backup, before the agents' connection.
     store.cleanup()
     # The store's admin facts are the system log's — except the ones it
     # marks `show`: a ladder that ran, a backup that failed, a vacuum.
     # Those the user is told, before the banner, with the launch's other
     # reports.
     system_log = SystemLog(paths.logs_dir, keep_days=config.log_days)
+    agents_log = AgentsLog(paths.logs_dir, keep_days=config.log_days)
     for note in store.notes:
-        system_log.record(note.text)
+        system_log.record(note.text, LogLevel[note.level])
         if note.show:
             notices.append(note.show)
-    pruned = sum(log.prune() for log in (requests, system_log, errors))
+    pruned = sum(log.prune() for log in (requests, system_log, agents_log, errors))
     if pruned:
         system_log.record(f"logs pruned: {pruned} old file(s) removed")
-    # The worker's own store connection (WAL makes the concurrent write
+    # The agents' own store connection (WAL makes the concurrent write
     # safe), opened lazily on its thread, with no `keep` — the store's
-    # open above owns the snapshots. It exists whatever [lore_extraction]
-    # says: `enabled` only gates the idle scheduling, so a forced pass
-    # always has its one path.
-    worker = Worker(
+    # open above owns the snapshots. The extractor agent runs whatever
+    # [lore_extraction] says: `enabled` only gates the idle scheduling, so
+    # a forced pass always has its one path. Which runs first is each
+    # agent's priority (`AgentPolicy`); what the agents do, the story's
+    # orchestrator (`story.agents.AgentOrchestrator`).
+    agent_runner = AgentRunner(
         lambda: Store.open(paths.database_file, cipher, backups_dir=paths.backups_dir),
         registry,
-        system_log,
+        agents_log,
+        (Supervisor(), WarmUp(), Extractor(idle_seconds=config.idle_seconds)),
         errors=errors,
-        idle_seconds=config.idle_seconds,
     )
     try:
         app = App.start(
@@ -175,7 +181,7 @@ def open_app(root: str | Path | None = None, *, ask_secret: AskSecret | None = N
             store=store,
             providers=registry,
             integrations=integrations,
-            worker=worker,
+            agent_runner=agent_runner,
         )
     except BaseException:
         store.close()
@@ -220,11 +226,22 @@ def system_log(root: str | Path | None = None) -> SystemLog:
     """The system log, which `otaku update` writes too: off by `[logs]
     days` where config.toml can be read."""
     paths = Paths.resolve(root)
+    return SystemLog(paths.logs_dir, keep_days=_log_days(paths))
+
+
+def agents_log(root: str | Path | None = None) -> AgentsLog:
+    """The agents log, for reading: off by `[logs] days` where
+    config.toml can be read."""
+    paths = Paths.resolve(root)
+    return AgentsLog(paths.logs_dir, keep_days=_log_days(paths))
+
+
+def _log_days(paths: Paths) -> int | None:
+    """`[logs] days` as config.toml says it; None where it cannot be read."""
     try:
-        days: int | None = config_file.load(paths.config_file).log_days
+        return config_file.load(paths.config_file).log_days
     except ConfigError:
-        days = None
-    return SystemLog(paths.logs_dir, keep_days=days)
+        return None
 
 
 def error_log(root: str | Path | None = None) -> ErrorLog:

@@ -33,7 +33,6 @@ _STRING_ESCAPES = {
     "\f": "\\f",
 }
 
-
 # A fork's numbering suffix (see the store's fork titles).
 _FORK_NUMBER = re.compile(r" - \d+$")
 

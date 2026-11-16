@@ -15,17 +15,14 @@ from otaku import prompts as prompts_file
 from otaku.backend.app.core.services import App
 from otaku.backend.errors import NotFound, Unavailable
 from otaku.backend.story.settings.services import InjectingSetting, StorySettings, ToolSetting
+from otaku.backend.story.tools import TOOLS
 
 
-def of_tool(app: App, tool: str) -> str:
+def of_tool(tool: str) -> str:
     """The key of the prompt that tells the model how to use `tool`, by
     the tool's name — the one its switch sends. Raises NotFound for a
     name no tool answers to."""
-    keys = {
-        setting.tool.name: setting.prompt_name
-        for setting in _defaults(app)
-        if isinstance(setting, ToolSetting)
-    }
+    keys = {each.name: each.prompt_name for each in TOOLS.values()}
     key = keys.get(tool)
     if key is None:
         raise NotFound(f"Unknown tool {tool!r}. Tools: {', '.join(keys)}.")
@@ -72,7 +69,7 @@ def delete_prompt(app: App, key: str) -> tuple[str, str]:
 
 def get_shared_reminder(app: App) -> str:
     """The shared reminder's text — one text, which every story that
-    switched `use_shared_reminder` on is sent; kept in the settings
+    switched `shared_reminder` on is sent; kept in the settings
     table, sealed with the rest of the reader's words."""
     return app._store.settings.get_shared_reminder()
 

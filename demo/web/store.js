@@ -56,6 +56,16 @@ export class Refused extends Error {
   }
 }
 
+/** A value the backend cannot read at all — a thing of the wrong shape:
+    the server's 400, `why` a developer's note, never a sentence for the
+    reader. */
+export class Malformed extends Error {
+  constructor(why) {
+    super(why);
+    this.why = why;
+  }
+}
+
 const notFound = (detail) => new Refused(404, detail);
 const conflict = (detail) => new Refused(409, detail);
 const invalid = (detail) => new Refused(422, detail);
@@ -92,7 +102,7 @@ const state = {
   listing: null, // the captured provider listing: its vocabulary
   providerCapabilities: null,
   usage: [], // {story, purpose, prompt, completion, seconds}
-  status: "", // the worker's one line
+  status: "", // the extractor agent's one line
   cards: new Map(), // id → a library card, as `Card` minus the stories it is in; in the reader's order
   nextCard: 1,
   cardDigests: new Map(), // id → the digests of the card files it was made from
@@ -241,10 +251,10 @@ const wordsOf = (story) =>
       return sum + characters + runs.length;
     }, 0);
 
-const layoutOf = (story) => story.settings.find((row) => row.name === "layout")?.layout ?? "manuscript";
+const settingOf = (story, name) => story.settings.find((row) => row.name === name);
+const layoutOf = (story) => settingOf(story, "layout")?.values.layout.value ?? "manuscript";
 // `Layout.mode`: the canvas and the novel are read as one text
 const modeOf = (layout) => (layout === "canvas" || layout === "novel" ? "story" : "chat");
-const settingOf = (story, name) => story.settings.find((row) => row.name === name);
 
 function labelOf(story) {
   const first = story.messages.find((row) => row.role === "user")?.body ?? "";
@@ -269,9 +279,9 @@ function joinOf(previous, next) {
 
 function shownTools(story) {
   const shown = [];
-  if (settingOf(story, "allow_questions")?.enabled) shown.push("question");
-  const notes = settingOf(story, "allow_assistant_notes");
-  if (notes?.enabled && notes.display_notes) shown.push("note");
+  if (settingOf(story, "questions")?.enabled) shown.push("question");
+  const notes = settingOf(story, "notes");
+  if (notes?.enabled && notes.values.display_notes.value) shown.push("note");
   return shown;
 }
 
@@ -284,9 +294,9 @@ function questionOf(story) {
   for (const segment of [...newest.segments].reverse()) {
     if (segment.kind === "prose") {
       if (segment.text.trim()) return null;
-    } else if (segment.tool === "question") {
+    } else if (segment.tag === "question") {
       return { text: segment.text, question: segment.question, options: segment.options };
-    } else if (segment.tool !== "note") {
+    } else if (segment.tag !== "note") {
       return null;
     }
   }
@@ -380,8 +390,17 @@ function knownModel({ provider, name }) {
   return name;
 }
 
+/* `/api/app/status` as the server answers it: each agent by its name.
+   The demo's one agent at work is the forced pass, whose line is set
+   exactly while it runs. */
 export function status() {
-  return { status: state.status, notices: [] };
+  return {
+    agents: {
+      extractor: { state: state.status ? "running" : "idle", message: state.status },
+      supervisor: { state: "idle", message: "" },
+    },
+    notices: [],
+  };
 }
 
 export function setStatus(line) {
@@ -1085,49 +1104,60 @@ function knownSetting(story, name) {
   return found;
 }
 
-/* One setting, the fields given laid over it — what it takes decided and
-   said as `story.settings.services` decides and says it, copied. */
-export function updateStorySetting(id, name, fields) {
+// What a setting says of a switch it has not (`switch_refusal`), copied.
+const NO_SWITCH = {
+  layout: "has no switch: a story is always read in one.",
+  supervisor: "has no switch: it is off, or reads full or tail.",
+};
+
+/* One setting, what is given laid over it — its switch, and any of its
+   values by name — what it takes decided and said as
+   `story.settings.services` decides and says it, copied. */
+export function updateStorySetting(id, name, { enabled, values = {} }) {
   const story = held(id);
   const setting = knownSetting(story, name);
-  const holdsLayout = setting.layout !== null;
-  if (holdsLayout && fields.enabled !== undefined) {
-    throw invalid(`${setting.label} has no switch: a story is always read in one.`);
-  }
-  if (fields.position !== undefined) {
-    const allowed = setting.allowed_positions.map((row) => row.value);
-    if (!allowed.length) throw invalid(`${setting.label} has no position: it injects nothing.`);
-    if (!allowed.includes(fields.position)) {
-      throw invalid(`${setting.label} takes one of these positions: ${allowed.join(", ")}.`);
-    }
-  }
-  if (fields.reminder_text !== undefined && setting.reminder_text === null) {
-    throw invalid(`${setting.label} has no reminder of its own.`);
-  }
-  if (fields.display_notes !== undefined && setting.display_notes === null) {
-    throw invalid(`${setting.label} has nothing to display.`);
-  }
-  if (fields.layout !== undefined && !holdsLayout) throw invalid(`${setting.label} has no layout.`);
-  if (holdsLayout) {
-    if (fields.layout !== undefined) setting.layout = fields.layout;
-    moved(story);
-    return { value: structuredClone(setting), notice: `${setting.label}: ${setting.layout}` };
-  }
-  if (fields.display_notes !== undefined) setting.display_notes = fields.display_notes;
-  if (fields.enabled !== undefined) setting.enabled = fields.enabled;
-  if (fields.reminder_text !== undefined) setting.reminder_text = fields.reminder_text;
-  if (fields.position !== undefined) {
-    const found = setting.allowed_positions.find((row) => row.value === fields.position);
-    setting.injection_position = { value: found.value, text: found.text };
-  }
+  if (enabled !== undefined && NO_SWITCH[name]) throw invalid(`${setting.label} ${NO_SWITCH[name]}`);
+  const written = Object.entries(values).map(([key, given]) => [key, valueOf(setting, key, given)]);
+  for (const [key, value] of written) setting.values[key].value = value;
+  if (enabled !== undefined) setting.enabled = enabled;
+  // with no switch of its own, the supervisor is on while it reads anything
+  if (name === "supervisor") setting.enabled = setting.values.mode.value !== "off";
   moved(story);
   return { value: structuredClone(setting), notice: standing(setting) };
 }
 
-// `StorySetting.standing`: where a switched-on setting rides, in words
+/* `given` as the value a setting holds under `name` (`Value.write`,
+   copied): a choice's own — one of the names it lists, or a position,
+   "system" or a count from 1, as its list holds it — a flag's boolean, a
+   text's string. A value the setting does not declare is the caller's
+   mistake. */
+function valueOf(setting, name, given) {
+  if (!Object.hasOwn(setting.values, name)) throw new Malformed(`KeyError: '${name}'`);
+  const { value, choices } = setting.values[name];
+  if (!choices.length && typeof value === "boolean") {
+    if (typeof given !== "boolean") throw new Malformed(`TypeError: ${name} is not true or false`);
+    return given;
+  }
+  if (!choices.length) {
+    if (typeof given !== "string") throw new Malformed(`TypeError: ${name} is not a text`);
+    return given;
+  }
+  const plain = (choice) => (name === "position" ? choice.value : choice);
+  const allowed = choices.map(plain);
+  const found = choices.find((choice) => plain(choice) === given);
+  // every name a choice may be is on its list; a position may be well off it
+  const placed = name === "position" && (given === "system" || (Number.isInteger(given) && given >= 1));
+  if (!found && !placed) throw new Malformed(`TypeError: ${name} is not one of ${allowed.join(", ")}`);
+  if (!found) throw invalid(`${setting.label} takes one of these values: ${allowed.join(", ")}.`);
+  return structuredClone(found);
+}
+
+// `StorySetting.standing`: where the setting stands, in words
 function standing(setting) {
+  if (setting.name === "layout") return `${setting.label}: ${setting.values.layout.value}`;
+  if (setting.name === "supervisor") return `${setting.label}: ${setting.values.mode.value}`;
   if (!setting.enabled) return `${setting.label}: off.`;
-  const position = setting.injection_position?.value ?? null;
+  const position = setting.values.position?.value.value ?? null;
   if (position === null) return `${setting.label}: on.`;
   if (position === "system") return `${setting.label}: on, in the system message.`;
   // before which of the reader's messages, counted from the end
@@ -2012,7 +2042,7 @@ export function context(id) {
       ...(story.premise ? [part("system", story.premise, "system", "system")] : []),
       ...story.messages.map((row) =>
         row.kind === "card"
-          ? { ...part(row.role, row.body, "card", row.speaker ? `card · ${row.speaker}` : "card"), card_name: row.speaker ?? "" }
+          ? { ...part(row.role, row.body, "card_message", row.speaker ? `card · ${row.speaker}` : "card"), card_name: row.speaker ?? "" }
           : part(row.role, row.body, "message", row.role),
       ),
     ]),
@@ -2022,16 +2052,16 @@ export function context(id) {
 /* A separator between two parts that stand apart — the product's rule
    (`story.context.services.separate`), copied: a run reads as one — of
    messages, of the summary's history and scene summaries, of pinned
-   messages; a header — the summary's, the pinned messages' — opens what
-   follows it; every other part stands apart. */
+   messages; a helper line — the summary's, the pinned messages' — opens
+   what follows it; every other part stands apart. */
 function laid(parts) {
   const runs = ["message message", "history scene", "scene scene", "pinned_message pinned_message"];
-  const headers = ["header", "pinned_header"];
+  const helpers = ["helper"];
   return parts.flatMap((each, at) => {
     const previous = parts[at - 1];
     const apart =
       previous !== undefined &&
-      !headers.includes(previous.provenance) &&
+      !helpers.includes(previous.provenance) &&
       !runs.includes(`${previous.provenance} ${each.provenance}`);
     return apart ? [{ kind: "separator" }, each] : [each];
   });

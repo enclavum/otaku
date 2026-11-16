@@ -34,9 +34,7 @@ from otaku.terminal.tty.typography import highlight_toml
 
 Tab = Literal["premise", "messages", "scenes", "cast", "tools"]
 
-
 _TABS: tuple[Tab, ...] = ("premise", "messages", "scenes", "cast", "tools")
-
 
 _TAB_LABELS: dict[Tab, str] = {
     "premise": "Premise",
@@ -46,15 +44,12 @@ _TAB_LABELS: dict[Tab, str] = {
     "tools": "Tools",
 }
 
-
 # List-to-preview split, list:preview. The message rows carry the content
 # and the preview only echoes one, so the list gets twice the width; the
 # lens lists and their field details share it evenly.
 _TURN_SPLIT = (2, 1)
 
-
 _LENS_SPLIT = (1, 1)
-
 
 # Every field a detail view shows, by the resource and field it is.
 # Hand-editable is what is written once and read from then on (titles,

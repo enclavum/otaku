@@ -16,9 +16,10 @@ from otaku.backend.story.messages.services import (
     segments,
     tool_label,
 )
+from otaku.backend.story.settings.services import Layout
 from otaku.context.assembler import JoinType
 from otaku.store.schema import Message
-from otaku.store.story import Layout, StoryMode
+from otaku.store.story import StoryMode
 
 STORY = StoryMode.STORY
 QUESTIONS = frozenset({"question"})
@@ -100,7 +101,7 @@ class TestSegments:
             {"kind": "prose", "text": "Creak."},
             {
                 "kind": "tool_call",
-                "tool": "question",
+                "tag": "question",
                 "label": "Questions",
                 "actor": "user",
                 "text": "Go in?\n1. Yes",
@@ -111,12 +112,12 @@ class TestSegments:
 
     def test_a_call_of_a_tool_this_build_does_not_have_is_a_call_all_the_same(self) -> None:
         assert segments(reply("```otk-plan\nlater\n```")) == [
-            {"kind": "tool_call", "tool": "plan", "text": "later"}
+            {"kind": "tool_call", "tag": "plan", "text": "later"}
         ]
 
     def test_a_call_otaku_runs_carries_who_acts_on_it(self) -> None:
         (call,) = segments(reply("```otk-web-search\ntides\n```"))
-        assert (call["tool"], call["label"], call["actor"]) == (
+        assert (call["tag"], call["label"], call["actor"]) == (
             "web-search",
             "Web search",
             "system",

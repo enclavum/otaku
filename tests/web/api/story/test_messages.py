@@ -79,7 +79,7 @@ class TestEvent:
     def test_a_tool_call_carries_what_the_backend_says_of_it(self) -> None:
         assert event(_call()) == {
             "type": "assistant_tool_call",
-            "tool": "web-search",
+            "tag": "web-search",
             "label": "Web search",
             "actor": "system",
             "status": "calling the web search tool",

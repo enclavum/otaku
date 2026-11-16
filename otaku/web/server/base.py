@@ -9,7 +9,7 @@ import socketserver
 import ssl
 import sys
 import threading
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -18,7 +18,16 @@ from typing import Any
 from urllib.parse import parse_qs, urlsplit
 
 from otaku.web import api
-from otaku.web.api import Api, App, HeadMoved, Invalid, NotFound, Refused, Unavailable
+from otaku.web.api import (
+    AgentStatus,
+    Api,
+    App,
+    HeadMoved,
+    Invalid,
+    NotFound,
+    Refused,
+    Unavailable,
+)
 from otaku.web.server.assets import JSON, NO_STORE, PROBLEM
 
 # How a request ENDS when the reader closes a tab, reloads mid-reply or
@@ -74,15 +83,15 @@ class BodyError(Exception):
 class Hooks:
     """What the serving reaches outside HTTP, injected at composition
     (`web.run.serve`) like every other frontend hook: where a request
-    line worth showing goes, where a contained crash is recorded, the
-    background worker's one-line status for the beat, the ring a landed
+    line worth showing goes, where a contained crash is recorded, what
+    the background agents are doing for the beat, the ring a landed
     reply calls the reader back with, and the sign-in's password check
     (`api.settings.check_password`, Refused for a wrong one). All are
     callable from any thread; nothing here prints conversation."""
 
     show: Callable[[str], None]
     record: Callable[[str, BaseException], str]
-    working: Callable[[], str]
+    agents: Callable[[], Mapping[str, AgentStatus]]
     ring: Callable[[], None]
     check_password: Callable[[str], None]
 

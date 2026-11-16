@@ -85,7 +85,7 @@ def event(happened: PlayEvent) -> dict[str, Any]:
             # is called ride along where the tool is known.
             return {
                 "type": "assistant_tool_call",
-                "tool": happened.name,
+                "tag": happened.tag,
                 "label": happened.label,
                 "actor": plain(happened.actor),
                 "status": happened.status,

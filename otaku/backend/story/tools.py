@@ -1,21 +1,24 @@
 """The model's language: the tools it may use by writing a call in its
 reply — one class each, and the one registry.
 
-A class declares a tool: its name, and who acts on its call. An
-instance is one call of it, read at construction — what the play stream
-makes of a reply. WHAT a call is — a fenced block marked `otk-NAME`,
-whatever the name — is `context.tools`' business, which knows no
-tool: a body keeps its fences for good, and a call must stay one in a
-build that never heard of its tool. Whether a story lets the model use
-a tool, the prompt that tells the model how, and where it rides, are
-the story's setting's (`backend.story.settings.services`).
+A class declares a tool: its name — the tool in general, the ability
+the model is given, which its story setting is stored under — its tag,
+the word one use of it, a call, is written under (`otk-` and the tag),
+the prompt that tells the model how to use it (its prompts.toml key),
+and who acts on a call. An instance is one call of it, read at
+construction — what the play stream makes of a reply. WHAT a call is —
+a fenced block marked `otk-TAG`, whatever the tag — is `context.tools`'
+business, which knows no tool: a body keeps its fences for good, and a
+call must stay one in a build that never heard of its tool. Whether a
+story lets the model use a tool, and where its prompt rides, are the
+story's setting's (`backend.story.settings.services`).
 
 A tool otaku RUNS (`Actor.SYSTEM`) ends the reply as a question does,
 and its `run` yields the RESULT otaku records as the TOOL turn the
 model reads next — the reply stream's loop (`play._reply_events`)
 hands it the app, records the result, and asks the model again.
 
-A new tool is a subclass and its name in `TOOLS`.
+A new tool is a subclass, listed in `TOOLS`.
 """
 
 import enum
@@ -43,8 +46,18 @@ class Tool:
     """One tool, declared by its class; an instance is one call of it,
     read at construction."""
 
-    name: ClassVar[str] = ""  # its name in the namespace: a fenced block marked otk-NAME
+    # The tool in general, plural where it counts ("questions"): what its
+    # story setting is stored under, and what the interface names it by —
+    # a rename orphans stored settings.
+    name: ClassVar[str] = ""
+    # One use of it: a call is a fenced block marked `otk-` and its tag,
+    # singular ("question"). Stored replies and tool turns hold it for
+    # good, so it never changes.
+    tag: ClassVar[str] = ""
     label: ClassVar[str] = ""  # what a frontend calls it, where one names it
+    # The prompts.toml key of the prompt that tells the model how to use
+    # it, the one its story setting injects: a rename needs a migration.
+    prompt_name: ClassVar[str] = ""
     actor: ClassVar[Actor] = Actor.NOBODY
 
     text: str  # the call's inside, as written
@@ -53,11 +66,11 @@ class Tool:
         self.text = text
 
     def to_json(self) -> dict[str, object]:
-        """The call as a frontend draws it — the tool, its label and who
-        acts on it, its text, and whatever the tool read out of it. Plain
-        data; the page keys on it."""
+        """The call as a frontend draws it — its tool's tag, its label and
+        who acts on it, its text, and whatever the tool read out of it.
+        Plain data; the page keys on it."""
         return {
-            "tool": self.name,
+            "tag": self.tag,
             "label": self.label,
             "actor": self.actor.value,
             "text": self.text,
@@ -85,8 +98,10 @@ class ToolQuestion(Tool):
     options that is not one is dropped: a picked option is sent as the
     user's line, and a closing remark must not ride it."""
 
-    name = "question"
+    name = "questions"
+    tag = "question"
     label = "Questions"
+    prompt_name = "tool_questions_prompt"
     actor = Actor.USER
     # An answer line: `1.` `1)` `a.` `a)` at the head of a line, then the
     # answer itself.
@@ -121,12 +136,14 @@ class ToolQuestion(Tool):
         return cls._OPTION.fullmatch(line) is not None
 
 
-class ToolAssistantNote(Tool):
+class ToolNote(Tool):
     """A block marked `otk-note` — the model's private aside before its reply:
     what the visible scene cannot show, kept for its own later turns."""
 
-    name = "note"
+    name = "notes"
+    tag = "note"
     label = "Notes"
+    prompt_name = "tool_notes_prompt"
 
 
 class ToolSystemInfo(Tool):
@@ -137,8 +154,10 @@ class ToolSystemInfo(Tool):
     or what it runs. A fixture for the tools otaku runs, and the one
     result that needs no key."""
 
-    name = "system-info"
+    name = "system_info"
+    tag = "system-info"
     label = "System info"
+    prompt_name = "tool_system_info_prompt"
     actor = Actor.SYSTEM
 
     def run(self, app: "App") -> str:
@@ -163,8 +182,10 @@ class ToolWebSearch(Tool):
     why there are none. Asked of the web search integration, whose key
     says which engine answers (`integrations.WebSearch`)."""
 
-    name = "web-search"
+    name = "web_search"
+    tag = "web-search"
     label = "Web search"
+    prompt_name = "tool_web_search_prompt"
     actor = Actor.SYSTEM
     MAX_RESULTS: ClassVar[int] = 4
     CHAR_BUDGET: ClassVar[int] = 1500  # characters of snippets at most
@@ -202,9 +223,9 @@ class ToolWebSearch(Tool):
         return cls._FAILED if result.startswith(f"{cls._FAILED}:") else super().label_of(result)
 
 
-# Every tool, keyed by its name — the one registry.
+# Every tool, keyed by its tag — the one registry.
 TOOLS: dict[str, type[Tool]] = {
-    cls.name: cls for cls in (ToolQuestion, ToolAssistantNote, ToolSystemInfo, ToolWebSearch)
+    cls.tag: cls for cls in (ToolQuestion, ToolNote, ToolSystemInfo, ToolWebSearch)
 }
 
 

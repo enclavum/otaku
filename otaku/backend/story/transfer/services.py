@@ -8,9 +8,11 @@ import re
 from datetime import datetime
 
 from otaku import __version__
+from otaku.agents.base.job import AgentJobStatus
 from otaku.backend.app.core.services import App
 from otaku.backend.errors import NO_SUCH_STORY, Conflict, Invalid, NotFound, Refused
 from otaku.backend.formats.stories import EXPORT_FORMAT_VERSION, exports, imports
+from otaku.backend.story.chain import forget_search_index
 from otaku.backend.story.lore import services as lore
 from otaku.settings.state import ModelRole
 
@@ -32,7 +34,7 @@ _UNREADABLE: dict[imports.StoryFileKind, str] = {
 
 def import_story(
     app: App, text: str, file_name: str
-) -> tuple[int, list[str], lore.ExtractionState | None]:
+) -> tuple[int, list[str], AgentJobStatus | None]:
     """Import a story from a file's TEXT and NAME, read by the format they
     agree on (`formats.stories.imports.read_story_file`): an otaku export
     document, its memory applied verbatim with no model calls, a
@@ -64,14 +66,14 @@ def import_story(
     story_id = imports.write_story(app._store, export)
     applied = f", {len(export.scenes)} scene(s) applied verbatim" if export.scenes else ""
     notices.append(f"Imported {len(export.messages)} message(s) → story {story_id}{applied}.")
-    app._search_index = None
+    forget_search_index(app)
     # A native export carries its whole extraction state — including a
     # legitimately unextracted tail — so the story arrives exactly as it
     # was and extraction resumes its normal idle-gated life. The
     # memoryless shapes get their memory built now: the same forced pass,
     # waited on the same way, as a manual close. Without a model the
     # import still stands; the refusal joins the notices.
-    run: lore.ExtractionState | None = None
+    run: AgentJobStatus | None = None
     if not native:
         try:
             run, _ = lore.create_extraction(app, story_id)

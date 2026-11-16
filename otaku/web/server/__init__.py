@@ -65,6 +65,7 @@ from otaku.console import banner
 from otaku.web import api
 from otaku.web.api import App, Refused, StoppingError
 from otaku.web.api.app.settings import WebSettings
+from otaku.web.api.request import plain
 from otaku.web.server import assets
 from otaku.web.server.assets import ASSETS, CSS, CUSTOM_FONTS, NO_STORE, PRIVATE_IMMUTABLE
 from otaku.web.server.base import LOOPBACK, RETRY_AFTER, Hooks, Server
@@ -318,11 +319,12 @@ class Handler(Guards, Streams):
 
     def _status(self) -> None:
         """What the backend is doing, told without asking for the app's
-        thread: its one-line status. Reaching this at all is the first
-        answer — an otaku deep in a reply is still a running otaku.
-        `notices` stays empty: nothing speaks after the launch but a
-        model switch, whose notes ride its own answer."""
-        self._json({"status": self.server.hooks.working(), "notices": []})
+        thread: each background agent, by its name — whether it is at work
+        and its status line. Reaching this at all is the first answer — an
+        otaku deep in a reply is still a running otaku. `notices` stays
+        empty: nothing speaks after the launch but a model switch, whose
+        notes ride its own answer."""
+        self._json({"agents": plain(self.server.hooks.agents()), "notices": []})
 
     # ---------- what the terminal is told ----------
 

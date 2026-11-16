@@ -15,6 +15,7 @@ from __future__ import annotations
 import json
 from collections.abc import Mapping
 from dataclasses import dataclass, fields
+from enum import Enum
 from typing import TYPE_CHECKING
 
 from otaku.backend.errors import NO_MODEL_HINT, Conflict, Invalid, NotFound, Unavailable
@@ -28,7 +29,6 @@ from otaku.providers import (
 )
 from otaku.settings import models as models_file
 from otaku.settings.state import ModelRef, ModelRole
-from otaku.store.story import CompletionType, Layout
 
 if TYPE_CHECKING:
     # The App imports this module; a model's settings are operated on it.
@@ -490,6 +490,14 @@ def capability_words(caps: ModelCapabilities | None) -> str:
 # ---------- the model in use ----------
 
 
+class CompletionType(Enum):
+    """The wire a request goes over — CHAT the message list, TEXT the raw
+    text."""
+
+    CHAT = "chat"
+    TEXT = "text"
+
+
 @dataclass(frozen=True)
 class ModelFacts:
     """The model in use as the backend reads it, per call: the model
@@ -520,23 +528,6 @@ class ModelFacts:
         return (
             self.text_completion and template is not None and template.name == templates.PLAIN.name
         )
-
-    def completion_type(self, layout: Layout) -> CompletionType:
-        """The wire a story read in `layout` goes over on the model
-        (`Layout.completion_type`)."""
-        return layout.completion_type(self.can_complete_text)
-
-    def wire_template(self, layout: Layout) -> templates.TextTemplate | None:
-        """The template a story read in `layout` is rendered in on the
-        model — over the text wire, its one text; None over the chat
-        wire. The one choice, so the turn and its preview send alike."""
-        is_text = self.completion_type(layout) is CompletionType.TEXT
-        return self.text_template if is_text else None
-
-    def can_attach(self, layout: Layout) -> bool:
-        """Whether a picture may ride the next request of a story read in
-        `layout` (`can_attach`)."""
-        return can_attach(vision=self.vision, completion_type=self.completion_type(layout))
 
 
 def can_attach(*, vision: bool, completion_type: CompletionType) -> bool:

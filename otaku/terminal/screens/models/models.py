@@ -28,21 +28,16 @@ from otaku.terminal.tty.spinner import FRAMES as SPINNER_FRAMES
 # the pane would wrap, and the scroll maths counts one line per model.
 _ROW_PREFIX = 4
 
-
 # The fewest columns a name keeps beside its marks ("[ writing ]"):
 # on a pane narrower than that the marks give way — the name is what
 # tells the row.
 _MIN_NAME = 8
 
-
 _MARK_GAP = 4
-
 
 _SIZE_COL = 8
 
-
 _CONTEXT_COL = 4
-
 
 _COL_GAP = 3
 

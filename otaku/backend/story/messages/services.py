@@ -12,7 +12,7 @@ from dataclasses import dataclass, replace
 
 from otaku.backend.app.core.services import App
 from otaku.backend.errors import NO_SUCH_MESSAGE, NO_SUCH_STORY, Invalid, NotFound
-from otaku.backend.story.chain import reply_start_index
+from otaku.backend.story.chain import forget_search_index, reply_start_index
 from otaku.backend.story.play import CallPiece as CallPiece
 from otaku.backend.story.play import Declined as Declined
 from otaku.backend.story.play import EmptyReply as EmptyReply
@@ -23,6 +23,7 @@ from otaku.backend.story.play import Landed as Landed
 from otaku.backend.story.play import ProsePiece as ProsePiece
 from otaku.backend.story.play import ReasoningPiece as ReasoningPiece
 from otaku.backend.story.play import submit_line as submit_line
+from otaku.backend.story.settings.services import Layout
 from otaku.backend.story.tools import TOOLS, ToolQuestion, get_tool_label, read_call
 from otaku.backend.story.tools import Actor as Actor
 from otaku.context import syntax, tools
@@ -30,7 +31,6 @@ from otaku.context.assembler import get_join_type
 from otaku.context.prompt import JoinType
 from otaku.context.tools import Prose
 from otaku.store.schema import Message
-from otaku.store.story import Layout
 
 
 @dataclass(frozen=True)
@@ -139,7 +139,7 @@ def update_message(app: App, story_id: int, message_id: int, *, body: str) -> st
         raise Invalid("A message cannot be emptied — undo the exchange instead.")
     stored = get_message(app, story_id, message_id)
     app._store.messages.update(message_id, _with_edges_of(stored.body, body))
-    app._search_index = None
+    forget_search_index(app)
     return "Message edited."
 
 
@@ -190,7 +190,7 @@ def segments(row: Message) -> list[dict[str, object]]:
         elif part.name in TOOLS:
             out.append({"kind": "tool_call", **read_call(part.name, part.text).to_json()})
         else:
-            out.append({"kind": "tool_call", "tool": part.name, "text": part.text})
+            out.append({"kind": "tool_call", "tag": part.name, "text": part.text})
     return out
 
 

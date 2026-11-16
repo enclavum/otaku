@@ -101,11 +101,12 @@ class TestContext:
                 part.provenance.value if hasattr(part, "provenance") else "separator"
                 for part in parts
             ]
-            at = laid.index("pinned_header")
+            # the header is one of otaku's own helper texts, right before the pin
+            at = laid.index("pinned_message") - 1
             assert laid[at - 2 : at + 3] == [
                 "scene",
                 "separator",
-                "pinned_header",
+                "helper",
                 "pinned_message",
                 "separator",
             ]
@@ -126,10 +127,13 @@ class TestContextInjections:
         app.play("I enter the hall.")
         assert app.api.stories.context.get(app.story_id).injections == ()
         app.api.stories.settings.update(
-            app.ensure_story(), "allow_questions", enabled=True, position=InjectionPosition()
+            app.ensure_story(), "questions", enabled=True, values={"position": InjectionPosition()}
         )
         app.api.stories.settings.update(
-            app.ensure_story(), "use_story_reminder", enabled=True, reminder_text="Rain all night."
+            app.ensure_story(),
+            "story_reminder",
+            enabled=True,
+            values={"reminder_text": "Rain all night."},
         )
         report = app.api.stories.context.get(app.story_id)
         facts = [(i.label, i.position, i.position_text) for i in report.injections]
@@ -150,7 +154,9 @@ class TestContextInjections:
         app.play("I enter the hall.")
         app.api.stories.settings.update(app.ensure_story(), "emulate_text_completion", enabled=True)
         assert app.api.stories.context.get(app.story_id).injections == ()
-        app.api.stories.settings.update(app.ensure_story(), "layout", layout=Layout.CANVAS)
+        app.api.stories.settings.update(
+            app.ensure_story(), "layout", values={"layout": Layout.CANVAS}
+        )
         (found,) = app.api.stories.context.get(app.story_id).injections
         assert (found.label, found.position, found.position_text) == (
             "text completion emulation",
@@ -161,7 +167,7 @@ class TestContextInjections:
 
     def test_the_terminal_lists_them_under_the_summary(self, app: App, capsys) -> None:
         app.play("I enter the hall.")
-        app.api.stories.settings.update(app.ensure_story(), "allow_questions", enabled=True)
+        app.api.stories.settings.update(app.ensure_story(), "questions", enabled=True)
         capsys.readouterr()
         app.play("/context")
         out = capsys.readouterr().out

@@ -17,7 +17,7 @@ from otaku.terminal.tty import DIM, ERASE_LINE, RESET, error_line
 
 def wait_extraction(chat: Chat, story_id: int) -> Extraction | None:
     """Wait on a story's forced pass in the foreground, read again every
-    tenth of a second, the worker's progress on one updating (transient,
+    tenth of a second, the extractor agent's progress on one updating (transient,
     self-erasing) line, opened by the model it asks as `/model` spells
     it; the pass as it ended, None when Ctrl+C cancelled it (the cancel
     notice said)."""
@@ -34,7 +34,7 @@ def wait_extraction(chat: Chat, story_id: int) -> Extraction | None:
     try:
         while chat.api.stories.extraction.get(story_id).status == "running":
             time.sleep(0.1)
-            line = chat.api.app.status.get()
+            line = chat.api.app.status.get().agents["extractor"].message
             if line and line != shown:
                 shown = line
                 transient(line)
@@ -71,7 +71,7 @@ def _dossier(chat: Chat, tab: Tab) -> None:
 
 
 def extract(chat: Chat, raw: str) -> None:
-    """Schedule the forced pass, echo the worker's status on one updating
+    """Schedule the forced pass, echo the extractor agent's status on one updating
     line, Ctrl+C cancels; the report prints when the pass is done."""
     story_id = chat.played()
     chat.api.stories.extraction.create(story_id)

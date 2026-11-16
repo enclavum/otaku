@@ -5,7 +5,8 @@ once into a `Prompts` value. The direction commands write their template
 into a turn's `template` verbatim — nothing is filled at write time, so
 the turn keeps the wording this file had when it played; `{name}` and
 `{body}` mark where the turn's own name and text slot in at wire time.
-The lore templates build the memory; `recap_header` carries the finished
+The lore templates build the memory, and the supervisor's ask what a
+reply changed; `recap_header` carries the finished
 scene summaries back into the request, and `pinned_header` opens the
 pinned messages quoted among them; a tool's prompt is sent while the
 tool is switched on, never stored — and is the one text edited from
@@ -109,6 +110,29 @@ class Prompts:
     # A character's rollup over their own journal: their memory, so it keeps
     # the entries' first-person voice.
     journal_history_prompt: str = template("journal_history_prompt", "name", "entries")
+    # What the supervisor is asked after a reply (`agents.supervisor`). The
+    # rules: what to report of the story's state, and in what shape — one
+    # text, whatever the model is shown to judge by.
+    supervisor_rules_prompt: str = template("supervisor_rules_prompt")
+    # The question that follows the story as the play sent it, cut where
+    # the state stands: `{current_state}` the state as last tracked —
+    # without it the model reports against nothing — `{new_messages}` the
+    # messages played since, quoted, which it would otherwise never read,
+    # `{clarifications}` and `{task}` the two blocks below, each empty
+    # where it has nothing to say, and `{rules}`, without which it is
+    # asked nothing. The template frames itself out of character.
+    supervisor_full_prompt: str = template(
+        "supervisor_full_prompt", "current_state", "new_messages", "clarifications", "task", "rules"
+    )
+    # The questions the supervisor asked over the same messages and the
+    # author answered, `{clarifications}` the pairs — sent only when a call
+    # is asked again with them.
+    supervisor_clarifications_prompt: str = template(
+        "supervisor_clarifications_prompt", "clarifications"
+    )
+    # What the author asks the supervisor to keep track of besides, the
+    # story's own words (`{task}`) — sent only where the story has some.
+    supervisor_task_prompt: str = template("supervisor_task_prompt", "task")
     # A library card written from its pictures, every one riding the request;
     # `{name}` the card's name, empty while it has none of its own yet, and
     # not required: a template may leave the naming to the model.
@@ -123,7 +147,7 @@ class Prompts:
     # on for the story — bare in the system message, inside the OOC enclosure
     # in chat — so neither carries an enclosure of its own.
     tool_questions_prompt: str = template("tool_questions_prompt")
-    tool_assistant_notes_prompt: str = template("tool_assistant_notes_prompt")
+    tool_notes_prompt: str = template("tool_notes_prompt")
     tool_system_info_prompt: str = template("tool_system_info_prompt")
     tool_web_search_prompt: str = template("tool_web_search_prompt")
     # What a tool's RESULT is framed as, as the model reads it: the tool

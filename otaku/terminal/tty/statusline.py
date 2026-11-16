@@ -1,14 +1,15 @@
 """The status row: the one line the terminal keeps on its bottom row —
 what the reply streaming is doing or how the last one ended, what the
-background worker is doing, the page served beside the chat, and how
-full the next request is — composed and painted here alone, for the two
-places it is drawn, so the two never differ.
+extractor agent is doing, the background agents at work, the page
+served beside the chat, and how full the next request is — composed and
+painted here alone, for the two places it is drawn, so the two never
+differ.
 
 While the prompt is up the row is the prompt's own bottom toolbar
 (`fragments`, which the prompt asks for). prompt_toolkit's toolbar only
 exists while its prompt application is running, so it vanishes the
 moment a line is sent — which is exactly when a reply streams, a command
-prints, and the background worker is most likely to still be running (a
+prints, and the background agents are most likely to still be running (a
 pass in flight is no longer cancelled by submitting). For that gap the
 same line is pinned to the bottom row (`pinned`).
 
@@ -38,13 +39,14 @@ import shutil
 import sys
 import threading
 import time
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Mapping
 from typing import TextIO
 
 from prompt_toolkit.formatted_text import StyleAndTextTuples
 
 from otaku.console.banner import link_ends
 from otaku.formatting import truncate
+from otaku.terminal.api import AgentState, AgentStatus
 from otaku.terminal.tty import (
     DIM,
     ERASE_LINE,
@@ -81,26 +83,27 @@ _NOTE_SECONDS = 1.0
 
 class StatusLine:
     """The status row over the facts it shows, each read when it is drawn:
-    `worker`, the background worker's line; `fill`, how full the next
-    request is ("85% of 128K", "" while unknown); `served_at`, where the
-    page beside the chat is served ("" for nowhere); `last_note`, what the
+    `agents`, what the background agents are doing, by name — the
+    extractor agent's line, and which of them work; `fill`, how full the
+    next request is ("85% of 128K", "" while unknown); `served_at`, where
+    the page beside the chat is served ("" for nowhere); `last_note`, what the
     last reply ended on, under the prompt in story mode. Long-lived: the
     REPL builds one per session. The prompt's toolbar draws `fragments`;
     `pinned()` holds the bottom row while no prompt runs and `hand_over()`
     gives it to the prompt opening, `set_note` says what the reply
-    streaming is doing there, and `refresh()` (safe from the worker
+    streaming is doing there, and `refresh()` (safe from the agents'
     thread) is a no-op whenever the row isn't held."""
 
     def __init__(
         self,
         *,
-        worker: Callable[[], str],
+        agents: Callable[[], Mapping[str, AgentStatus]],
         fill: Callable[[], str],
         served_at: Callable[[], str],
         last_note: Callable[[], str],
         waiting_to_wrap: Callable[[], bool],
     ) -> None:
-        self._worker = worker
+        self._agents = agents
         self._fill = fill
         self._served_at = served_at
         self._last_note = last_note
@@ -216,7 +219,7 @@ class StatusLine:
         self.refresh()
 
     def refresh(self) -> None:
-        """Repaint. Safe to call from the worker thread, and a no-op when
+        """Repaint. Safe to call from the agents' thread, and a no-op when
         the row isn't held — the same callback serves the prompt toolbar."""
         with self._lock:
             if not self._open:
@@ -252,17 +255,21 @@ class StatusLine:
             self.refresh()
 
     def _line(self, width: int, note: str) -> str:
-        return _render(self._worker(), self._right_part(width), width, note)
+        agents = self._agents()
+        at_work = [name for name, agent in agents.items() if agent.state is AgentState.RUNNING]
+        return _render(agents["extractor"].message, self._right_part(width, at_work), width, note)
 
-    def _right_part(self, width: int) -> str:
+    def _right_part(self, width: int, at_work: list[str]) -> str:
         """The row's right, three cells set apart by vertical lines, both
-        always drawn: what the reply streaming is doing, cut first where
+        always drawn: what the reply streaming is doing — or, while it
+        says nothing there, the background agents at work — cut first where
         the row is short; the page served, where it is; how full the next
         request is. The last two keep fixed widths, blank while there is
         nothing to show, so the lines stand still."""
         mark = f"{_SERVING_DOT} {_SERVING_LABEL}" if self._served_at() else ""
         cells = f" | {mark:<{_SERVING_WIDTH}} | {self._fill():>{_FILL_WIDTH}}"
-        return truncate(self._note, max(0, width - 2 - len(cells))) + cells
+        note = self._note or " · ".join(at_work)
+        return truncate(note, max(0, width - 2 - len(cells))) + cells
 
     def _pieces(self, line: str) -> list[tuple[str, str]]:
         """The line cut into its pieces, each with its paint (`_paints`):
@@ -312,15 +319,15 @@ class StatusLine:
 
 
 def _render(status: str, aside: str = "", width: int = 0, note: str = "") -> str:
-    """The line's text: `note`, then what the background worker is doing,
+    """The line's text: `note`, then what the extractor agent is doing,
     either blank when idle, and `aside` against the right edge of `width`
     columns, the words on the left giving way where both do not fit. The
     last column stays empty, so the row never wraps. ONE owner, because
     the prompt toolbar and the pinned row draw the same line on the same
     terminal row, and any difference between them shows up as the line
     twitching the moment a reply starts streaming."""
-    worker = f"{_LABEL}{status}" if status else ""
-    left = f" {note}" + (f" ·{worker}" if worker else "") if note else worker
+    doing = f"{_LABEL}{status}" if status else ""
+    left = f" {note}" + (f" ·{doing}" if doing else "") if note else doing
     room = width - 1
     if not aside or room <= len(aside):
         return left[: max(0, room)] if width else left

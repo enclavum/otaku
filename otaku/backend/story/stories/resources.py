@@ -29,6 +29,7 @@ from otaku.backend.story.lore.resources import (
 from otaku.backend.story.messages import services as domain_messages
 from otaku.backend.story.messages.resources import MessagesResource
 from otaku.backend.story.messages.schemas import PlayEvent, as_events
+from otaku.backend.story.settings import services as domain_settings
 from otaku.backend.story.settings.resources import StorySettingsResource
 from otaku.backend.story.stories import services as domain_stories
 from otaku.backend.story.stories.schemas import Question, Story, StorySummary
@@ -253,8 +254,8 @@ def _story(app: App, record: StoryRecord) -> Story:
         layout=layout,
         mode=layout.mode,
         next_join=domain_messages.next_join(record.newest, layout),
-        completion_type=facts.completion_type(layout),
-        can_attach=facts.can_attach(layout),
+        completion_type=layout.completion_type(facts.can_complete_text),
+        can_attach=domain_settings.can_attach(facts, layout),
         question=Question(asked.text, asked.question, asked.options) if asked else None,
         shown_tools=record.shown_tools,
         can_revert=record.can_revert,

@@ -2,7 +2,7 @@
 resources, over the App (`app.core.services`): the running otaku
 (`AppResource`), its version, what its launch had to say, and the
 model each role asks, the writing one — the model in use — read with
-what it can do; the background worker's one line (`StatusResource`);
+what it can do; what it is doing in the background (`StatusResource`);
 and what is said, written down by the model saved for dictation
 (`DictationResource`). The reads ask nothing across the wire; how a
 model is switched and pinned is the domain's (`app.providers.services`)."""
@@ -16,6 +16,7 @@ from otaku import __version__
 from otaku.backend.app.core import services as domain_core
 from otaku.backend.app.core.schemas import (
     AppInfo,
+    AppStatus,
     Dictation,
     DictationCheck,
     LaunchFacts,
@@ -28,7 +29,7 @@ from otaku.backend.app.models import services as domain_models
 from otaku.backend.app.providers import services as domain_providers
 from otaku.backend.base import UNCHANGED, Changed, Resource, Unchanged, any_thread
 from otaku.backend.errors import Invalid
-from otaku.backend.story.settings.services import StorySettingLayout
+from otaku.backend.story.settings import services as domain_settings
 from otaku.settings.state import ModelRef, ModelRole
 
 
@@ -65,7 +66,9 @@ class AppResource(Resource):
                     context_window=row.context_window if row is not None else None,
                     capabilities=row.capabilities if row is not None else None,
                     can_complete_text=model_facts.can_complete_text,
-                    can_attach=model_facts.can_attach(StorySettingLayout.default_layout),
+                    can_attach=domain_settings.can_attach(
+                        model_facts, domain_settings.StorySettingLayout.default_layout
+                    ),
                 )
                 if model_facts.model is not None
                 else None
@@ -132,13 +135,14 @@ class DictationResource(Resource):
 
 
 class StatusResource(Resource):
-    """/app/status — the background worker's one line."""
+    """/app/status — what the app is doing in the background."""
 
     @any_thread
-    def get(self) -> str:
-        """The worker's one-line account; "" when idle. Safe from any
-        thread."""
-        return domain_core.get_status(self._app)
+    def get(self) -> AppStatus:
+        """What the app is doing in the background: each agent, by its
+        name, whether it is at work and its status line — one snapshot.
+        Safe from any thread."""
+        return AppStatus(agents=domain_core.get_agent_statuses(self._app))
 
 
 def _listed_model(app: App, model: ModelRef) -> ListedModel:

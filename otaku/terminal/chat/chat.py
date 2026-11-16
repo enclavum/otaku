@@ -102,7 +102,7 @@ class Chat:
         # reading the same channels, so the line never twitches at the
         # streaming handoff.
         self.status_line = StatusLine(
-            worker=self.api.app.status.get,
+            agents=lambda: self.api.app.status.get().agents,
             fill=lambda: self.context_fill,
             served_at=lambda: self.server.address if self.server is not None else "",
             last_note=lambda: self.status_note,
@@ -163,7 +163,7 @@ class Chat:
             made = self.api.stories.create()
             if self.draft_layout is not None:
                 self.api.stories.settings.update(
-                    made.value.id, LAYOUT_SETTING, layout=self.draft_layout
+                    made.value.id, LAYOUT_SETTING, values={"layout": self.draft_layout}
                 )
             self.land(made.value.id)
         assert self.story_id is not None

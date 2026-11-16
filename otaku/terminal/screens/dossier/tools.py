@@ -4,6 +4,7 @@ panel beside: the notes' display, a reminder's text, a setting's
 instructions (its prompt), the web search key, and last where its text
 rides. Every change is written at once, through the door."""
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Literal
 
@@ -17,7 +18,6 @@ from otaku.terminal.screens.base import (
 from otaku.terminal.screens.dossier.base import DossierBase
 
 ToolFieldKind = Literal["display", "reminder", "prompt", "key", "position"]
-
 
 # The kinds that are a text to edit: a reminder where it is read, a
 # prompt over the whole panel, the web search key typed over its standing.
@@ -44,43 +44,38 @@ class _ToolField:
 # the same table (`web/static/js/screens/tools.js`). A setting without a caption
 # is not drawn: nothing here could say what it is for.
 _ABOUT: dict[str, str] = {
-    "allow_questions": (
+    "questions": (
         "The narrator may ask you something directly and wait for an answer before going on."
     ),
-    "allow_web_search": "The narrator may look something up on the internet.",
-    "allow_system_info": "The narrator may ask for local system facts.",
-    "allow_assistant_notes": (
+    "web_search": "The narrator may look something up on the internet.",
+    "system_info": "The narrator may ask for local system facts.",
+    "notes": (
         "The narrator may keep a short note to itself between turns, never played into the story."
     ),
-    "use_story_reminder": "Injected into this story with every reply.",
-    "use_shared_reminder": "Injected into the story with every reply, common across stories.",
+    "story_reminder": "Injected into this story with every reply.",
+    "shared_reminder": "Injected into the story with every reply, common across stories.",
     "emulate_text_completion": (
         "Only in the story mode. The narrator is told to continue the text from where it "
         "ends, as a text completion would, instead of answering it."
     ),
 }
 
-
 # A caption's bold opening, where it has one: the words the caption
 # starts with, drawn bold.
 _LEAD: dict[str, str] = {"emulate_text_completion": "Only in the story mode."}
 
-
 # The settings that open a group: the list draws a blank row before
 # each, after the first row — the tools, then the reminders, then the
 # canvas's own.
-_OPENS_GROUP = frozenset({"use_story_reminder", "emulate_text_completion"})
-
+_OPENS_GROUP = frozenset({"story_reminder", "emulate_text_completion"})
 
 # The one setting whose text is not the story's: every story is sent the
 # same reminder, read and written through its own operations.
-SHARED_REMINDER = "use_shared_reminder"
-
+SHARED_REMINDER = "shared_reminder"
 
 # The one setting with a key under it: the web search key, every
 # story's, read and written through its own operations.
-_WEB_SEARCH = "allow_web_search"
-
+_WEB_SEARCH = "web_search"
 
 # A checkbox, as a row draws it.
 _CHECKED, _UNCHECKED = "[x]", "[ ]"
@@ -113,19 +108,27 @@ class ToolsTab(DossierBase):
         sends a prompt, a row that opens it; and last, for one that injects, where
         its text rides — each reading as the setting stands now."""
         rows: list[_ToolField] = []
-        if setting.display_notes is not None:
-            rows.append(_ToolField("display", "display notes", _checkbox(setting.display_notes)))
+        values = setting.values
+        if "display_notes" in values:
+            box = _checkbox(values["display_notes"].value)
+            rows.append(_ToolField("display", "display notes", box))
         if setting.name == SHARED_REMINDER:
             rows.append(_ToolField("reminder", "shared text", self.shared_text))
-        elif setting.reminder_text is not None:
-            rows.append(_ToolField("reminder", "reminder text", setting.reminder_text))
+        elif "reminder_text" in values:
+            rows.append(_ToolField("reminder", "reminder text", values["reminder_text"].value))
         if setting.name in self.prompts:
             rows.append(_ToolField("prompt", "instructions", self.prompts[setting.name]))
         if setting.name == _WEB_SEARCH:
             rows.append(_ToolField("key", "web search key", self._key_text()))
-        if setting.injection_position is not None:
-            rows.append(_ToolField("position", "depth", setting.injection_position.text))
+        if "position" in values:
+            rows.append(_ToolField("position", "depth", values["position"].value.text))
         return rows
+
+    def _places(self) -> tuple[InjectionPosition, ...]:
+        """The places the text of the setting under the cursor may ride,
+        as its depth offers them; none where it rides nowhere."""
+        position = self.settings[self.cursor].values.get("position")
+        return position.choices if position is not None else ()
 
     def _key_text(self) -> str:
         """Where the web search key stands, as its field reads — never
@@ -195,7 +198,6 @@ class ToolsTab(DossierBase):
             return [(style, f"{f.label}:")]
         if not self.choosing:
             return [(style, f"{f.label}: {f.text}")]
-        setting = self.settings[self.cursor]
         return [
             ("class:preview.body", f"{f.label}:"),
             *(
@@ -203,7 +205,7 @@ class ToolsTab(DossierBase):
                     "class:row.selected" if i == self.choice else "class:preview.body",
                     f"  {p.text}",
                 )
-                for i, p in enumerate(setting.allowed_positions)
+                for i, p in enumerate(self._places())
             ),
         ]
 
@@ -262,7 +264,12 @@ class ToolsTab(DossierBase):
             return
         f = self._tool_field()
         if f is not None and f.kind == "display":
-            self._write_setting(setting, display_notes=not setting.display_notes)
+            self._toggle_display(setting)
+
+    def _toggle_display(self, setting: StorySetting) -> None:
+        """The notes' display switch, turned over."""
+        shown = setting.values["display_notes"].value
+        self._write_setting(setting, values={"display_notes": not shown})
 
     def _forget_key(self) -> None:
         """Delete on the web search key's field, outside the editor:
@@ -292,10 +299,10 @@ class ToolsTab(DossierBase):
             return
         setting = self.settings[self.cursor]
         if f.kind == "display":
-            self._write_setting(setting, display_notes=not setting.display_notes)
+            self._toggle_display(setting)
         elif f.kind == "position":
-            places = setting.allowed_positions
-            at = setting.injection_position
+            places = self._places()
+            at = setting.values["position"].value
             self.choice = places.index(at) if at in places else 0
             self.choosing = True
         else:
@@ -308,29 +315,25 @@ class ToolsTab(DossierBase):
         if not confirm:
             return
         setting = self.settings[self.cursor]
-        self._write_setting(setting, position=setting.allowed_positions[self.choice])
+        self._write_setting(setting, values={"position": self._places()[self.choice]})
 
     def _write_setting(
         self,
         setting: StorySetting,
         *,
         enabled: bool | None = None,
-        position: InjectionPosition | None = None,
-        display_notes: bool | None = None,
-        reminder_text: str | None = None,
+        values: Mapping[str, object] | None = None,
     ) -> None:
-        """One field of one setting through `api.stories.settings`. Nothing
-        it says is shown — the row shows where the setting now stands,
-        once the tab has read the story again; a refusal is kept in
-        `notice`, drawn nowhere."""
+        """One field of one setting through `api.stories.settings` — its
+        switch, or a value by its name. Nothing it says is shown — the
+        row shows where the setting now stands, once the tab has read
+        the story again; a refusal is kept in `notice`, drawn nowhere."""
         try:
             self.api.stories.settings.update(
                 self.story_id,
                 setting.name,
                 enabled=UNCHANGED if enabled is None else enabled,
-                position=UNCHANGED if position is None else position,
-                display_notes=UNCHANGED if display_notes is None else display_notes,
-                reminder_text=UNCHANGED if reminder_text is None else reminder_text,
+                values=UNCHANGED if values is None else values,
             )
         except Refused as e:
             self.notice = str(e)

@@ -141,7 +141,7 @@ export. A check before a write is the write asked to validate only
 `?validate_only=true`).
 
 A frontend touches the `App` for its life and its channels alone
-(`start_worker`, `note_typing`, `note_submission`, `record_crash`, and
+(`start_agents`, `note_typing`, `record_crash`, and
 `run` for several calls as one unit on its thread) and asks everything
 else through the facade. The cli holds one channel more,
 `check_for_update`, handing in the one network ask the backend never
@@ -195,6 +195,12 @@ of its files reads that file first:
   model in use and the extraction pin, the three migration frameworks.
 - `data.md` — the data model, a message's pictures, the store's
   conventions.
+- `agents.md` — the runner that names no agent, what an agent declares,
+  an agent's name against the process's word.
+- `supervisor.md` — the one request a machine serves at a time, the
+  play's request cut and never assembled again, the answer as changes
+  and the state made of it, the question to the author, what a reader
+  meets.
 - `tests.md` — what a test may assert, the two suites, the markers.
 
 A rule belongs in this file when every session needs it, and in an
@@ -226,8 +232,8 @@ home.
 User-facing printed messages start with a capital letter, but for a
 sentence that opens with the product's name, which keeps it lowercase
 ("otaku is down"). Deliberately lowercase too: the `otaku: …` stderr
-warnings (the Unix `program: message` convention), system-log lines,
-the transient status-line fragments a worker updates in place, and the
+warnings (the Unix `program: message` convention), system- and agents-log lines,
+the transient status-line fragments an agent updates in place, and the
 dim `[ … ]` report blocks beside a turn (the stats line's family).
 
 ## Module conventions

@@ -27,7 +27,7 @@ declares:
   hook; no prompt_toolkit code is patched.
 - `tty.ask`: the same two queries (OSC 11, DSR 6) written to xterm.js,
   which answers both for real; only the termios posture is replaced.
-- Threads: Pyodide cannot start any. The worker runs its forced passes
+- Threads: Pyodide cannot start any. The agents run their forced passes
   inline (`/extract` and `/import` wait on them anyway), the spinner
   becomes one static frame, the model picker's fire-once threads run
   synchronously, the completion's relay — a pump thread, for a cancel
@@ -39,7 +39,6 @@ declares:
 import asyncio
 import builtins
 import codecs
-import contextlib
 import re
 import sys
 import threading
@@ -549,8 +548,7 @@ def _build_demo_client():
 def _patch_threads() -> None:
     import otaku.terminal.chat.stream as chat_stream
     import otaku.terminal.screens.models as screens_models
-    from otaku.agents import Worker
-    from otaku.agents.extraction import Extractor, PassResult, Report
+    from otaku.agents.runner import AgentRunner
     from otaku.backend.app.thread import AppThread
     from otaku.providers import smoothing
     from otaku.providers.registry import Registry
@@ -598,52 +596,26 @@ def _patch_threads() -> None:
     # call runs where it is made (`AppThread`), on the demo's one thread.
     AppThread.start = lambda self: None  # type: ignore[method-assign]
 
-    # The worker's two daemon threads cannot start; the demo never
+    # The agents' thread cannot start; the demo never
     # schedules idle passes (lore_enabled=False), and a FORCED pass —
     # /extract, /import — runs inline, which is exactly what their
-    # foreground waits want. The body mirrors Worker._loop's one-job arc.
+    # foreground waits want: the runner's own one-job arc, claimed and
+    # run where it is submitted.
+    real_submit = AgentRunner.submit
+
     def demo_start(self) -> None:
         pass
 
-    def demo_schedule(self, job, *, now: bool = False) -> None:
-        if not now:
-            return
-        self._abort = threading.Event()
-        self._deferred = threading.Event()
-        result = PassResult.FAILED
-        report = Report()
-        store = None
-        try:
-            try:
-                store = self._store_factory()
-                client = self._providers.get(job.provider)
-                extractor = Extractor(
-                    store,
-                    client,
-                    job.model,
-                    job.story_id,
-                    extraction_settings=job.extraction_settings,
-                    cancel=self._abort,
-                    progress=lambda line: None,
-                    log=self._log.record,
-                )
-                result, report = extractor.run(force=job.force)
-            except Exception as e:
-                with contextlib.suppress(Exception):
-                    self._log.record(
-                        f"extraction crashed (story {job.story_id}): {type(e).__name__}"
-                    )
-                    if self._errors is not None:
-                        self._errors.record(f"lore pass (story {job.story_id})", e)
-            if job.on_done is not None:
-                with contextlib.suppress(Exception):
-                    job.on_done(result, report)
-        finally:
-            if store is not None:
-                store.close()
+    def demo_submit(self, job, *, now: bool = False):
+        future = real_submit(self, job, now=now)
+        if now:
+            with self._cond:
+                claimed = self._claim((self._agent_of(job).name, job.key))
+            self._run_job(*claimed)
+        return future
 
-    Worker.start = demo_start
-    Worker.schedule = demo_schedule
+    AgentRunner.start = demo_start
+    AgentRunner.submit = demo_submit
 
     # The completion's relay pumps a stream on a thread of its own so a
     # cancel can cut a request mid-wait (`providers.smoothing`); the
@@ -690,7 +662,7 @@ def _patch_threads() -> None:
 def _seed_home_folder(root: Path) -> None:
     """What scenarios/support/harness.py seeds, minus the HTTP server:
     one scripted provider, smoothing off (the pacing is the script's),
-    idle extraction off (a browser tab has no worker thread to run it —
+    idle extraction off (a browser tab has no thread for the agents to run it on —
     /extract is the demo's door), samples on."""
     from otaku.backend.app.paths import Paths
     from otaku.settings import config as config_file

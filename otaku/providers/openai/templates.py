@@ -70,7 +70,6 @@ class TextTemplate:
 # continues any text.
 PLAIN = TextTemplate("plain", user=("", "\n\n"), model=("", ""))
 
-
 TEXT_TEMPLATES: dict[str, TextTemplate] = {
     template.name: template
     for template in (
