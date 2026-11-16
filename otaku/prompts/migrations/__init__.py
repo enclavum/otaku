@@ -7,17 +7,23 @@ named as its template's (`prompts.file_of`) with the version it shipped
 in appended — `framing_card-0.7.0.txt` — and frozen from that release's
 tag (the DB steps' convention) when a change to its template lands; the
 refreshes are built from this folder, every one straight to the current
-text, so their order is free. Convergent like the settings' own
-migrations (`settings.migrations`), and run by the launch beside them.
+text, so their order is free. Last, every template still written in the
+single braces of before 0.11.0 has its names moved to the double ones
+(`rewrite_names`) — an edited one included, and a shipped one whose text
+changed in nothing else, so it needs no frozen file. Convergent like the
+settings' own migrations (`settings.migrations`), and run by the launch
+beside them.
 """
 
+import re
+import tomllib
 from collections.abc import Mapping
 from importlib.resources import files
 from pathlib import Path
 from types import MappingProxyType
 
 from otaku.formatting import toml_string
-from otaku.prompts import DEFAULTS, file_of, read_template
+from otaku.prompts import DEFAULTS, PLACEHOLDERS, file_of, read_template, with_prompt
 from otaku.settings.migrations.surgery import Migration, update_settings_file
 
 # Keys a release renamed, old → new, applied before the refreshes, whose
@@ -47,16 +53,20 @@ def _superseded() -> dict[tuple[str, str], str]:
 
 # Every superseded shipped text, by its key and the version it shipped in.
 PAST: Mapping[tuple[str, str], str] = MappingProxyType(_superseded())
+# A name in the single braces of before 0.11.0, none of a double brace's.
+_OLD_NAME = re.compile(r"(?<!\{)\{(\w+)\}(?!\})")
 
 
 def migrate(prompts_path: Path, backups_dir: Path) -> bool:
     """prompts.toml brought up to date in one committed edit — the keys
-    renamed, then every superseded text it still holds refreshed to the
-    current built-in. Returns whether the file changed."""
+    renamed, every superseded text it still holds refreshed to the current
+    built-in, then every template still in single braces moved to the
+    double. Returns whether the file changed."""
     changes = [rename_template(old, new) for old, new in _RENAMED]
     changes += [
         refresh_template(key, stale, DEFAULTS[key]) for (key, _), stale in sorted(PAST.items())
     ]
+    changes += [rewrite_names(key) for key in DEFAULTS]
     return update_settings_file(prompts_path, backups_dir, changes)
 
 
@@ -90,3 +100,60 @@ def refresh_template(key: str, stale: str, current: str) -> Migration:
         return text.replace(f"{key} = {toml_string(stale)}", f"{key} = {toml_string(current)}")
 
     return apply
+
+
+def rewrite_names(key: str) -> Migration:
+    """`key`'s template, as a file written before 0.11.0 holds it, in the
+    double braces: each name the key reads moved from `{name}` to
+    `{{name}}`, every other brace left as the text it was — a card's
+    template every name, the card's fields being its own. A card's line
+    naming one name but its character's was left out where that came up
+    empty, so it is kept by an `{{#if}}` of its own now; a line naming
+    several is moved as it is. A template holding a double brace is
+    current already, and left as it stands."""
+
+    def apply(text: str) -> str:
+        try:
+            value = tomllib.loads(text).get(key)
+        except tomllib.TOMLDecodeError:
+            return text
+        if not isinstance(value, str) or "{{" in value:
+            return text
+        known = PLACEHOLDERS[key]
+        rewritten = _card_rewritten(value) if known is None else _rewritten(value, known)
+        if rewritten == value:
+            return text
+        after = with_prompt(text, key, rewritten)
+        # Kept only where the file reads back with the key at its new value:
+        # TOML of a hand's the line-wise edit misread is left as it was.
+        try:
+            kept = tomllib.loads(after).get(key) == rewritten
+        except tomllib.TOMLDecodeError:
+            kept = False
+        return after if kept else text
+
+    return apply
+
+
+def _rewritten(value: str, known: frozenset[str]) -> str:
+    """`value` with the names in `known` moved to the double braces."""
+    return _OLD_NAME.sub(
+        lambda found: "{{" + found.group(1) + "}}" if found.group(1) in known else found.group(0),
+        value,
+    )
+
+
+def _card_rewritten(value: str) -> str:
+    """A card's template in the double braces, each line naming one name
+    but `name` inside an `{{#if}}` on it, the whole line one block — a
+    line that renders nothing goes with its line end."""
+    out: list[str] = []
+    for line in value.split("\n"):
+        named = set(_OLD_NAME.findall(line))
+        moved = _OLD_NAME.sub(r"{{\1}}", line)
+        if len(named) != 1 or "name" in named:
+            out.append(moved)
+            continue
+        (field,) = named
+        out.append("{{#if " + field + "}}" + moved + "{{/if}}")
+    return "\n".join(out)

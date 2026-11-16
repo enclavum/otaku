@@ -33,9 +33,9 @@ from otaku.context.syntax import DIRECTIONS, INLINERS, read, roll_dice, shown, s
 from otaku.store.schema import Message
 
 # What a v2 turn stores: the template, placeholders intact.
-ME = "<<{name} speaks>>\n{body}"
-YOU = "<<now play {name}>>"
-OOC = "<<aside: {body}>>"
+ME = "<<{{name}} speaks>>\n{{body}}"
+YOU = "<<now play {{name}}>>"
+OOC = "<<aside: {{body}}>>"
 
 
 def wire(body: str, template: str | None, *, is_last: bool) -> str:
@@ -356,14 +356,14 @@ class TestPromptToWire:
         assert got == "<<Elara speaks>>\nI step in."
 
     def test_a_framing_without_a_body_slot_leads_by_a_blank_line(self) -> None:
-        got = wire("/me Elara: I bow.", "<<{name} speaks>>", is_last=True)
+        got = wire("/me Elara: I bow.", "<<{{name}} speaks>>", is_last=True)
         assert got == "<<Elara speaks>>\n\nI bow."
 
     def test_a_direction_without_a_framing_sends_its_text_alone(self) -> None:
         assert wire("/ooc What genre?", None, is_last=True) == "What genre?"
 
-    def test_the_framings_other_braces_stay_literal(self) -> None:
-        assert wire("/ooc hi", "<<{mood}: {body}>>", is_last=True) == "<<{mood}: hi>>"
+    def test_the_framings_single_braces_stay_literal(self) -> None:
+        assert wire("/ooc hi", "<<{mood}: {{body}}>>", is_last=True) == "<<{mood}: hi>>"
 
     def test_a_bodyless_command_sends_its_framing_alone(self) -> None:
         assert wire("/you Elara", YOU, is_last=True) == "<<now play Elara>>"
@@ -373,7 +373,7 @@ class TestPromptToWire:
         assert got == "<<aside: What genre?>>"
 
     def test_a_chapter_slots_its_title_into_the_template(self) -> None:
-        got = wire("/chapter The Flood", '<<chapter "{body}">>', is_last=True)
+        got = wire("/chapter The Flood", '<<chapter "{{body}}">>', is_last=True)
         assert got == '<<chapter "The Flood">>'
 
     def test_the_name_comes_from_the_line_not_the_cast(self) -> None:
@@ -384,7 +384,7 @@ class TestPromptToWire:
 
     def test_an_edited_away_command_drops_its_template(self) -> None:
         # The browser edit can strip a row's leading command; the framing
-        # goes with it — never a literal `{name}` on the wire. A v1
+        # goes with it — never a framing naming no one on the wire. A v1
         # framing, its name baked in and no placeholder, still joins.
         assert wire("Just prose now.", ME, is_last=True) == "Just prose now."
         v1 = "((OOC: The user writes as Elara.))\n{body}"
@@ -411,7 +411,7 @@ class TestPromptToWire:
 
     def test_a_spent_cue_leaves_no_trace_on_a_bodyless_line(self) -> None:
         # Empty parts drop: no dangling space where the cue was.
-        got = wire("/you Elara /cue whisper", "<<play {name}. {body}>>", is_last=False)
+        got = wire("/you Elara /cue whisper", "<<play {{name}}. {{body}}>>", is_last=False)
         assert got == "<<play Elara.>>"
 
     def test_the_first_inliner_owns_the_rest_of_the_line(self) -> None:
@@ -434,24 +434,24 @@ class TestPromptToWire:
     def test_an_unknown_command_goes_out_verbatim(self) -> None:
         assert wire("/shrug at it", None, is_last=True) == "/shrug at it"
 
-    def test_the_writers_own_braces_are_never_placeholders(self) -> None:
-        # {name} fills into the TEMPLATE before the text joins it, and the
-        # text is never scanned again — typed braces survive literally.
-        got = wire("/me Elara: I read {name} aloud.", ME, is_last=True)
-        assert got == "<<Elara speaks>>\nI read {name} aloud."
-        got = wire("/me Elara: literally {body} here", ME, is_last=True)
-        assert got == "<<Elara speaks>>\nliterally {body} here"
+    def test_the_writers_own_braces_are_never_tags(self) -> None:
+        # The text fills the TEMPLATE and is never read for tags again —
+        # typed braces survive literally.
+        got = wire("/me Elara: I read {{name}} aloud.", ME, is_last=True)
+        assert got == "<<Elara speaks>>\nI read {{name}} aloud."
+        got = wire("/me Elara: literally {{body}} here", ME, is_last=True)
+        assert got == "<<Elara speaks>>\nliterally {{body}} here"
 
     def test_a_you_hint_slots_into_the_templates_body(self) -> None:
-        got = wire("/you Elara: be cold", "<<play {name}. {body}>>", is_last=False)
+        got = wire("/you Elara: be cold", "<<play {{name}}. {{body}}>>", is_last=False)
         assert got == "<<play Elara. be cold>>"
 
     def test_a_bare_you_takes_the_empty_slot_and_its_space_out(self) -> None:
-        # So a template ending "… {body}))" sends, bare, the exact wire it
+        # So a template ending "… {{body}}))" sends, bare, the exact wire it
         # sent before the slot existed.
-        got = wire("/you Elara", "<<play {name}. {body}>>", is_last=False)
+        got = wire("/you Elara", "<<play {{name}}. {{body}}>>", is_last=False)
         assert got == "<<play Elara.>>"
-        assert wire("/you Elara", "<<play {name}:{body}>>", is_last=False) == "<<play Elara:>>"
+        assert wire("/you Elara", "<<play {{name}}:{{body}}>>", is_last=False) == "<<play Elara:>>"
 
     def test_a_you_hint_without_a_framing_is_still_an_aside(self) -> None:
         # direction is never story
@@ -471,7 +471,7 @@ class TestPromptToWire:
 
     def test_a_you_hint_and_an_inline_aside_share_a_line(self) -> None:
         got = wire(
-            "/you Elara: be cold /ooc keep it brief", "<<play {name}. {body}>>", is_last=False
+            "/you Elara: be cold /ooc keep it brief", "<<play {{name}}. {{body}}>>", is_last=False
         )
         assert got == "<<play Elara. be cold>> ((OOC: keep it brief))"
 
@@ -521,6 +521,32 @@ class TestPromptToWire:
     def test_a_url_spelling_an_inliner_is_prose(self) -> None:
         got = wire("Read https://x.co/ooc now", None, is_last=True)
         assert got == "Read https://x.co/ooc now"
+
+
+class TestRecordedBefore:
+    """A framing recorded in the single braces of before 0.11.0 sends what
+    it sent then: its `{name}` and `{body}` read as the double braces."""
+
+    def test_a_me_line_fills_its_old_framing(self) -> None:
+        got = wire("/me Elara: I bow.", "<<{name} speaks>>\n{body}", is_last=True)
+        assert got == "<<Elara speaks>>\nI bow."
+
+    def test_a_you_hint_takes_its_old_slot_and_a_bare_you_its_space_out(self) -> None:
+        old = "<<play {name}. {body}>>"
+        assert wire("/you Elara: be cold", old, is_last=True) == "<<play Elara. be cold>>"
+        assert wire("/you Elara", old, is_last=True) == "<<play Elara.>>"
+
+    def test_a_roll_frozen_then_sends_its_dice_and_action(self) -> None:
+        frozen = "<<rolled 1d6 = 4 (4)>> {body}"
+        assert wire("/roll 1d6 I go", frozen, is_last=True) == "<<rolled 1d6 = 4 (4)>> I go"
+
+    def test_its_other_single_braces_stay_text(self) -> None:
+        assert wire("/ooc hi", "<<{mood}: {body}>>", is_last=True) == "<<{mood}: hi>>"
+
+    def test_a_framing_holding_a_double_brace_is_current(self) -> None:
+        # a single-brace name beside a double one is text: the framing is
+        # read as it is
+        assert wire("/ooc hi", "<<{name} {{body}}>>", is_last=True) == "<<{name} hi>>"
 
 
 class TestDice:
@@ -601,21 +627,21 @@ class TestDice:
         # The roll rides the frozen template; the body contributes only
         # the action, or nothing — sending the spec again would invite
         # the model to roll it.
-        frozen = "<<rolled 1d20+5 = 19 (14 + 5)>> {body}"
+        frozen = "<<rolled 1d20+5 = 19 (14 + 5)>> {{body}}"
         got = wire("/roll 1d20+5 I search the alcove", frozen, is_last=True)
         assert got == "<<rolled 1d20+5 = 19 (14 + 5)>> I search the alcove"
-        assert wire("/roll 1d20+5", "<<r>> {body}", is_last=True) == "<<r>>"
+        assert wire("/roll 1d20+5", "<<r>> {{body}}", is_last=True) == "<<r>>"
 
     def test_an_inliner_still_closes_a_roll_line(self) -> None:
-        got = wire("/roll 1d6 I go /ooc really?", "<<r>> {body}", is_last=True)
+        got = wire("/roll 1d6 I go /ooc really?", "<<r>> {{body}}", is_last=True)
         assert got == "<<r>> I go ((OOC: really?))"
 
     def test_freeze_bakes_the_roll_into_the_template(self) -> None:
         frame = read("/roll 2d6+1 I strike.")
         assert frame.note == ""  # nothing rolled until the record freezes it
-        frozen = frame.freeze_template("[{dice}] {body}")
-        assert frozen is not None and frozen.endswith("] {body}")
-        rolled = frozen[1 : -len("] {body}")]
+        frozen = frame.freeze_template("[{{dice}}] {{body}}")
+        assert frozen is not None and frozen.endswith("] {{body}}")
+        rolled = frozen[1 : -len("] {{body}}")]
         total = int(rolled.split(" = ", 1)[1].split(" ", 1)[0])
         assert rolled.startswith("2d6+1 = ")
         assert 3 <= total <= 13

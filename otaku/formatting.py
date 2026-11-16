@@ -264,16 +264,6 @@ def parse_json_object(text: str) -> dict[str, object]:
     return obj
 
 
-def render(template: str, **substitutions: str) -> str:
-    """Fill `{placeholder}`s in ONE pass: only the given names substitute,
-    every other brace stays literal, and substituted text is never
-    rescanned. Rendering cannot fail: an unknown `{word}` is just text."""
-    if not substitutions:
-        return template
-    pattern = "|".join(r"\{" + re.escape(name) + r"\}" for name in substitutions)
-    return re.sub(pattern, lambda m: substitutions[m.group(0)[1:-1]], template)
-
-
 def toml_key(name: str) -> str:
     """A TOML key or table header: bare when it can be, quoted (and
     escaped) otherwise — keys are values too, and one raw control byte

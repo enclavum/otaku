@@ -1,12 +1,14 @@
 """The templates: each built-in filed under its key with the type first
 (`file_of`), read as its file holds it but for the one final newline an
-editor leaves (`read_template`), and every one a field of `Prompts`; and
-the in-app edit of one prompt, its pure half: `with_prompt` is the file's
-text with the key's value replaced whatever it holds, appended where the
-file lacks the key, dropped when emptied; every other key rides along
-untouched, and a key spelled inside another value is not the key. Text
-in, text out — the promise is what the file parses back to, so the cases
-compare values, never the spelling."""
+editor leaves (`read_template`), and every one a field of `Prompts` —
+well formed, holding every name its key requires and reading no name
+its key does not fill (`PLACEHOLDERS`); and the in-app edit of one
+prompt, its pure half: `with_prompt` is the file's text with the key's
+value replaced whatever it holds — in either kind of triple quotes —
+appended where the file lacks the key, dropped when emptied; every other
+key rides along untouched, and a key spelled inside another value is not
+the key. Text in, text out — the promise is what the file parses back
+to, so the cases compare values, never the spelling."""
 
 import tomllib
 from dataclasses import fields
@@ -14,7 +16,8 @@ from importlib.resources.abc import Traversable
 from typing import cast
 
 from otaku.formatting import toml_string
-from otaku.prompts import DEFAULTS, Prompts, file_of, read_template, with_prompt
+from otaku.prompts import DEFAULTS, PLACEHOLDERS, Prompts, file_of, read_template, with_prompt
+from otaku.templating import check, names
 
 QUESTIONS = "tool_questions_prompt"
 
@@ -49,9 +52,20 @@ class TestPrompts:
             (f.name, placeholder)
             for f in fields(Prompts)
             for placeholder in f.metadata["required"]
-            if "{" + placeholder + "}" not in DEFAULTS[f.name]
+            if placeholder not in names(DEFAULTS[f.name])
         ]
         assert lacking == []
+
+    def test_a_built_in_is_well_formed(self) -> None:
+        assert {key: check(text) for key, text in DEFAULTS.items() if check(text)} == {}
+
+    def test_a_built_in_reads_no_name_its_key_does_not_fill(self) -> None:
+        unfilled = {
+            key: names(text) - known
+            for key, text in DEFAULTS.items()
+            if (known := PLACEHOLDERS[key]) is not None and names(text) - known
+        }
+        assert unfilled == {}
 
     def test_the_defaults_are_the_fields_in_their_order(self) -> None:
         assert list(DEFAULTS) == [f.name for f in fields(Prompts)]
@@ -99,6 +113,20 @@ class TestWithPrompt:
     def test_the_edit_is_idempotent(self) -> None:
         once = with_prompt(stub(QUESTIONS, "Ask."), QUESTIONS, "Z")
         assert with_prompt(once, QUESTIONS, "Z") == once
+
+    def test_a_double_quoted_value_a_hand_wrote_is_replaced_whole(self) -> None:
+        value = f"first\n{QUESTIONS} = decoy\nlast"
+        text = f'{QUESTIONS} = """{value}"""\nme_framing = "x"\n'
+        edited = with_prompt(text, QUESTIONS, "Z")
+        assert tomllib.loads(edited) == {QUESTIONS: "Z", "me_framing": "x"}
+
+    def test_one_kind_of_triple_quotes_inside_the_other_is_text(self) -> None:
+        inside = "it says " + "'" * 3 + "\nme_framing = decoy"
+        text = f'extract_prompt = """{inside}"""\n' + stub("me_framing", "x")
+        assert tomllib.loads(with_prompt(text, "me_framing", "Z")) == {
+            "extract_prompt": inside,
+            "me_framing": "Z",
+        }
 
 
 def stub(key: str, value: str) -> str:

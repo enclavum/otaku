@@ -2,10 +2,10 @@ You are a story analyst. Read the scene below — the latest exchange of an
 interactive story — and extract its memory.
 
 Known characters so far (use these exact names when referring to them):
-{cast}
+{{cast}}
 
 Character journals so far — their story to date; continue it, do not restart it:
-{journals}
+{{journals}}
 
 LANGUAGE: write every value you produce — the title, the summary, the entries,
 the states — in the SAME LANGUAGE the scene below is written in: an English
@@ -72,5 +72,5 @@ Rules:
 - Empty lists are fine. JSON only.
 
 SCENE (numbered messages):
-{chunk}
+{{chunk}}
 

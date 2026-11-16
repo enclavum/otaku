@@ -15,6 +15,7 @@ from dataclasses import replace
 from pathlib import PurePath
 from typing import Literal
 
+from otaku import templating
 from otaku.backend.formats.stories import (
     EXPORT_FORMAT_VERSION,
     EXPORT_MARKER,
@@ -205,7 +206,8 @@ def parse_story(text: str) -> ExportedStory | None:
                 body=_unescape(_strip_edges(mbody)),
                 kind=m.group(3) or "dialogue",
                 speaker=speaker,
-                template=template,
+                # One exported before the double braces reads as current.
+                template=templating.migrate(template) if template is not None else None,
                 pinned=bool(m.group(4) or m.group(5)),
             )
         )

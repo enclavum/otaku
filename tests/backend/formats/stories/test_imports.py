@@ -3,7 +3,9 @@
 The document's contract is the round-trip: `parse_story(render_story(x))`
 returns `x` exactly — titles, system, story-so-far, cast with aliases and
 descriptions, scenes with spans, summaries and journals, and messages
-with their kind, pin, speaker, and verbatim template and bodies. A file without
+with their kind, pin, speaker, and verbatim template and bodies — a
+template exported in the single braces of before read as the double
+ones. A file without
 the export marker parses as None; a declared format above the reader's
 raises, while any older or absent one is read.
 
@@ -72,7 +74,7 @@ FULL = ExportedStory(
         ExportedMessage(
             role="user",
             body="Кто здесь?",
-            template="((OOC: The user writes as Кассиан.))\n{body}",
+            template="((OOC: The user writes as Кассиан.))\n{{body}}",
         ),
         ExportedMessage(role="assistant", body="Хороший план.", kind="ooc", pinned=True),
         ExportedMessage(role="user", body="Тишина висела в воздухе.", kind="narration"),
@@ -80,7 +82,7 @@ FULL = ExportedStory(
             role="user",
             body="/chapter The Night",
             kind="chapter",
-            template='((OOC: Chapter "{body}" starts here.))',
+            template='((OOC: Chapter "{{body}}" starts here.))',
         ),
     ),
 )
@@ -145,7 +147,7 @@ class TestRoundTrip:
         assert parse_story(render(bare)) == bare
 
     def test_multiline_framing_survives_verbatim(self) -> None:
-        template = "((OOC: line one.\n\nline two.))\n{body}"
+        template = "((OOC: line one.\n\nline two.))\n{{body}}"
         export = ExportedStory(
             messages=(ExportedMessage(role="user", body="Go.", template=template),)
         )
@@ -267,9 +269,13 @@ class TestMessageHeaders:
         assert (message.speaker, message.template) == ("Рин", None)
 
     def test_a_framing_alone(self) -> None:
-        message = self.parse_one('1 · user · "((OOC: x))\\n{body}"')
+        message = self.parse_one('1 · user · "((OOC: x))\\n{{body}}"')
         assert message.speaker is None
-        assert message.template == "((OOC: x))\n{body}"
+        assert message.template == "((OOC: x))\n{{body}}"
+
+    def test_a_framing_exported_before_reads_in_the_double_braces(self) -> None:
+        message = self.parse_one('1 · user · "((OOC: As {name}.))\\n{body} {mood}"')
+        assert message.template == "((OOC: As {{name}}.))\n{{body}} {mood}"
 
     def test_a_speaker_and_a_template(self) -> None:
         message = self.parse_one('1 · user (ooc) · Рин · "((OOC: y))"')
@@ -278,8 +284,8 @@ class TestMessageHeaders:
         assert message.template == "((OOC: y))"
 
     def test_a_chapters_row(self) -> None:
-        message = self.parse_one('1 · user (chapter) · "((OOC: Chapter \\"{body}\\"))"')
-        assert (message.kind, message.template) == ("chapter", '((OOC: Chapter "{body}"))')
+        message = self.parse_one('1 · user (chapter) · "((OOC: Chapter \\"{{body}}\\"))"')
+        assert (message.kind, message.template) == ("chapter", '((OOC: Chapter "{{body}}"))')
 
     def test_a_pin_stands_after_the_kind_or_alone(self) -> None:
         for kind in ("ooc", "narration", "card", "chapter"):

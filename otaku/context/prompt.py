@@ -15,6 +15,7 @@ from enum import Enum
 
 from otaku.context.injections import InjectionPosition
 from otaku.providers.openai.templates import TextTemplate
+from otaku.templating import render
 
 # What one picture costs on the wire, as the budget counts it. Engines
 # differ widely (Gemma 3 spends 256 a picture, Qwen2.5-VL about 3,000 at
@@ -185,10 +186,10 @@ class AssembledPrompt:
     @property
     def text_completion_system(self) -> str:
         """The system message for the TEXT wire: `story_framing` around it,
-        `{premise}` filled — the standing instruction a model turn needs
+        `{{premise}}` filled — the standing instruction a model turn needs
         before it (a model turn with no turn before it degenerates, and a
         new story's premise is empty). Never "": the framing stands."""
-        return self.story_framing.replace("{premise}", self.system).strip()
+        return render(self.story_framing, premise=self.system).strip()
 
     @property
     def system_tokens(self) -> int:

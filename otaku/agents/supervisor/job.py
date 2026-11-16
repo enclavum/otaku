@@ -78,10 +78,8 @@ class SupervisorSettings:
 
     mode: SupervisorMode
     task: str
-    rules_template: str
     full_template: str
-    clarifications_template: str
-    task_template: str
+    rules_template: str
 
 
 @dataclass(frozen=True)

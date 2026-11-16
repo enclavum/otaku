@@ -69,7 +69,7 @@ from otaku.agents.extractor.job import (
 from otaku.context import tools
 from otaku.context.prompt import WirePicture, WireTurn
 from otaku.context.syntax import OOC_FRAME, to_wire
-from otaku.formatting import format_duration, parse_json_object, render
+from otaku.formatting import format_duration, parse_json_object
 from otaku.logging import LogLevel
 from otaku.providers import (
     OpenAIClient,
@@ -84,6 +84,7 @@ from otaku.providers import (
 from otaku.store import Store
 from otaku.store.ops.lore import CharacterMemory
 from otaku.store.schema import Message
+from otaku.templating import render
 
 _TIMEOUT = 600.0
 
@@ -841,7 +842,7 @@ def numbered_chat(span: Sequence[Message]) -> str:
             pictures += len(item.attachments)
             text = f"{marks} {text}".rstrip()
         if item.kind == "ooc" and item.role == "assistant":
-            text = OOC_FRAME.replace("{body}", text)
+            text = render(OOC_FRAME, body=text)
         elif item.speaker and text:
             text = f"{item.speaker}: {text}"
         lines.append(f"[{n}] {text}")

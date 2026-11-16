@@ -1,2 +1,2 @@
-((OOC: {tool} result:
-{body}))
+((OOC: {{tool}} result:
+{{body}}))

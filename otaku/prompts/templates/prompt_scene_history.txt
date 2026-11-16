@@ -5,5 +5,5 @@ Write it in the SAME LANGUAGE the summaries below are written in — English
 summaries get an English summary, French ones a French one. Match the
 summaries, not these instructions.
 
-{summaries}
+{{summaries}}
 

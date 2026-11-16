@@ -1,13 +1,17 @@
 """The refreshed-template move: a superseded shipped default follows the
-built-in; anything the user touched stays theirs. Pure text in, text
-out — the promise is convergence, so the cases parse the result back and
-compare values, never the spelling."""
+built-in; anything the user touched stays theirs. The names' move: a
+template in the single braces of before has the names its key fills
+moved to the double — a card's line naming one field kept by an `{{#if}}`
+— everything else left as text, a current one left alone. Pure text in,
+text out — the promise is convergence, so the cases parse the result
+back and compare values, never the spelling."""
 
+import re
 import tomllib
 
 from otaku.formatting import toml_string
 from otaku.prompts import DEFAULTS
-from otaku.prompts.migrations import PAST, refresh_template, rename_template
+from otaku.prompts.migrations import PAST, refresh_template, rename_template, rewrite_names
 from otaku.settings.migrations.surgery import apply_migrations
 
 # The superseded shipped texts the cases start from, and the built-ins
@@ -17,6 +21,7 @@ EXTRACT_0_3_0 = PAST[("extract_prompt", "0.3.0")]
 HISTORY_0_3_0 = PAST[("journal_history_prompt", "0.3.0")]
 STORY_SO_FAR_0_3_0 = PAST[("scene_history_prompt", "0.3.0")]
 CARD_FRAMING_0_7_0 = PAST[("card_framing", "0.7.0")]
+CARD_FRAMING_0_10_0 = PAST[("card_framing", "0.10.0")]
 EXTRACT_DEFAULT = DEFAULTS["extract_prompt"]
 SCENE_HISTORY_DEFAULT = DEFAULTS["scene_history_prompt"]
 JOURNAL_HISTORY_DEFAULT = DEFAULTS["journal_history_prompt"]
@@ -120,6 +125,53 @@ class TestCardFramingRefresh:
         text = stub("card_framing", edited)
         assert apply_migrations(text, [refresh_card()]) == text
 
+    def test_the_single_braced_one_follows_the_built_in_with_its_ifs(self) -> None:
+        refreshed = refresh_template("card_framing", CARD_FRAMING_0_10_0, CARD_FRAMING_DEFAULT)
+        migrated = apply_migrations(stub("card_framing", CARD_FRAMING_0_10_0), [refreshed])
+        assert tomllib.loads(migrated)["card_framing"] == CARD_FRAMING_DEFAULT
+
+
+class TestRewriteNames:
+    def test_a_built_in_shipped_in_single_braces_becomes_the_built_in(self) -> None:
+        # every built-in but those holding a block: what shipped before was
+        # the same text, its names in single braces
+        for key, current in DEFAULTS.items():
+            if "{{#" in current:
+                continue
+            shipped = single_braced(current)
+            migrated = apply_migrations(stub(key, shipped), [rewrite_names(key)])
+            assert tomllib.loads(migrated)[key] == current, key
+
+    def test_only_the_names_its_key_fills_move(self) -> None:
+        value = '{cast}\n{"scene": {"title": "..."}}\n{journals}{chunk} {other}'
+        migrated = rewrite("extract_prompt", value)
+        assert migrated == '{{cast}}\n{"scene": {"title": "..."}}\n{{journals}}{{chunk}} {other}'
+
+    def test_a_card_line_naming_one_field_is_kept_by_an_if_of_its_own(self) -> None:
+        value = "((OOC: {name} is here.\nLooks: {description}\nMind: {personality} and {scenario}"
+        assert rewrite("card_framing", value) == (
+            "((OOC: {{name}} is here.\n"
+            "{{#if description}}Looks: {{description}}{{/if}}\n"
+            "Mind: {{personality}} and {{scenario}}"
+        )
+
+    def test_a_template_in_double_braces_is_current(self) -> None:
+        text = stub("me_framing", "{{name}} says {body}")
+        assert apply_migrations(text, [rewrite_names("me_framing")]) == text
+
+    def test_the_move_is_idempotent(self) -> None:
+        once = apply_migrations(stub("me_framing", "{name}: {body}"), [rewrite_names("me_framing")])
+        assert apply_migrations(once, [rewrite_names("me_framing")]) == once
+
+    def test_a_double_quoted_value_a_hand_wrote_is_rewritten_whole(self) -> None:
+        text = 'me_framing = """((OOC: As {name}.))\n{body}"""\nyou_framing = "y"\n'
+        migrated = tomllib.loads(apply_migrations(text, [rewrite_names("me_framing")]))
+        assert migrated == {"me_framing": "((OOC: As {{name}}.))\n{{body}}", "you_framing": "y"}
+
+    def test_a_file_that_does_not_parse_is_left_as_it_was(self) -> None:
+        text = "me_framing = {name\n"
+        assert apply_migrations(text, [rewrite_names("me_framing")]) == text
+
 
 def refresh():
     return refresh_template("extract_prompt", EXTRACT_0_2_2, EXTRACT_DEFAULT)
@@ -152,3 +204,13 @@ def refresh_scene_language():
 def stub(key: str, value: str) -> str:
     """A prompts.toml block the way `write_stub` writes one."""
     return f"{key} = {toml_string(value)}\n\n"
+
+
+def rewrite(key: str, value: str) -> str:
+    """`key`'s value once its names are moved to the double braces."""
+    return tomllib.loads(apply_migrations(stub(key, value), [rewrite_names(key)]))[key]
+
+
+def single_braced(template: str) -> str:
+    """A template of plain names written as before 0.11.0."""
+    return re.sub(r"\{\{(\w+)\}\}", r"{\1}", template)

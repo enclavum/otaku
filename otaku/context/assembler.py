@@ -76,6 +76,7 @@ from otaku.store import Store
 from otaku.store.files import FileStore
 from otaku.store.schema import Message, Scene
 from otaku.store.story import StoryMode
+from otaku.templating import render
 
 _DEFAULT_CONTEXT = 8_192  # when the provider states no max context
 # The reply reserve is sized from the story itself: the longest of the
@@ -292,8 +293,8 @@ class _Assembly:
     tool_set: tools.ToolSet  # how a row's tool calls go on the wire
     recap_header: str
     pinned_header: str  # opens the pinned rows the recap quotes
-    story_framing: str  # the text wire's instruction, `{premise}` to fill
-    tool_framing: str  # a tool turn's enclosure, `{tool}` and `{body}` to fill
+    story_framing: str  # the text wire's instruction, `{{premise}}` to fill
+    tool_framing: str  # a tool turn's enclosure, `{{tool}}` and `{{body}}` to fill
     shape: ContextShape
     files: FileStore  # where a row's pictures are read from
     pictures_ride: PicturesRide
@@ -621,7 +622,7 @@ class _Assembly:
             # read out of character, the tool named as the model named
             # it in the call — the row's `provider`.
             name = message.provider or "tool"
-            return self.tool_framing.replace("{tool}", name).replace("{body}", body)
+            return render(self.tool_framing, tool=name, body=body)
         if message.role == "assistant":
             # The model's row is not a typed line — no direction to read
             # off it — and goes as it stands.

@@ -63,7 +63,7 @@ _ALLOWED = {
     # What a frontend draws in the terminal it was LAUNCHED from — a leaf,
     # handed what it draws.
     "console": {"envvars", "formatting"},
-    "agents": {"context", "providers", "store", "logging", "formatting"},
+    "agents": {"context", "providers", "store", "logging", "formatting", "templating"},
     # `update` for the checkout otaku runs from, which the home folder's
     # default goes by (`backend.app.paths`)
     "backend": {
@@ -79,8 +79,11 @@ _ALLOWED = {
         "update",
         "envvars",
         "formatting",
+        "templating",
     },
-    "context": {"store", "providers"},
+    # `templating` for the templates a turn's framing, a card's block and the
+    # wire's framings are filled through.
+    "context": {"store", "providers", "templating"},
     # `formatting` for `Money`: a value type, in the leaf everyone may reach.
     "providers": {"settings", "envvars", "formatting"},
     "integrations": {"settings", "formatting"},
@@ -88,7 +91,7 @@ _ALLOWED = {
     "store": {"encryption", "formatting"},
     # The templates, built-in and as prompts.toml overrides them; the
     # settings package for its committed writes and its surgery.
-    "prompts": {"settings", "formatting"},
+    "prompts": {"settings", "formatting", "templating"},
     "settings": {"formatting"},
     "logging": {"providers", "encryption", "formatting"},
     "encryption": {"formatting"},
@@ -97,6 +100,9 @@ _ALLOWED = {
     # `formatting`, for every layer that reads one.
     "envvars": set(),
     "formatting": set(),
+    # The template syntax every prompt is written in: a leaf, like
+    # `formatting`, for every layer that fills or reads a template.
+    "templating": set(),
 }
 
 # Inside the backend, one way. A group's units are its resource folders'

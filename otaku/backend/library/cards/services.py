@@ -71,7 +71,7 @@ from otaku.backend.formats.cards import (
 )
 from otaku.context.cards import CharacterProfile
 from otaku.context.prompt import WirePicture, WireTurn
-from otaku.formatting import parse_json_object, render
+from otaku.formatting import parse_json_object
 from otaku.integrations import Cards, CardSourceError, IntegrationError
 from otaku.providers import OpenAIClient, PicturesRide, ProviderError, Stats, Text
 from otaku.settings.state import ModelRef, ModelRole
@@ -79,6 +79,7 @@ from otaku.store.files import Owner, digest, digest_of
 from otaku.store.ops.lore import CastListing
 from otaku.store.pictures import CardPicture, CardPictureKind
 from otaku.store.schema import Card, Character
+from otaku.templating import render
 
 # The fields a reader writes; the name has a column of its own, the
 # `user` a story binds is the story's, and the file a card came from is a

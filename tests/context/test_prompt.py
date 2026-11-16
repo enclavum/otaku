@@ -32,7 +32,7 @@ from otaku.providers.openai.templates import PLAIN, TEXT_TEMPLATES
 
 CAT = WirePicture(b"cat", "image/jpeg")
 DOG = WirePicture(b"dog", "image/png")
-FRAMING = "<<frame {premise}>>"
+FRAMING = "<<frame {{premise}}>>"
 AT_SYSTEM = InjectionPosition()
 NEWEST = InjectionPosition(1)
 
@@ -356,7 +356,7 @@ class TestTheTextWireInPieces:
         assert all(piece.images == () for piece in cut)
 
     def test_a_system_message_the_framing_leaves_out_leaves_the_head_the_systems(self) -> None:
-        # a framing without `{premise}` sends no system message: nothing
+        # a framing without `{{premise}}` sends no system message: nothing
         # in the head is the premise's or an injection's
         prompt = request(
             premise("Be brief."),

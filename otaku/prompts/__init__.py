@@ -3,8 +3,11 @@
 Every string otaku puts in front of a model is a template here, loaded
 once into a `Prompts` value. The direction commands write their template
 into a turn's `template` verbatim — nothing is filled at write time, so
-the turn keeps the wording this file had when it played; `{name}` and
-`{body}` mark where the turn's own name and text slot in at wire time.
+the turn keeps the wording this file had when it played; `{{name}}` and
+`{{body}}` mark where the turn's own name and text slot in at wire time.
+Every template is written in otaku's subset of Handlebars (`templating`):
+a name in double braces, the blocks `{{#if}}`, `{{#unless}}` and
+`{{#each}}`; a single brace is text.
 The lore templates build the memory, and the supervisor's ask what a
 reply changed; `recap_header` carries the finished
 scene summaries back into the request, and `pinned_header` opens the
@@ -23,10 +26,11 @@ old one.
 The stub is written on first use with every template active; once the
 file exists it is the source — edit a value to change it, delete the
 file to regenerate the release defaults. A key absent from the file
-falls back to the built-in, and a malformed file or template is IGNORED
-with a returned warning — a bad override must never cost a session, and
-this module never prints (the launch folds warnings into the app's
-notices).
+falls back to the built-in, and a malformed file or template — or one
+missing a name it requires — is IGNORED with a returned warning: a bad
+override must never cost a session, and this module never prints (the
+launch folds warnings into the app's notices). A name a template reads
+that nothing fills is said too, the template kept: it renders empty.
 """
 
 import tomllib
@@ -37,13 +41,14 @@ from importlib.resources.abc import Traversable
 from pathlib import Path
 from types import MappingProxyType
 
+from otaku import templating
 from otaku.formatting import toml_string
 from otaku.settings import commit, read_settings, write_atomic
 
 _HEADER = [
     "# otaku prompt templates — every prompt otaku sends, active and editable.",
     "# Edit a value to change it; delete this file to regenerate it with the",
-    "# current release's built-in defaults. Placeholders in {braces} are",
+    "# current release's built-in defaults. Placeholders in {{double braces}} are",
     "# required — a template missing one is reported and ignored.",
 ]
 
@@ -61,43 +66,46 @@ def read_template(path: Traversable) -> str:
     return path.read_text(encoding="utf-8").removesuffix("\n")
 
 
-def template(key: str, *required: str) -> str:
+def template(key: str, *required: str, optional: tuple[str, ...] | None = ()) -> str:
     """A field of `Prompts`, before it so the class can call it: `key`'s
-    built-in text, read from its file, and the placeholders a template
-    for it cannot do without (`load`), the key itself beside them."""
+    built-in text, read from its file; the names a template for it cannot
+    do without, and those it may read besides — None for any, a card's
+    fields being the card's own (`context.cards`) — for `load`; the key
+    itself beside them."""
     built_in = read_template(files(__name__) / "templates" / f"{file_of(key)}.txt")
-    return field(default=built_in, metadata={"key": key, "required": required})
+    placeholders = None if optional is None else frozenset((*required, *optional))
+    metadata = {"key": key, "required": required, "placeholders": placeholders}
+    return field(default=built_in, metadata=metadata)
 
 
 @dataclass(frozen=True)
 class Prompts:
     """Every template, in the order the stub writes them: its built-in
-    text, and the placeholders an override cannot drop — every one the
-    built-in uses, unless a comment says otherwise. `{name}` is what the
-    command is about, and `{body}` decides where the turn's own text sits
-    relative to the ((OOC:)) enclosure: dropping either silently changes
-    what the model is told."""
+    text, the names an override cannot drop — every one the built-in
+    uses, unless a comment says otherwise — and those it may read
+    besides. `{{name}}` is what the command is about, and `{{body}}`
+    decides where the turn's own text sits relative to the ((OOC:))
+    enclosure: dropping either silently changes what the model is told."""
 
     me_framing: str = template("me_framing", "name", "body")
-    you_framing: str = template("you_framing", "name")
+    you_framing: str = template("you_framing", "name", optional=("body",))
     ooc_framing: str = template("ooc_framing", "body")
-    # {dice} is the roll itself — without it the numbers never reach the
-    # model and the command is a no-op wearing a frame.
-    roll_framing: str = template("roll_framing", "dice", "body")
+    # {{dice}} is the roll itself — without it the numbers never reach the
+    # model and the command is a no-op wearing a frame; {{name}} the spec.
+    roll_framing: str = template("roll_framing", "dice", "body", optional=("name",))
     # A chapter's start, as the model reads the row that opens one: out of
     # character, so it is read as the story's structure and never as a line
-    # to answer; its title (`{body}`), unnumbered — without it the model
+    # to answer; its title (`{{body}}`), unnumbered — without it the model
     # reads a heading naming nothing.
     chapter_framing: str = template("chapter_framing", "body")
-    # A card's block, a line per field — a line whose fields are all empty is
-    # left out (`context.cards.card_to_wire`), so the block's close stands on
-    # a line of its own. Only {name} is required: a line whose OTHER
-    # placeholders are absent is a choice — omitting {examples} is how a
-    # reader keeps examples off the wire.
-    card_framing: str = template("card_framing", "name")
+    # A card's block, a line per field, each in an {{#if}} of its own so a
+    # field the card has not leaves no label behind (`context.cards.card_to_wire`).
+    # Only {{name}} is required: a field left out is a choice — omitting
+    # {{examples}} is how a reader keeps examples off the wire.
+    card_framing: str = template("card_framing", "name", optional=None)
     # The block of a card none of whose fields above came up — a card made
     # from a picture, say: its name alone, no label introducing nothing.
-    card_empty_framing: str = template("card_empty_framing", "name")
+    card_empty_framing: str = template("card_empty_framing", "name", optional=None)
     # The text wire's standing instruction, before the premise in the turn
     # that precedes the story: the model turn must follow SOME turn — alone
     # it degenerates — and a premise may be empty; without {premise} the
@@ -110,33 +118,23 @@ class Prompts:
     # A character's rollup over their own journal: their memory, so it keeps
     # the entries' first-person voice.
     journal_history_prompt: str = template("journal_history_prompt", "name", "entries")
-    # What the supervisor is asked after a reply (`agents.supervisor`). The
-    # rules: what to report of the story's state, and in what shape — one
-    # text, whatever the model is shown to judge by.
-    supervisor_rules_prompt: str = template("supervisor_rules_prompt")
-    # The question that follows the story as the play sent it, cut where
-    # the state stands: `{current_state}` the state as last tracked —
-    # without it the model reports against nothing — `{new_messages}` the
-    # messages played since, quoted, which it would otherwise never read,
-    # `{clarifications}` and `{task}` the two blocks below, each empty
-    # where it has nothing to say, and `{rules}`, without which it is
-    # asked nothing. The template frames itself out of character.
+    # What the supervisor is asked after a reply (`agents.supervisor`), after
+    # the story as the play sent it: the state as last tracked, the messages
+    # since, and the rules.
     supervisor_full_prompt: str = template(
-        "supervisor_full_prompt", "current_state", "new_messages", "clarifications", "task", "rules"
+        "supervisor_full_prompt", "current_state", "new_messages", "rules"
     )
-    # The questions the supervisor asked over the same messages and the
-    # author answered, `{clarifications}` the pairs — sent only when a call
-    # is asked again with them.
-    supervisor_clarifications_prompt: str = template(
-        "supervisor_clarifications_prompt", "clarifications"
-    )
-    # What the author asks the supervisor to keep track of besides, the
-    # story's own words (`{task}`) — sent only where the story has some.
-    supervisor_task_prompt: str = template("supervisor_task_prompt", "task")
+    # The rules: what to report of the story's state, and in what shape — one
+    # text, whatever the model is shown to judge by — with the author's answers
+    # so far (`question`, `answer`) and task.
+    supervisor_rules_prompt: str = template("supervisor_rules_prompt", "clarifications", "task")
     # A library card written from its pictures, every one riding the request;
-    # `{name}` the card's name, empty while it has none of its own yet, and
-    # not required: a template may leave the naming to the model.
-    card_from_picture_prompt: str = template("card_from_picture_prompt")
+    # `{{name}}` the card's name, empty while it has none of its own yet, and
+    # not required: a template may leave the naming to the model; nor is
+    # `{{language}}`, the language the card is written in.
+    card_from_picture_prompt: str = template(
+        "card_from_picture_prompt", optional=("name", "language")
+    )
     # The line over the recap's summaries — the story so far, the scene
     # summaries — that stand in for the middle of the story (`context.assembler`).
     recap_header: str = template("recap_header")
@@ -151,9 +149,9 @@ class Prompts:
     tool_system_info_prompt: str = template("tool_system_info_prompt")
     tool_web_search_prompt: str = template("tool_web_search_prompt")
     # What a tool's RESULT is framed as, as the model reads it: the tool
-    # turn's text, out of character, the tool named — without {body} the
-    # model reads a label and nothing more.
-    tool_framing: str = template("tool_framing", "body")
+    # turn's text, out of character, the tool named (`{{tool}}`) — without
+    # {{body}} the model reads a label and nothing more.
+    tool_framing: str = template("tool_framing", "body", optional=("tool",))
     # The canvas over the chat wire: the story is one text the model goes on
     # with, the instruct model told to behave as a text completion would
     # (`StorySettingEmulateTextCompletion`).
@@ -162,13 +160,18 @@ class Prompts:
 
 # Every built-in template, by key, in the order the stub writes them.
 DEFAULTS: Mapping[str, str] = MappingProxyType({f.name: str(f.default) for f in fields(Prompts)})
+# The names each key's template may read — None for any (`template`).
+PLACEHOLDERS: Mapping[str, frozenset[str] | None] = MappingProxyType(
+    {f.name: f.metadata["placeholders"] for f in fields(Prompts)}
+)
 
 
 def load(path: Path) -> tuple[Prompts, list[str]]:
     """The templates, with the file's overrides applied over the
     built-ins, plus the warnings to show — a malformed file, an unknown
-    key, a template missing a required placeholder (ignored, each with
-    its sentence)."""
+    key, a malformed template or one missing a name it requires (ignored,
+    each with its sentence), and a name a template reads that nothing
+    fills (kept: it renders empty)."""
     if not path.exists():
         return Prompts(), []
     warnings: list[str] = []
@@ -183,18 +186,28 @@ def load(path: Path) -> tuple[Prompts, list[str]]:
         # there looking active while doing nothing — say so once.
         warnings.append(f"{path.name}: ignoring unknown prompt key(s): {', '.join(unknown)}.")
     overrides: dict[str, str] = {}
-    for key, placeholders in required.items():
+    for key, needed in required.items():
         value = raw.get(key)
         if value is None:
             continue
         if not isinstance(value, str):
             warnings.append(f"{path.name}: {key} must be a string — ignored.")
             continue
-        missing = [p for p in placeholders if "{" + p + "}" not in value]
-        if missing:
-            placeholders = ", ".join("{" + p + "}" for p in missing)
-            warnings.append(f"{path.name}: {key} is missing {placeholders} — ignored.")
+        error = templating.check(value)
+        if error is not None:
+            warnings.append(f"{path.name}: {key} is malformed ({error}) — ignored.")
             continue
+        used = templating.names(value)
+        missing = [p for p in needed if p not in used]
+        if missing:
+            listed = ", ".join("{{" + p + "}}" for p in missing)
+            warnings.append(f"{path.name}: {key} is missing {listed} — ignored.")
+            continue
+        known = PLACEHOLDERS[key]
+        unfilled = sorted(used - known) if known is not None else []
+        if unfilled:
+            listed = ", ".join("{{" + name + "}}" for name in unfilled)
+            warnings.append(f"{path.name}: {key} reads {listed}, which nothing fills.")
         overrides[key] = value
     return Prompts(**overrides), warnings
 
@@ -239,29 +252,48 @@ def set_prompt(path: Path, backups_dir: Path, key: str, text: str) -> bool:
 def with_prompt(text: str, key: str, value: str) -> str:
     """The file's text with `key`'s block set to `value` — replaced,
     appended, or dropped for an empty value: `set_prompt`'s pure half.
-    Line-wise, tracking the `'''` literals `toml_string` writes, so a
-    prompt BODY that spells `key = ` at the head of a line is never
+    Line-wise, tracking the triple-quoted strings — the single-quoted
+    literals `toml_string` writes, and the double-quoted ones a hand may —
+    so a prompt BODY that spells `key = ` at the head of a line is never
     taken for the key."""
     out: list[str] = []
-    inside = False  # …a triple-quoted value, where keys cannot begin
+    inside: str | None = None  # the quote of a triple-quoted value open, where keys cannot begin
     dropping = False  # …the old block, being left out
     found = False
     for line in text.split("\n"):
-        opens = line.count("'''") % 2 == 1
+        before, inside = inside, _open_quote_after(line, inside)
         if dropping:
-            dropping = not opens
+            dropping = inside is not None
             continue
-        if not inside and line.startswith(f"{key} = "):
+        if before is None and line.startswith(f"{key} = "):
             found = True
             if value:
                 out.append(f"{key} = {toml_string(value)}")
-            dropping = opens
+            dropping = inside is not None
             continue
-        if opens:
-            inside = not inside
         out.append(line)
     if value and not found:
         if out and out[-1]:
             out.append("")
         out += [f"{key} = {toml_string(value)}", ""]
     return "\n".join(out)
+
+
+def _open_quote_after(line: str, quote: str | None) -> str | None:
+    """The triple quote of the string still open after `line`, given
+    `quote` open before it — None for none: a quote opens a string where
+    none is open, and closes only one its own kind opened."""
+    at = 0
+    while True:
+        if quote is None:
+            found = [(line.find(kind, at), kind) for kind in ("'''", '"""')]
+            opened = [(where, kind) for where, kind in found if where >= 0]
+            if not opened:
+                return None
+            where, quote = min(opened)
+        else:
+            where = line.find(quote, at)
+            if where < 0:
+                return quote
+            quote = None
+        at = where + 3

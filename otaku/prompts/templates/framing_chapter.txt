@@ -1,1 +1,1 @@
-((OOC: Chapter "{body}" starts here.))
+((OOC: Chapter "{{body}}" starts here.))

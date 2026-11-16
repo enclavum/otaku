@@ -267,7 +267,7 @@ class TestCharacterCards:
             [row, user("I wave.")],
             8192,
             characters=(elara,),
-            card_framing="<<{name}: {description}>>",
+            card_framing="<<{{name}}: {{description}}>>",
         )
         assert prompt.pieces[0].text == "<<Elara: A smuggler.>>"
 
@@ -279,7 +279,7 @@ class TestCharacterCards:
             [row, user("I wave.")],
             8192,
             characters=(elara,),
-            card_framing="<<{name}: {description}>>",
+            card_framing="<<{{name}}: {{description}}>>",
         )
         assert prompt.pieces[0].text == "<<Elara alone>>"
 
@@ -291,7 +291,7 @@ class TestCharacterCards:
             [row, user("I wave.")],
             8192,
             characters=(elara,),
-            card_framing="<<{name}: {description}>>",
+            card_framing="<<{{name}}: {{description}}>>",
         )
         assert prompt.pieces[0].text == "Elara joins."
 
@@ -1358,6 +1358,6 @@ class _Prompts:
     recap_header: str
     card_framing: str = ""
     pinned_header: str = "[[pinned]]"
-    card_empty_framing: str = "<<{name} alone>>"
-    story_framing: str = "<<frame {premise}>>"
-    tool_framing: str = "<<{tool}: {body}>>"
+    card_empty_framing: str = "<<{{name}} alone>>"
+    story_framing: str = "<<frame {{premise}}>>"
+    tool_framing: str = "<<{{tool}}: {{body}}>>"

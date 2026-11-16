@@ -1,1 +1,1 @@
-((OOC: {name} joins the story.))
+((OOC: {{name}} joins the story.))

@@ -2,14 +2,14 @@
 at this point (as JSON), and its continuation. Track what the continuation changes in the state.
 
 State:
-{current_state}
+{{current_state}}
 
 The story continued:))
 
-{new_messages}
+{{new_messages}}
 
-((OOC: {clarifications}{task}Now reply with what the continuation changed in the state. Rules:
+((OOC: Now reply with what the continuation changed in the state. Rules:
 
-{rules}
+{{rules}}
 
 ))

@@ -374,7 +374,7 @@ class TestInvite:
         # A name and a picture are enough; the model reads the template of a
         # card none of whose fields came up, as prompts.toml holds it.
         app.paths.prompts_file.write_text(
-            'card_empty_framing = "<<{name} stands here>>"\n', encoding="utf-8", newline="\n"
+            'card_empty_framing = "<<{{name}} stands here>>"\n', encoding="utf-8", newline="\n"
         )
         card = app.api.cards.create(data=CAT.read_bytes(), file_name="cat.jpg", name="Whiskers")
         whiskers = card.value.card

@@ -12,8 +12,9 @@ What the model is shown to judge by is the story's setting
 (`SupervisorMode`). FULL: the play's own request as it was sent, cut
 where the state stands — before the first message since it — and then
 the question, one message of its own (`supervisor_full_prompt`): the
-state, the messages since it quoted, each under who wrote it, the
-author's answers and task where there are any, and the rules. The
+state, the messages since it quoted, each under who wrote it, and the
+rules (`supervisor_rules_prompt`), the author's answers and task among
+them where there are any. The
 engine holds the cut request already, so the call costs the reading of
 the question and its answer — while every input of the chat template is
 the play's, its thinking level among them: another would be another
@@ -39,7 +40,6 @@ from typing import Any
 
 from otaku.agents.base.run import AgentLog, no_log
 from otaku.agents.supervisor.job import (
-    SupervisorClarification,
     SupervisorJob,
     SupervisorResult,
     SupervisorSettings,
@@ -53,11 +53,11 @@ from otaku.context.prompt import (
     PromptPieceMetadata,
     Provenance,
 )
-from otaku.formatting import render
 from otaku.logging import LogLevel
 from otaku.providers import OpenAIClient, ProviderError, Stats, Text, reasoning
 from otaku.store import Store
 from otaku.store.schema import Message
+from otaku.templating import render
 
 # The largest answer, with room to spare: what a call may write.
 _ANSWER_TOKENS = 1_024
@@ -133,16 +133,16 @@ class SupervisorRun:
             return SupervisorResult(SupervisorStatus.CURRENT)
         state: Mapping[str, Any] = record.state if record is not None else {}
         settings = self._settings
+        rules = render(
+            settings.rules_template,
+            clarifications=[asdict(pair) for pair in job.clarifications],
+            task=settings.task.rstrip(),
+        )
         question = render(
             settings.full_template,
             current_state=record_text(state),
             new_messages=continuation,
-            clarifications=_block(
-                settings.clarifications_template,
-                clarifications=_clarifications_text(job.clarifications),
-            ),
-            task=_block(settings.task_template, task=settings.task),
-            rules=settings.rules_template,
+            rules=rules,
         )
         piece = PromptPiece(
             role="user",
@@ -256,21 +256,6 @@ def _continuation(rows: Sequence[Message]) -> str:
         who = f"{writer} ({row.speaker})" if row.speaker else writer
         quoted.append(f"{who}: {text.strip()}")
     return "\n\n".join(quoted)
-
-
-def _block(template: str, **filled: str) -> str:
-    """A block of the question — `template` with what fills it — ending
-    in a blank line, so the next part follows it; "" where it has nothing
-    to say, so a question without it reads as if it never had one."""
-    if not any(value.strip() for value in filled.values()):
-        return ""
-    return render(template, **filled).rstrip() + "\n\n"
-
-
-def _clarifications_text(pairs: Sequence[SupervisorClarification]) -> str:
-    """The author's answers so far, each with its question, a blank line
-    between."""
-    return "\n\n".join(f"Question: {pair.question}\nAnswer: {pair.answer}" for pair in pairs)
 
 
 def _thinks(thinking_level: str | None) -> bool:

@@ -21,16 +21,16 @@ from otaku.context.cards import (
 from otaku.context.injections import InjectionPosition
 
 # The block of a card none of whose fields came up.
-EMPTY = "((OOC: {name} alone.))"
+EMPTY = "((OOC: {{name}} alone.))"
 
 
 class TestCardToWire:
     TEMPLATE = (
-        "((OOC: You are joined by {name}.\n"
-        "Description: {description}\n"
-        "Personality: {personality}\n"
-        "Scenario: {scenario}\n"
-        "How they speak: {examples}\n"
+        "((OOC: You are joined by {{name}}.\n"
+        "{{#if description}}Description: {{description}}{{/if}}\n"
+        "{{#if personality}}Personality: {{personality}}{{/if}}\n"
+        "{{#if scenario}}Scenario: {{scenario}}{{/if}}\n"
+        "{{#if examples}}How they speak: {{examples}}{{/if}}\n"
         "))"
     )
 
@@ -51,48 +51,46 @@ class TestCardToWire:
         assert "You are joined by Mara." in got
         assert "Description: Mara waits for Alex" in got
 
-    def test_a_line_of_empty_placeholders_is_dropped(self) -> None:
+    def test_a_field_the_card_lacks_leaves_no_line(self) -> None:
         profile = CharacterProfile(name="Elara", user="A", description="warden")
         got = card_to_wire(profile.to_toml(), self.TEMPLATE, EMPTY, char="Elara")
-        assert "Scenario:" not in got
-        assert "How they speak:" not in got  # no examples — the label goes with them
-        assert got.endswith("\n))")  # the close keeps its own line
+        assert got == "((OOC: You are joined by Elara.\nDescription: warden\n))"
 
     def test_a_template_still_naming_the_depth_note_gets_nothing_there(self) -> None:
         # The reminder rides on its own now; a template edited before
-        # keeps its line, which reads empty and drops.
+        # names it still, and reads it empty.
         profile = CharacterProfile(name="Elara", description="warden", reminder="always hits")
-        got = card_to_wire(
-            profile.to_toml(), "D: {description}\nNote: {depth_note}", EMPTY, char="Elara"
-        )
-        assert got == "D: warden"
+        template = "D: {{description}}\n{{#if depth_note}}Note: {{depth_note}}{{/if}}"
+        assert card_to_wire(profile.to_toml(), template, EMPTY, char="Elara") == "D: warden"
 
     def test_the_examples_join_as_blocks(self) -> None:
         profile = CharacterProfile(name="E", examples=("a: hi", "b: yo"))
-        got = card_to_wire(profile.to_toml(), "X:\n{examples}", EMPTY, char="E")
+        got = card_to_wire(profile.to_toml(), "X:\n{{examples}}", EMPTY, char="E")
         assert "a: hi\n\nb: yo" in got
 
-    def test_braces_inside_card_text_are_never_placeholders(self) -> None:
-        # One pass over the TEMPLATE only: values are not re-scanned.
-        profile = CharacterProfile(name="E", description="use {personality} literally")
-        got = card_to_wire(profile.to_toml(), "D: {description}\nP: {personality}", EMPTY, char="E")
-        assert "D: use {personality} literally" in got
-        assert "\nP:" not in got  # personality itself is empty -> line dropped
-
-    def test_an_unknown_placeholder_is_left_as_written(self) -> None:
-        got = card_to_wire(
-            CharacterProfile(name="E").to_toml(), "hello {nonsense}", EMPTY, char="E"
+    def test_braces_inside_card_text_are_never_tags(self) -> None:
+        # One pass over the TEMPLATE only: values are never read for tags.
+        profile = CharacterProfile(name="E", description="use {{personality}} literally")
+        template = "D: {{description}}\n{{#if personality}}P: {{personality}}{{/if}}"
+        assert card_to_wire(profile.to_toml(), template, EMPTY, char="E") == (
+            "D: use {{personality}} literally"
         )
-        assert got == "hello {nonsense}"
+
+    def test_a_name_outside_the_cards_renders_nothing(self) -> None:
+        got = card_to_wire(
+            CharacterProfile(name="E").to_toml(), "hello {{nonsense}}", EMPTY, char="E"
+        )
+        assert got == "hello "
 
     def test_a_key_outside_the_vocabulary_fills_nothing(self) -> None:
         # what the profile does not read (`from_toml`), the wire does not send
-        assert card_to_wire("model = 'x'", "M: {model}", EMPTY, char="E") == "M: {model}"
+        assert card_to_wire("model = 'x'", "M: {{model}}", EMPTY, char="E") == "M: "
 
     def test_the_user_fills_from_the_profile(self) -> None:
-        assert card_to_wire("user = 'Alex'", "P: {user}", EMPTY, char="E") == "P: Alex"
+        assert card_to_wire("user = 'Alex'", "P: {{user}}", EMPTY, char="E") == "P: Alex"
         text = CharacterProfile(name="E", description="d").to_toml()
-        assert card_to_wire(text, "P: {user}\nD: {description}", EMPTY, char="E") == "D: d"
+        template = "{{#if user}}P: {{user}}{{/if}}\nD: {{description}}"
+        assert card_to_wire(text, template, EMPTY, char="E") == "D: d"
 
     def test_a_card_none_of_whose_fields_came_up_sends_the_empty_template(self) -> None:
         bare = CharacterProfile(name="Elara", user="Alex").to_toml()
@@ -104,12 +102,13 @@ class TestCardToWire:
 
     def test_a_template_naming_no_field_is_sent_as_written(self) -> None:
         bare = CharacterProfile(name="Elara").to_toml()
-        got = card_to_wire(bare, "((OOC: {name} is here.))", EMPTY, char="Elara")
+        got = card_to_wire(bare, "((OOC: {{name}} is here.))", EMPTY, char="Elara")
         assert got == "((OOC: Elara is here.))"
 
-    def test_a_line_with_one_placeholder_filled_stays(self) -> None:
+    def test_a_line_no_if_keeps_is_sent_whole(self) -> None:
         text = CharacterProfile(name="E", description="warden").to_toml()
-        assert card_to_wire(text, "{description} / {scenario}", EMPTY, char="E") == "warden / "
+        template = "{{description}} / {{scenario}}"
+        assert card_to_wire(text, template, EMPTY, char="E") == "warden / "
 
 
 class TestBind:
@@ -251,7 +250,7 @@ class TestProfileToml:
         # pair, which TOML refuses
         old = 'examples = ["Hi \\ud83c\\udfad"]\n\nsystem_prompt = "Be \\ud83c\\udfad."'
         assert CharacterProfile.from_toml(old, name="E").examples == ("Hi 🎭",)
-        assert card_to_wire(old, "X: {examples}", EMPTY, char="E") == "X: Hi 🎭"
+        assert card_to_wire(old, "X: {{examples}}", EMPTY, char="E") == "X: Hi 🎭"
         system, _ = card_injections(old, char="E")
         assert system.text == "Be 🎭."
 

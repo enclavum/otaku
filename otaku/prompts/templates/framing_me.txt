@@ -1,2 +1,2 @@
-((OOC: The user writes as {name}.))
-{body}
+((OOC: The user writes as {{name}}.))
+{{body}}

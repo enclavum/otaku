@@ -1463,6 +1463,53 @@ class TestConfigMigration:
         migrated = tomllib.loads(prompts_file.read_text(encoding="utf-8"))
         assert migrated["card_framing"] == prompts_mod.DEFAULTS["card_framing"]
 
+    def test_a_template_in_single_braces_moves_to_the_double_and_plays(
+        self, server: ModelServer, tmp_path
+    ) -> None:
+        """A template edited before 0.11.0, its names in single braces, has
+        them moved to the double at the launch, and plays as it did."""
+        paths = Paths.resolve(tmp_path / "state")
+        paths.prompts_file.parent.mkdir(parents=True, exist_ok=True)
+        paths.prompts_file.write_text(
+            'me_framing = "<<{name} speaks>>\\n{body}"\n', encoding="utf-8"
+        )
+        app = launch(tmp_path / "state", server)
+        try:
+            migrated = tomllib.loads(app.paths.prompts_file.read_text(encoding="utf-8"))
+            assert migrated["me_framing"] == "<<{{name}} speaks>>\n{{body}}"
+            app.play("/me Elara: I bow.")
+            turn = scripted.chat_request(server, "I bow.")
+            assert scripted.content_text(turn["messages"][-1]) == "<<Elara speaks>>\nI bow."
+        finally:
+            app.close()
+
+    def test_a_malformed_template_is_said_at_the_launch_and_passed_over(
+        self, server: ModelServer, tmp_path
+    ) -> None:
+        """A template that is not well formed is said at the launch and the
+        built-in plays instead; one reading a name nothing fills is said,
+        and plays with the name empty."""
+        paths = Paths.resolve(tmp_path / "state")
+        paths.prompts_file.parent.mkdir(parents=True, exist_ok=True)
+        paths.prompts_file.write_text(
+            'me_framing = "{{#if name}}<<{{name}}>>\\n{{body}}"\n'
+            'you_framing = "<<play {{name}}{{mood}}>>"\n',
+            encoding="utf-8",
+        )
+        app = launch(tmp_path / "state", server)
+        try:
+            notices = app.api.app.get().launch_facts.notices
+            assert any("me_framing" in notice for notice in notices)
+            assert any("you_framing" in notice and "mood" in notice for notice in notices)
+            app.play("/me Elara: I bow.")
+            sent = scripted.content_text(scripted.chat_request(server, "I bow.")["messages"][-1])
+            assert "<<" not in sent and sent.endswith("I bow.")
+            app.play("/you Elara")
+            played = [scripted.content_text(m) for m in server.requests[-1]["messages"]]
+            assert "<<play Elara>>" in played
+        finally:
+            app.close()
+
     def test_a_current_config_is_left_untouched(self, server: ModelServer, tmp_path) -> None:
         app = launch(tmp_path / "state", server)
         app.close()

@@ -31,7 +31,8 @@ reply; a reply cut midway is left to the next turn's call; a call the
 next turn interrupts is put back and runs before the newer one; a
 question that does not fit the context is skipped, not sent; a question
 to the author is answered by asking again with the answer beside, three
-times at most over the same messages.
+times at most over the same messages; the author's answers and task ride
+the rules.
 """
 
 import json
@@ -427,8 +428,8 @@ class TestSupervisor:
         set_config_provider(root, server, name="omlx")
         app = launch(root, server, spec="omlx/test-model")
         try:
-            supervised(app)
             # room for the turn and its reply, never for a question beside
+            supervised(app, rules="Report every change to the scene. " * 40)
             app.api.settings.update(context_limit=1100)
             app.play("I push the door.")
             wait_until(lambda: said(app, "supervisor", "finished"))
@@ -464,6 +465,15 @@ class TestSupervisor:
             {"question": "Who holds the key?", "answer": "Ilse does."}
         ]
         assert app.backend.run(lambda: get_open_question(app.backend, story)) == ""
+
+    def test_the_authors_task_rides_the_rules(self, app: App) -> None:
+        supervised(app)
+        story = app.ensure_story()
+        app.api.stories.settings.update(story, "supervisor", values={"task": "the brass key"})
+        app.play("I push the door.")
+        wait_for_track(app, app.messages[-1].id)
+        (call,) = supervisor_calls(app.server)
+        assert "Task: the brass key" in scripted.content_text(call["messages"][-1])
 
     def test_its_call_goes_out_at_the_turns_thinking_level(self, app: App) -> None:
         app.play("/set think high")
@@ -718,13 +728,17 @@ def errors_filed(app: App) -> str:
     return "".join(path.read_text(encoding="utf-8") for path in logs)
 
 
-def supervised(app: App, *, question: str = "") -> None:
+def supervised(app: App, *, question: str = "", rules: str = "Report the changes.") -> None:
     """The chat's story with the supervisor on, its question opening with
     a word of prompts.toml's — the file's, so the load path is what the
-    calls are told apart by — and the server answering its calls."""
+    calls are told apart by — its rules the file's too, the author's
+    answers and task among them, and the server answering its calls."""
     app.paths.prompts_file.write_text(
-        'supervisor_full_prompt = """SUPERVISE\n{current_state}\n{new_messages}\n'
-        '{clarifications}{task}{rules}"""\n',
+        'supervisor_full_prompt = """SUPERVISE\n{{current_state}}\n{{new_messages}}\n'
+        '{{rules}}"""\n'
+        'supervisor_rules_prompt = """{{#each clarifications}}'
+        "Asked: {{question}} Answered: {{answer}}\n{{/each}}"
+        f'{{{{#if task}}}}Task: {{{{task}}}}\n{{{{/if}}}}{rules}"""\n',
         encoding="utf-8",
     )
     app.api.stories.settings.update(

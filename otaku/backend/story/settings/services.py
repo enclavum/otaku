@@ -45,6 +45,7 @@ from otaku.prompts import load as load_prompts
 from otaku.providers import templates
 from otaku.store import Store
 from otaku.store.story import StoryMode, StorySettingDB
+from otaku.templating import render
 
 # The deepest a story may place what a setting injects — before which of
 # the reader's messages, counted from the end: deep enough for a reminder
@@ -293,7 +294,7 @@ class InjectingSetting(StorySetting):
         if not body:
             return None
         system = self.injection_position.depth is None
-        text = body if system else OOC_FRAME.replace("{body}", body)
+        text = body if system else render(OOC_FRAME, body=body)
         return Injection(self.name, text, self.injection_position)
 
     def standing(self) -> str:

@@ -367,10 +367,8 @@ class AgentOrchestrator:
         return SupervisorSettings(
             mode=settings.supervisor_mode,
             task=settings.supervisor.task,
-            rules_template=prompts.supervisor_rules_prompt,
             full_template=prompts.supervisor_full_prompt,
-            clarifications_template=prompts.supervisor_clarifications_prompt,
-            task_template=prompts.supervisor_task_prompt,
+            rules_template=prompts.supervisor_rules_prompt,
         )
 
     @property
