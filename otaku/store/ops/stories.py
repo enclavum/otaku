@@ -330,7 +330,7 @@ class StoryOps:
         gains a number ("<title> - N") — one that already carries a number
         is renumbered, never suffixed again — and an untitled source forks
         untitled. Deep copy through the cut: the message chain, the cast,
-        the tracks at its messages, every scene of that chain, and their
+        the states at its messages, every scene of that chain, and their
         journals — a branch is the story so far, memory included. Extraction's settle margin has no
         business here: it exists because /undo and /regen can rewind the
         newest turns, and these scenes already cleared it in the source.
@@ -369,37 +369,37 @@ class StoryOps:
                 "SELECT id, name, aliases, description, profile, created_at, provider, model, card_id FROM characters WHERE story_id = ?",
                 (story_id,),
             ).fetchall()
-            for cid, name, aliases, description, profile, created, c_provider, c_model, card_id in rows:
+            for character_id, name, aliases, description, profile, created_at, provider, model, card_id in rows:
                 cur = conn.execute(
                     "INSERT INTO characters (story_id, name, aliases, description, profile, created_at, updated_at, provider, model, card_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                    (new_story, name, aliases, description, profile, created, now, c_provider, c_model, card_id),
+                    (new_story, name, aliases, description, profile, created_at, now, provider, model, card_id),
                 )
-                character_map[int(cid)] = int(cur.lastrowid or 0)
+                character_map[int(character_id)] = int(cur.lastrowid or 0)
 
             message_map: dict[int, int] = {}
-            for mid in chain:
+            for message_id in chain:
                 row = conn.execute(
                     "SELECT parent_id, role, kind, speaker_id, speaker, body, template, provider, model, created_at, attachments, mode, pinned, word_count FROM messages WHERE id = ?",
-                    (mid,),
+                    (message_id,),
                 ).fetchone()
-                parent, role, kind, speaker_id, speaker = row[:5]
-                body, template, provider, model, created, attachments, mode, pinned, word_count = row[5:]
+                parent_id, role, kind, speaker_id, speaker = row[:5]
+                body, template, provider, model, created_at, attachments, mode, pinned, word_count = row[5:]
                 cur = conn.execute(
                     "INSERT INTO messages (story_id, parent_id, role, kind, speaker_id, speaker, body, template, provider, model, created_at, updated_at, attachments, mode, pinned, word_count) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                    (new_story, message_map.get(parent), role, kind, character_map.get(speaker_id), speaker, body, template, provider, model, created, now, attachments, mode, pinned, word_count),
+                    (new_story, message_map.get(parent_id), role, kind, character_map.get(speaker_id), speaker, body, template, provider, model, created_at, now, attachments, mode, pinned, word_count),
                 )
-                message_map[int(mid)] = int(cur.lastrowid or 0)
+                message_map[int(message_id)] = int(cur.lastrowid or 0)
 
             rows = conn.execute(
-                "SELECT message_id, answer, state, provider, model, created_at FROM tracks WHERE story_id = ? ORDER BY id",
+                'SELECT message_id, "update", record, provider, model, created_at FROM states WHERE story_id = ? ORDER BY id',
                 (story_id,),
             ).fetchall()
-            for tracked, answer, state, t_provider, t_model, created in rows:
-                if tracked not in copied:
+            for message_id, update, record, provider, model, created_at in rows:
+                if message_id not in copied:
                     continue
                 conn.execute(
-                    "INSERT INTO tracks (story_id, message_id, answer, state, provider, model, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-                    (new_story, message_map[tracked], answer, state, t_provider, t_model, created, now),
+                    'INSERT INTO states (story_id, message_id, "update", record, provider, model, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+                    (new_story, message_map[message_id], update, record, provider, model, created_at, now),
                 )
 
             scene_map: dict[int, int] = {}
@@ -407,25 +407,25 @@ class StoryOps:
                 "SELECT id, start_message_id, end_message_id, title, summary, history, created_at, provider, model FROM scenes WHERE story_id = ? ORDER BY id",
                 (story_id,),
             ).fetchall()
-            for sid, start, end, s_title, summary, history, created, s_provider, s_model in rows:
-                if start not in copied or end not in copied:
+            for scene_id, start_message_id, end_message_id, scene_title, summary, history, created_at, provider, model in rows:
+                if start_message_id not in copied or end_message_id not in copied:
                     continue
                 cur = conn.execute(
                     "INSERT INTO scenes (story_id, start_message_id, end_message_id, title, summary, history, created_at, updated_at, provider, model) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                    (new_story, message_map[start], message_map[end], s_title, summary, history, created, now, s_provider, s_model),
+                    (new_story, message_map[start_message_id], message_map[end_message_id], scene_title, summary, history, created_at, now, provider, model),
                 )
-                scene_map[int(sid)] = int(cur.lastrowid or 0)
+                scene_map[int(scene_id)] = int(cur.lastrowid or 0)
 
             rows = conn.execute(
                 "SELECT scene_id, character_id, entry, state, history, created_at, provider, model FROM journals WHERE story_id = ? ORDER BY id",
                 (story_id,),
             ).fetchall()
-            for scene_id, character_id, entry, state, history, created, j_provider, j_model in rows:
+            for scene_id, character_id, entry, state, history, created_at, provider, model in rows:
                 if scene_id not in scene_map:
                     continue
                 conn.execute(
                     "INSERT INTO journals (story_id, scene_id, character_id, entry, state, history, created_at, updated_at, provider, model) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                    (new_story, scene_map[scene_id], character_map[character_id], entry, state, history, created, now, j_provider, j_model),
+                    (new_story, scene_map[scene_id], character_map[character_id], entry, state, history, created_at, now, provider, model),
                 )
 
             new_head = message_map.get(cut) if cut is not None else None
@@ -445,16 +445,16 @@ class StoryOps:
         rows = self._db.conn.execute("SELECT id, forked_from_id FROM stories").fetchall()
         # fmt: on
         joined: dict[int, set[int]] = {}
-        for story, source in rows:
-            if source is not None:
-                joined.setdefault(int(story), set()).add(int(source))
-                joined.setdefault(int(source), set()).add(int(story))
+        for member_id, forked_from_id in rows:
+            if forked_from_id is not None:
+                joined.setdefault(int(member_id), set()).add(int(forked_from_id))
+                joined.setdefault(int(forked_from_id), set()).add(int(member_id))
         seen, waiting = {story_id}, [story_id]
         while waiting:
             for other in joined.get(waiting.pop(), set()) - seen:
                 seen.add(other)
                 waiting.append(other)
-        stored = {int(story) for story, _ in rows}
+        stored = {int(member_id) for member_id, _ in rows}
         return sorted((seen & stored) - {story_id})
 
     # ---------- internals ----------
@@ -548,15 +548,15 @@ class StoryOps:
         ).fetchall()
         # fmt: on
         return {
-            int(mid): (parent, str(role), str(kind), provider, model, word_count)
-            for mid, parent, role, kind, provider, model, word_count in rows
+            int(message_id): (parent_id, str(role), str(kind), provider, model, word_count)
+            for message_id, parent_id, role, kind, provider, model, word_count in rows
         }
 
     def _get_bodies(self, wanted: dict[int, int]) -> dict[int, str]:
         """story id → decrypted body, for one chosen message per story."""
         if not wanted:
             return {}
-        by_message = {mid: story_id for story_id, mid in wanted.items()}
+        by_message = {message_id: story_id for story_id, message_id in wanted.items()}
         placeholders = ",".join("?" * len(by_message))
         # fmt: off
         rows = self._db.conn.execute(
@@ -564,7 +564,7 @@ class StoryOps:
             tuple(by_message),
         ).fetchall()
         # fmt: on
-        return {by_message[int(mid)]: self._db.unseal(body) for mid, body in rows}
+        return {by_message[int(message_id)]: self._db.unseal(body) for message_id, body in rows}
 
     def _get_stories_so_far(self, chains: dict[int, set[int]]) -> dict[int, str]:
         """story id → its newest story-so-far rollup among current scenes
@@ -576,8 +576,8 @@ class StoryOps:
         ).fetchall()
         # fmt: on
         newest: dict[int, bytes] = {}
-        for story_id, end, history in rows:  # id order — the last write wins
-            if end in chains.get(int(story_id), ()):
+        for story_id, end_message_id, history in rows:  # id order — the last write wins
+            if end_message_id in chains.get(int(story_id), ()):
                 newest[int(story_id)] = history
         return {story_id: self._db.unseal(sealed) for story_id, sealed in newest.items()}
 
@@ -673,11 +673,11 @@ class MessagesOps:
         # fmt: on
         return [
             (
-                int(mid),
-                int(speaker) if speaker is not None else None,
-                Attachment.from_json(pictures),
+                int(message_id),
+                int(speaker_id) if speaker_id is not None else None,
+                Attachment.from_json(attachments),
             )
-            for mid, speaker, pictures in rows
+            for message_id, speaker_id, attachments in rows
         ]
 
     def set_attachments(self, message_id: int, attachments: Sequence[Attachment]) -> None:
@@ -766,10 +766,10 @@ def _read_message(db: Database, row: Sequence[Any], *, chapter: int | None = Non
     speaker_id, speaker, body, template, provider, model, attachments,
     mode, pinned — decrypted, with the chapter it stands in where the read
     counted one along its chain."""
-    mid, role, kind, speaker_id, speaker, body = row[:6]
+    message_id, role, kind, speaker_id, speaker, body = row[:6]
     template, provider, model, attachments, mode, pinned = row[6:]
     return Message(
-        id=int(mid),
+        id=int(message_id),
         role=str(role),
         kind=str(kind),
         speaker_id=speaker_id,

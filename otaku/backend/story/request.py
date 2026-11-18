@@ -1,6 +1,6 @@
 """A story's next request, as the backend's own modules build it: the
 one binding of its stored premise, settings and chain to the assembler
-— what its settings and its cards inject among it."""
+— what its settings, its cards and its supervisor inject among it."""
 
 import tomllib
 from collections.abc import Sequence
@@ -69,7 +69,8 @@ def _all_injections(
     premise, its reminder at its depth — read from its character's
     profile at request time, so a correction reaches the next request
     and an undone import takes them with it. A profile that is no TOML
-    asks nothing; one card brought in twice asks once."""
+    asks nothing; one card brought in twice asks once. Last, the state
+    the supervisor tracked (`StorySettingSupervisor.injection`)."""
     carded = {c.id: c for c in app._store.characters.list(story_id) if c.profile}
     asked: list[Injection] = []
     seen: set[int] = set()
@@ -82,4 +83,6 @@ def _all_injections(
             asked += card_injections(who.profile, char=who.name)
         except tomllib.TOMLDecodeError:
             continue
-    return settings.injections + tuple(asked)
+    template = app._prompts().supervisor_injection_prompt
+    supervised = settings.supervisor.injection(app._store, template, chain)
+    return settings.injections + tuple(asked) + ((supervised,) if supervised else ())

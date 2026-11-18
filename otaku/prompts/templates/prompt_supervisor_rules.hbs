@@ -1,0 +1,28 @@
+If you are not sure about something in the story, and you do think this is an important detail for
+the story state, then instead of replying with the state, reply with a question as:
+
+{"question": ""}
+
+{{#if clarifications}}
+Clarification questions already answered:
+
+{{#each clarifications}}
+Q: {{question}}
+A: {{answer}}
+
+{{/each}}
+You can ask more but think twice.
+{{/if}}
+
+{{#if story_trackers}}
+The author also asks you to keep track of the following. Report how it stands now in
+"story_trackers", or leave "story_trackers" empty where nothing about it changed:
+{{#each story_trackers}}
+- {{this}}
+{{/each}}
+{{/if}}
+
+If you have understood everything, or you have doubts, but they are minor, then reply with this JSON
+object as the updated story state:
+
+{{response_json}}

@@ -65,17 +65,17 @@ class SceneOps:
         # fmt: on
         return [
             Scene(
-                id=int(sid),
-                start_message_id=int(start),
-                end_message_id=int(end),
+                id=int(scene_id),
+                start_message_id=int(start_message_id),
+                end_message_id=int(end_message_id),
                 title=self._db.unseal(title),
                 summary=self._db.unseal(summary),
                 history=self._db.unseal(history),
-                updated_at=str(updated),
+                updated_at=str(updated_at),
                 provider=provider,
                 model=model,
             )
-            for sid, start, end, title, summary, history, updated, provider, model in rows
+            for scene_id, start_message_id, end_message_id, title, summary, history, updated_at, provider, model in rows
         ]
 
     def update(
@@ -133,7 +133,7 @@ class SceneOps:
             (story_id,),
         ).fetchall()
         # fmt: on
-        return [int(end) for (end,) in rows if end in current]
+        return [int(end_message_id) for (end_message_id,) in rows if end_message_id in current]
 
     def get_story_so_far(self, story_id: int, message_ids: builtins.list[int]) -> str:
         """The story so far: the newest history rollup among current scenes."""
@@ -156,7 +156,11 @@ class SceneOps:
             (story_id,),
         ).fetchall()
         # fmt: on
-        return [int(sid) for sid, end, missing in rows if end in current and missing]
+        return [
+            int(scene_id)
+            for scene_id, end_message_id, missing in rows
+            if end_message_id in current and missing
+        ]
 
     def set_history(self, scene_id: int, history: str) -> None:
         """Attach a freshly composed story-so-far rollup to the scene it was
@@ -356,8 +360,8 @@ class CharacterOps:
             raise ValueError("a character cannot be merged into itself")
         # fmt: off
         rows = {
-            int(cid): (name, aliases, card_id)
-            for cid, name, aliases, card_id in self._db.conn.execute(
+            int(character_id): (name, aliases, card_id)
+            for character_id, name, aliases, card_id in self._db.conn.execute(
                 "SELECT id, name, aliases, card_id FROM characters WHERE story_id = ? AND id IN (?, ?)",
                 (story_id, source_id, target_id),
             )
@@ -412,14 +416,16 @@ class CharacterOps:
 
     def _character(self, row: Sequence[Any]) -> Character:
         """A row read by `_CHARACTER_COLUMNS`, unsealed."""
-        cid, name, aliases, description, profile, updated, provider, model, card_id = row
+        character_id, name, aliases, description, profile, updated_at, provider, model, card_id = (
+            row
+        )
         return Character(
-            id=int(cid),
+            id=int(character_id),
             name=self._db.unseal(name),
             aliases=self._decode_aliases(aliases),
             description=self._db.unseal(description),
             profile=self._db.unseal_opt(profile),
-            updated_at=str(updated),
+            updated_at=str(updated_at),
             provider=provider,
             model=model,
             card_id=card_id,
@@ -496,17 +502,17 @@ class JournalOps:
         # fmt: on
         return [
             Journal(
-                id=int(jid),
-                scene_id=int(sid),
-                character_id=int(cid),
+                id=int(journal_id),
+                scene_id=int(scene_id),
+                character_id=int(character_id),
                 entry=self._db.unseal(entry),
                 state=self._db.unseal(state),
                 history=self._db.unseal(history),
-                updated_at=str(updated),
+                updated_at=str(updated_at),
                 provider=provider,
                 model=model,
             )
-            for jid, sid, cid, entry, state, history, updated, provider, model in rows
+            for journal_id, scene_id, character_id, entry, state, history, updated_at, provider, model in rows
         ]
 
     # ---------- getters and setters ----------
@@ -523,8 +529,8 @@ class JournalOps:
         marks = ",".join("?" * len(scene_ids))
         # fmt: off
         states = {
-            int(cid): self._db.unseal(sealed)
-            for cid, sealed in self._db.conn.execute(
+            int(character_id): self._db.unseal(state)
+            for character_id, state in self._db.conn.execute(
                 f"SELECT character_id, state FROM journals WHERE id IN (SELECT MAX(id) FROM journals WHERE story_id = ? AND scene_id IN ({marks}) GROUP BY character_id)",
                 (story_id, *scene_ids),
             )
@@ -534,26 +540,26 @@ class JournalOps:
             return {}
         # fmt: off
         histories = {
-            int(cid): self._db.unseal(sealed)
-            for cid, sealed in self._db.conn.execute(
+            int(character_id): self._db.unseal(history)
+            for character_id, history in self._db.conn.execute(
                 f"SELECT character_id, history FROM journals WHERE id IN (SELECT MAX(id) FROM journals WHERE story_id = ? AND scene_id IN ({marks}) AND history IS NOT NULL GROUP BY character_id)",
                 (story_id, *scene_ids),
             )
         }
         entries: dict[int, list[str]] = {}
-        for cid, sealed in self._db.conn.execute(
+        for character_id, entry in self._db.conn.execute(
             f"SELECT j.character_id, j.entry FROM journals j WHERE {_uncovered(marks)} ORDER BY j.id",
             (story_id, *scene_ids, *scene_ids),
         ):
-            entries.setdefault(int(cid), []).append(self._db.unseal(sealed))
+            entries.setdefault(int(character_id), []).append(self._db.unseal(entry))
         # fmt: on
         return {
-            cid: CharacterMemory(
-                history=histories.get(cid, ""),
-                entries=tuple(entry for entry in entries.get(cid, ()) if entry),
+            character_id: CharacterMemory(
+                history=histories.get(character_id, ""),
+                entries=tuple(text for text in entries.get(character_id, ()) if text),
                 state=state,
             )
-            for cid, state in states.items()
+            for character_id, state in states.items()
         }
 
     def get_rollups_due(
@@ -577,7 +583,7 @@ class JournalOps:
             (story_id, story_id, *scene_ids),
         ).fetchall()
         # fmt: on
-        return [(int(cid), int(jid)) for cid, jid in rows]
+        return [(int(character_id), int(journal_id)) for character_id, journal_id in rows]
 
     def get_entries(
         self, story_id: int, character_id: int, message_ids: builtins.list[int]
@@ -594,7 +600,7 @@ class JournalOps:
             (story_id, character_id, *scene_ids),
         ).fetchall()
         # fmt: on
-        return [text for (sealed,) in rows if (text := self._db.unseal(sealed))]
+        return [text for (entry,) in rows if (text := self._db.unseal(entry))]
 
     def set_history(self, journal_id: int, history: str) -> None:
         """Attach a freshly composed rollup to the row it was generated at."""
@@ -642,7 +648,7 @@ class JournalOps:
             (story_id,),
         ).fetchall()
         # fmt: on
-        return [int(sid) for sid, end in rows if end in current]
+        return [int(scene_id) for scene_id, end_message_id in rows if end_message_id in current]
 
 
 def _uncovered(marks: str) -> str:

@@ -48,6 +48,12 @@ Method order in every ops class: CRUD first, in order — add, get, list,
 update, delete — then getters/setters (the getter before its setter), then
 all other methods, privates last.
 
+A row unpacks into its columns' own names, `id` as `<table>_id`
+(`scene_id`) and a computed column as what it is (`requests` for a
+`COUNT(*)`). A name the function already holds is qualified by its
+table (`scene_title` in `fork`), or, where even that is taken, named by
+what the row is to the function (`member_id` in `get_family`).
+
 SQL formatting (`# fmt: off` around each `conn.execute` keeps the
 auto-formatter off it; E501 is ignored in `otaku/store/*` for these rows):
 

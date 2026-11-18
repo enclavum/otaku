@@ -1,20 +1,18 @@
 """One supervisor run (`SupervisorRun`), one call to the model.
 
 Once a reply has landed the model is asked what the newest messages
-changed — the scene and who left or joined it, who spoke and who speaks
-next, how each character stands, the lorebook keys and the picture the
-moment calls for, and how the author's own task stands — and its
-answer, applied to the state its newest track holds (`track`), is
-stored at the story's newest message (`store.tracks`): what the model
-answered, and the state there.
+changed, in the shape the state's schema gives it (`state`), and its
+response, applied to the record of the story's newest state, is stored
+at the story's newest message (`store.states`): the update the model
+reported, and the record it makes.
 
 What the model is shown to judge by is the story's setting
 (`SupervisorMode`). FULL: the play's own request as it was sent, cut
 where the state stands — before the first message since it — and then
 the question, one message of its own (`supervisor_full_prompt`): the
 state, the messages since it quoted, each under who wrote it, and the
-rules (`supervisor_rules_prompt`), the author's answers and task among
-them where there are any. The
+rules (`supervisor_rules_prompt`), the response's shape, and the
+author's answers and items among them where there are any. The
 engine holds the cut request already, so the call costs the reading of
 the question and its answer — while every input of the chat template is
 the play's, its thinking level among them: another would be another
@@ -22,7 +20,7 @@ text from the first token on.
 
 Beside the state the model may ask the author one question. The answer
 asks it again over the same input, every answer so far quoted
-(`SupervisorJob.clarifications`), and its track replaces the one that
+(`SupervisorJob.clarifications`), and its state replaces the one that
 asked.
 
 The call gives way to the reader (`cancel`), looked at as each piece of
@@ -33,10 +31,10 @@ call that gave way stores nothing. `log` (the agents log) stays
 content-free: ids and counts, never prose.
 """
 
+import json
 import threading
-from collections.abc import Mapping, Sequence
+from collections.abc import Sequence
 from dataclasses import asdict, replace
-from typing import Any
 
 from otaku.agents.base.run import AgentLog, no_log
 from otaku.agents.supervisor.job import (
@@ -45,7 +43,17 @@ from otaku.agents.supervisor.job import (
     SupervisorSettings,
     SupervisorStatus,
 )
-from otaku.agents.supervisor.track import ANSWER_SCHEMA, apply_answer, read_answer, record_text
+from otaku.agents.supervisor.state import (
+    QUESTION,
+    Record,
+    Schema,
+    apply_update,
+    cast,
+    read_update,
+    response_json,
+    scope_in,
+    scope_out,
+)
 from otaku.context import syntax, tools
 from otaku.context.prompt import (
     AssembledPrompt,
@@ -102,7 +110,7 @@ class SupervisorRun:
 
     def run(self, job: SupervisorJob) -> SupervisorResult:
         """Run the supervisor over the story at the newest row of `job`'s chain: the record
-        is the newest track on the chain before that row — the one a
+        is the newest state's on the chain before that row — the one a
         first call is asked against, and a call asked again too, whose
         own earlier answer the new one replaces — the question covers
         every message after it — on a chain with none, the player's last
@@ -115,9 +123,9 @@ class SupervisorRun:
         if not chain:
             return SupervisorResult(SupervisorStatus.CURRENT)
         head = chain[-1]
-        record = self._store.tracks.get_latest(story, [row.id for row in chain[:-1]])
-        if record is not None:
-            at = next(i for i, row in enumerate(chain) if row.id == record.message_id)
+        latest = self._store.states.get_latest(story, [row.id for row in chain[:-1]])
+        if latest is not None:
+            at = next(i for i, row in enumerate(chain) if row.id == latest.message_id)
             since = chain[at + 1 :]
         else:
             lines = [i for i, row in enumerate(chain) if row.role == "user"]
@@ -131,16 +139,22 @@ class SupervisorRun:
         continuation = _continuation(since)
         if not continuation:
             return SupervisorResult(SupervisorStatus.CURRENT)
-        state: Mapping[str, Any] = record.state if record is not None else {}
+        record: Record = latest.record if latest is not None else {}
         settings = self._settings
+        config = settings.config
+        schema = scope_out(record, config)
         rules = render(
             settings.rules_template,
             clarifications=[asdict(pair) for pair in job.clarifications],
-            task=settings.task.rstrip(),
+            response_json=response_json(schema),
+            tracked=config.tracked,
+            story_trackers=config.story_trackers,
+            character_trackers=config.character_trackers,
+            cast=cast(record, job.known_names),
         )
         question = render(
             settings.full_template,
-            current_state=record_text(state),
+            current_state=json.dumps(scope_in(record, config), ensure_ascii=False),
             new_messages=continuation,
             rules=rules,
         )
@@ -165,28 +179,32 @@ class SupervisorRun:
             f"{len(job.clarifications)} answer(s) of the author's"
         )
         try:
-            raw = self._ask(prompt, job.thinking_level, max_tokens)
+            raw = self._ask(prompt, job.thinking_level, max_tokens, schema)
             if raw is None:
                 return SupervisorResult(SupervisorStatus.CANCELLED)
-            answer = read_answer(raw)
+            update = read_update(raw, schema)
         except (ProviderError, ValueError) as e:
             self._log(f"call failed (story {story}): {type(e).__name__}", LogLevel.ERROR)
             return SupervisorResult(SupervisorStatus.FAILED, error=str(e) or type(e).__name__)
-        stored = dict(answer)
+        stored = dict(update)
         if job.clarifications:
             stored["clarifications"] = [asdict(pair) for pair in job.clarifications]
-        self._store.tracks.add(
+        self._store.states.set(
             story,
             head.id,
-            answer=stored,
-            state=apply_answer(state, answer),
+            update=stored,
+            record=apply_update(record, update, config),
             provider=self._client.id,
             model=self._model,
         )
-        return SupervisorResult(SupervisorStatus.STORED, answer["question"])
+        return SupervisorResult(SupervisorStatus.STORED, update[QUESTION])
 
     def _ask(
-        self, prompt: AssembledPrompt, thinking_level: str | None, max_tokens: int
+        self,
+        prompt: AssembledPrompt,
+        thinking_level: str | None,
+        max_tokens: int,
+        schema: Schema,
     ) -> str | None:
         """The one completion: the answer accumulated silently, its usage
         recorded against the story. None where the call gave way — at a
@@ -198,7 +216,7 @@ class SupervisorRun:
             prompt.as_chat(),
             {"temperature": 0, "max_tokens": max_tokens},
             level=thinking_level,
-            schema=ANSWER_SCHEMA,
+            schema=schema,
             purpose=purpose,
             watched=False,  # accumulated into a string; nobody watches it
         )

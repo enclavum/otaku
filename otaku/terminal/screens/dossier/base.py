@@ -6,8 +6,9 @@ front (`_TabState`), the field list of an open scene or character
 the keys, the editing, the wiring — is the assembled `Dossier`'s, and
 declared here as the hooks it fills."""
 
+from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import Literal
+from typing import Any, Literal
 
 from prompt_toolkit.application import Application
 from prompt_toolkit.application.current import get_app
@@ -27,6 +28,7 @@ from otaku.terminal.api.lore import Lore
 from otaku.terminal.screens.base import (
     ListScreen,
     ansi_fragments,
+    run_screen,
     wrap_text,
 )
 from otaku.terminal.tty.render import message as render_message
@@ -41,7 +43,7 @@ _TAB_LABELS: dict[Tab, str] = {
     "messages": "Messages",
     "scenes": "Scenes",
     "cast": "Cast",
-    "tools": "Tools",
+    "tools": "Agents & Tools",
 }
 
 # List-to-preview split, list:preview. The message rows carry the content
@@ -155,6 +157,16 @@ class DossierBase(ListScreen):
         self.resume_choice: int = 0
         # The delete confirm (Del on a cast row): up or not.
         self.confirming_cast_delete: bool = False
+        # The supervisor's dialog (`r` on a message): up or not, its
+        # highlighted button (OK, the default, first), the call it made
+        # still running and the spinner's frame meanwhile, and the
+        # backend's sentence it shows — the call's while it runs, why it
+        # could not run or how it failed after.
+        self.confirming_trigger: bool = False
+        self.trigger_choice: int = 0
+        self.supervisor_running: bool = False
+        self.spinner_frame: int = 0
+        self.trigger_sentence: str = ""
 
         # A prompt open for editing: the tools panel is the editor alone
         # until Ctrl+S or Esc (`_start_edit` sets it, `_finish_edit` clears).
@@ -168,12 +180,15 @@ class DossierBase(ListScreen):
         # The story the landing settled in and its line (`_land_on`);
         # None until then.
         self.result: tuple[int, str] | None = None
+        # Each message's state by its id, read once the preview shows it —
+        # its record, or None for a message with none (`messages`).
+        self.states: dict[int, Mapping[str, Any] | None] = {}
         # Built last: the layout is callables over the state above, and a
         # subclass's hooks are already its own (nothing renders until run).
         self.application = self._build_application()
 
     def run(self) -> tuple[int, str] | None:
-        self.application.run()
+        run_screen(self.application)
         return self.result
 
     def _open_dossier(self, story_id: int, tab: Tab) -> None:
@@ -183,6 +198,8 @@ class DossierBase(ListScreen):
         self.premise = self.api.stories.get(story_id).premise
         try:
             self.msgs = self.api.stories.messages.list(story_id, with_discarded=True)
+            # each message's state as the tab reads it, none read yet
+            self.states.clear()
         except Exception:
             self.msgs = []
         played = 0

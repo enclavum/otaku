@@ -1,25 +1,31 @@
 """The messages tab: the story browser's message view — the messages
 listed, the discarded among them faint, an asterisk for their number,
 while `h` shows them, one read whole beside them, `e` correcting it where it is read,
-space pinning it, and the story resumed from one: on the last at once,
-on an earlier one after asking what resuming there means (fork — the
-default — truncate, or cancel), on a discarded one likewise (resume —
-the default — fork, or cancel)."""
+space pinning it, `r` running the supervisor at a reply, and the story
+resumed from one: on the last at once, on an earlier one after asking
+what resuming there means (fork — the default — truncate, or cancel),
+on a discarded one likewise (resume — the default — fork, or cancel)."""
 
-from typing import Literal
+import contextlib
+import threading
+import time
+from collections.abc import Mapping
+from typing import Any, Literal
 
 from prompt_toolkit.application.current import get_app
 from prompt_toolkit.formatted_text import StyleAndTextTuples
 
 from otaku.formatting import flatten, printable, truncate
-from otaku.terminal.api import Refused
+from otaku.terminal.api import NotFound, Refused
 from otaku.terminal.screens.base import (
     ansi_fragments,
     wrap_text,
+    yaml_lines,
 )
 from otaku.terminal.screens.dossier.base import DossierBase, made_by
 from otaku.terminal.tty import BOLD
 from otaku.terminal.tty.render import pictures_note
+from otaku.terminal.tty.spinner import FRAMES as SPINNER_FRAMES
 
 # A pinned message's mark, where the list draws the dots around its role
 # — the heavy asterisk, heavy in every font without a bold of its own —
@@ -53,6 +59,18 @@ _DISCARDED_OPTIONS: tuple[tuple[Literal["cancel"] | _Landing, str], ...] = (
     ("fork", "Fork — continue in a new story from here"),
     ("cancel", "Cancel"),
 )
+
+# The supervisor's dialog: its title, its buttons — OK, the default,
+# first — its width, and the backend's sentence wrapped inside its border
+# and padding.
+_TRIGGER_TITLE = "Trigger the supervisor"
+_TRIGGER_BUTTONS = ("OK", "Cancel")
+TRIGGER_WIDTH = 52
+_TRIGGER_TEXT_WIDTH = TRIGGER_WIDTH - 6
+# A running call's spinner turns every tenth of a second; the call is
+# read again every third turn.
+_SPIN_SECONDS = 0.1
+_READ_EVERY = 3
 
 
 class MessagesTab(DossierBase):
@@ -152,7 +170,24 @@ class MessagesTab(DossierBase):
         # (messages.model is NULL there) and show nothing.
         if m.role == "assistant":
             out += made_by(m.provider, m.model, width)
+        # the state the supervisor made at it, for now as YAML, after a rule
+        record = self._state_of(m.id)
+        if record is not None:
+            out.append(("class:preview.muted", "\n" + "─" * width + "\n\n"))
+            out += [("class:preview.body", line + "\n") for line in yaml_lines(record, width)]
         return out
+
+    def _state_of(self, message_id: int) -> Mapping[str, Any] | None:
+        """The state at a message — its record — read once and kept
+        (`states`); None for a message with none."""
+        if message_id not in self.states:
+            try:
+                state = self.api.stories.state.get(self.story_id, message_id=message_id)
+            except NotFound:
+                self.states[message_id] = None
+            else:
+                self.states[message_id] = state.record
+        return self.states[message_id]
 
     def _toggle_pin(self) -> None:
         """Space: the message under the cursor pinned, or unpinned — sent
@@ -177,6 +212,100 @@ class MessagesTab(DossierBase):
         self.discarded_shown = not self.discarded_shown
         self._refilter()
         self.cursor = max((i for i, orig in enumerate(self.turn_filtered) if orig <= at), default=0)
+
+    # ---------- the supervisor at a message ----------
+
+    def _request_trigger(self) -> None:
+        """r: the supervisor's dialog over the reply under the cursor —
+        nothing on any other row."""
+        if not self.turn_filtered or self.msgs[self.turn_filtered[self.cursor]].role != "assistant":
+            return
+        self.confirming_trigger = True
+        self.trigger_choice = 0
+        self.trigger_sentence = ""
+
+    def _trigger_text(self) -> StyleAndTextTuples:
+        """The dialog as it stands: its buttons; the backend's sentence with
+        the spinner beside it while the call runs; the sentence it ended on
+        where nothing was stored."""
+        out: StyleAndTextTuples = [
+            ("class:dialog.title", f"{_TRIGGER_TITLE}\n"),
+            ("class:dialog.body", "\n"),
+        ]
+        if self.supervisor_running:
+            spin = SPINNER_FRAMES[self.spinner_frame % len(SPINNER_FRAMES)]
+            lines = wrap_text(f"{spin}  {self.trigger_sentence}", _TRIGGER_TEXT_WIDTH)
+            out += [("class:dialog.body", line + "\n") for line in lines]
+            out += [("class:dialog.body", "\n"), ("class:dialog.muted", "esc cancel")]
+        elif self.trigger_sentence:
+            lines = wrap_text(self.trigger_sentence, _TRIGGER_TEXT_WIDTH)
+            out += [("class:dialog.body", line + "\n") for line in lines]
+            out += [("class:dialog.body", "\n"), ("class:dialog.muted", "press any key to dismiss")]
+        else:
+            for i, label in enumerate(_TRIGGER_BUTTONS):
+                selected = i == self.trigger_choice
+                style = "class:row.selected" if selected else "class:dialog.body"
+                out += [(style, f" {label} "), ("class:dialog.body", "  ")]
+            out += [
+                ("class:dialog.body", "\n\n"),
+                ("class:dialog.muted", "←/→ choose · enter confirm · esc cancel"),
+            ]
+        return out
+
+    def _trigger_rows(self) -> int:
+        """The dialog's height: its text's rows, its border and padding."""
+        return sum(fragment[1].count("\n") for fragment in self._trigger_text()) + 1 + 4
+
+    def _do_trigger(self) -> None:
+        """Enter in the dialog: Cancel closes it; OK runs the supervisor at
+        the message under the cursor, the dialog up until the call ends —
+        or says why it cannot run."""
+        if self.trigger_choice != 0 or not self.turn_filtered:
+            self.confirming_trigger = False
+            return
+        message_id = self.msgs[self.turn_filtered[self.cursor]].id
+        try:
+            started = self.api.stories.review.create(self.story_id, message_id=message_id)
+        except Refused as e:
+            self.trigger_sentence = str(e)
+            return
+        self.trigger_sentence = started.notice
+        self.spinner_frame = 0
+        self.supervisor_running = True
+        threading.Thread(target=self._watch_trigger, args=(message_id,), daemon=True).start()
+
+    def _give_up_trigger(self) -> None:
+        """Esc while the call runs: it is given up, the dialog up until it
+        has stopped — the sentence the backend's."""
+        # A call that ended meanwhile is the watch's to close.
+        with contextlib.suppress(Refused):
+            self.trigger_sentence = self.api.stories.review.delete(self.story_id).notice
+
+    def _watch_trigger(self, message_id: int) -> None:
+        """On a thread of its own: the call read again until it ends, the
+        spinner turning meanwhile. A stored state closes the dialog and is
+        read afresh by the preview, as a given-up call closes it; a failed
+        one leaves its sentence in the dialog."""
+        while True:
+            time.sleep(_SPIN_SECONDS)
+            self.spinner_frame += 1
+            if self.spinner_frame % _READ_EVERY == 0:
+                try:
+                    review = self.api.stories.review.get(self.story_id)
+                except Refused as e:
+                    status, report = "failed", str(e)
+                else:
+                    status, report = review.status, review.report or ""
+                if status != "running":
+                    break
+            self.application.invalidate()
+        if status == "failed":
+            self.trigger_sentence = report
+        else:
+            self.states.pop(message_id, None)
+            self.confirming_trigger = False
+        self.supervisor_running = False
+        self.application.invalidate()
 
     def _resume_options(self) -> tuple[tuple[Literal["cancel"] | _Landing, str], ...]:
         """The resume dialog's rows for the message under the cursor."""

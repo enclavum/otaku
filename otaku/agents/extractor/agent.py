@@ -1,6 +1,6 @@
-"""The extractor agent (`Extractor`) takes a story's job once the reader
-has gone quiet, or at once for a forced close, and runs it as one run
-(`ExtractorRun`). A user call on its engine stops the pass at its next
+"""The extractor agent (`Extractor`) takes a story's job when it is due —
+an automatic pass once the user is idle, a forced one at once — and runs
+it as one run (`ExtractorRun`). A user call on its engine stops the pass at its next
 piece and puts the job back: a pass is self-healing — each scene it
 closes commits on its own, the next pass plans the whole unextracted
 tail again, and the histories catch up wherever one is missing — so a
@@ -22,14 +22,11 @@ from otaku.providers import ProviderError
 
 
 class Extractor(Agent):
-    """The extractor agent: a story's pass once the reader has been quiet
-    for `idle_seconds` — at once for a forced close."""
+    """The extractor agent: a story's pass, last of the agents' due jobs."""
 
     name = "extractor"
     job_type = ExtractorJob
-
-    def __init__(self, *, idle_seconds: float) -> None:
-        self.policy = AgentPolicy(priority=3, idle_seconds=idle_seconds)
+    policy = AgentPolicy(priority=3)
 
     def run(self, job: ExtractorJob, context: AgentRunContext) -> ExtractorResult:
         """One pass. A failed one's reason — the last line it showed — is

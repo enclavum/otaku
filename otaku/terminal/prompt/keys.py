@@ -14,10 +14,13 @@ from prompt_toolkit.filters import Condition, completion_is_selected, has_comple
 from prompt_toolkit.input.ansi_escape_sequences import ANSI_SEQUENCES
 from prompt_toolkit.key_binding import KeyBindings
 from prompt_toolkit.keys import Keys
+from prompt_toolkit.output import DummyOutput
 
 from otaku.terminal.prompt.answers import AnswerMenu
 from otaku.terminal.prompt.dictation import Dictation
 from otaku.terminal.prompt.lines import Carry
+from otaku.terminal.tty import shadow
+from otaku.terminal.tty.cursor import hold_caret
 
 # PROTOTYPE: Ctrl+Enter told from Enter where the terminal reports it —
 # xterm's modifyOtherKeys form and the CSI u form, which prompt_toolkit
@@ -27,6 +30,10 @@ from otaku.terminal.prompt.lines import Carry
 _CONTROL_ENTER = ("\x1b[27;5;13~", "\x1b[13;5u")
 for _sequence in _CONTROL_ENTER:
     ANSI_SEQUENCES[_sequence] = (Keys.Escape, Keys.ControlJ)
+
+# What the state's key hands the run loop to open the state's box on a
+# screen of its own (`screens.state`): no line typed can hold it.
+STATE_SCREEN = "\x00state-screen"
 
 # Ctrl+D submits /quit only on an empty line — the terminal convention.
 # With a draft on the line it falls through to delete-forward, so readline
@@ -40,6 +47,7 @@ def make_bindings(
     carry: Carry,
     menu_line: Condition,
     shortcuts: Mapping[str, tuple[str, str]],
+    full_screen: frozenset[str],
     answers: AnswerMenu,
     history: Callable[[], Sequence[str]],
     dictation: Dictation,
@@ -114,7 +122,9 @@ def make_bindings(
         # Ctrl+D quits only on an empty line — the terminal convention;
         # with a draft it falls through to delete-forward, so readline
         # muscle memory can never quit the app over a draft.
-        kb.add(key, filter=_EMPTY_LINE if key == "c-d" else True)(_submit_shortcut(command, carry))
+        kb.add(key, filter=_EMPTY_LINE if key == "c-d" else True)(
+            _submit_shortcut(command, carry, held=command in full_screen)
+        )
 
     # Enter on an empty line does nothing, except in the canvas, where it
     # is the continue.
@@ -268,6 +278,29 @@ def make_bindings(
         event.app.erase_when_done = True
         event.app.exit(exception=KeyboardInterrupt(), style="class:aborting")
 
+    # The state's key keeps the screen as it stands, the prompt still on it
+    # (`tty.shadow`), then leaves the prompt as a shortcut does, its
+    # line kept for the next one, and the run loop opens the state's box on
+    # a screen of its own (`STATE_SCREEN`). The prompt's last frame — which
+    # would take the caret to the row below — goes nowhere: the screen stays
+    # as it stood, and the run loop gives the output back after the box,
+    # knowing the caret's row (`Carry.left_row`; prompt_toolkit's own count).
+    leave_for_state = _submit_shortcut(STATE_SCREEN, carry)
+
+    @kb.add("c-k")
+    def _state_screen(event: Any) -> None:
+        shadow.hold()
+        if not carry.in_text:
+            # the story's text has its prompt put back as a shortcut's is
+            renderer = event.app.renderer
+            carry.left_row = renderer._cursor_pos.y
+            carry.left_output = renderer.output
+            renderer.output = DummyOutput()
+            # hidden until the next prompt shows it: the prompt's end resets
+            # its shape, and the way back to the prompt's start moves it
+            hold_caret(carry.left_output)
+        leave_for_state(event)
+
     # Dictation: Ctrl+G starts a recording — and nothing more while one
     # runs or its text is on its way — Enter and Esc stop it; while the
     # text is on its way Enter waits, so the line never leaves without
@@ -291,14 +324,19 @@ def make_bindings(
     return kb
 
 
-def _submit_shortcut(command: str, carry: Carry) -> Callable[[Any], None]:
+def _submit_shortcut(command: str, carry: Carry, *, held: bool = False) -> Callable[[Any], None]:
     """Exit the prompt directly with `command` as the result — without
     rendering it into the buffer (no visible flash) or running it through
-    `validate_and_handle` (no history append)."""
+    `validate_and_handle` (no history append). `held`, the caret is held
+    hidden from the key on, for a command that opens a screen of its own
+    (`commands.FULL_SCREEN`): the next prompt shows it again. Not in the
+    story's text, whose prompt is put back otherwise."""
 
     def handler(event: Any) -> None:
         carry.text = event.current_buffer.text  # restore the line afterwards
         carry.shortcut = True  # the run loop must not feed this into a """ block
+        if held and not carry.in_text:
+            hold_caret(event.app.output)
         event.app.exit(result=command)
 
     return handler

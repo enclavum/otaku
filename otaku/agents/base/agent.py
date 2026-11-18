@@ -43,15 +43,13 @@ class Agent(ABC):
 @dataclass(frozen=True)
 class AgentPolicy:
     """How the runner treats an agent's jobs: which go first where
-    several are due (`priority`, 1 the highest: the smaller first); how
-    long a pending job waits for the reader to go quiet, 0 for at once —
-    typing pushes it back (`idle_seconds`); whether a user call on the
+    several are due (`priority`, 1 the highest: the smaller first);
+    whether a user call on the
     job's engine stops it at its next piece (`preemptible`) — a job that
     is not is left to finish beside the call; and whether a job so
     stopped is put back to run again (`resumable`) or goes, finished as
     cancelled."""
 
     priority: int
-    idle_seconds: float = 0.0
     preemptible: bool = True
     resumable: bool = True

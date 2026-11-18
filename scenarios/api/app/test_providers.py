@@ -640,8 +640,9 @@ class TestChatCompletion:
     def test_a_schema_holds_the_answer_of_a_model_listed_as_able_to_be(
         self, server: ModelServer
     ) -> None:
-        # The schema goes out strict, labelled with the call's purpose,
-        # for a model its listing says can be held to one. A model that
+        # The schema goes out labelled with the call's purpose — strict,
+        # every key of it required — for a model its listing says can be
+        # held to one. A model that
         # cannot, one the listing does not say of and one never listed
         # are asked without it: their answer is read as it comes.
         server.models = ["held", "loose", "unsaid"]
@@ -649,7 +650,11 @@ class TestChatCompletion:
             "held": {"supported_parameters": ["response_format"]},
             "loose": {"supported_parameters": ["temperature"]},
         }
-        schema = {"type": "object", "properties": {"moved": {"type": "boolean"}}}
+        schema = {
+            "type": "object",
+            "properties": {"moved": {"type": "boolean"}},
+            "required": ["moved"],
+        }
         client = OpenRouterClient(_config(server, "openrouter", api_key="k"))
         client.models.list()
         sent = {}

@@ -3400,22 +3400,36 @@ components:
         injection_label: { type: [string, "null"], description: "The text it injects, lowercase; null for the layout and the supervisor." }
         prompt_name: { type: [string, "null"], description: "The prompts.toml key of the prompt it sends; null where the text is the reader's own, and for the layout and the supervisor." }
         values:
-          type: object
-          description: The values it takes beside its switch, each under its name, a setting holding only its own — `position`, where the text of one that injects rides; `reminder_text`, the story reminder's own text; `display_notes`, whether the reader is shown the model's notes; `layout`, the layout the story is read in (novel, canvas, manuscript, chat); `mode`, what the supervisor reads of the story to track its state after each reply (off, full — the whole story as the play sends it — or tail, its last messages).
-          additionalProperties: { $ref: "#/components/schemas/StorySettingValue" }
+          type: array
+          description: The values it takes beside its switch, in the order its setting declares them, a setting holding only its own — `position`, where the text of one that injects rides; `reminder_text`, the story reminder's own text; `display_notes`, whether the reader is shown the model's notes; `layout`, the layout the story is read in (novel, canvas, manuscript, chat); `mode`, what the supervisor reads of the story to track its state after each reply (off, full — the whole story as the play sends it — or tail, its last messages); `story_trackers` and `character_trackers`, the author's items for the supervisor's two trackers, one a line; `sections`, whether the supervisor follows each other section of the state, by the section's name.
+          items: { $ref: "#/components/schemas/StorySettingValue" }
 
     StorySettingValue:
       type: object
       description: One value of a setting, as it stands.
       properties:
+        name: { type: string, description: "What the story stores it under, and a write names it by." }
+        label: { type: string, description: "What to call it — a tracker's list of items by its section's title." }
         value:
-          description: A flag's boolean, a text's string, a choice's own — a position, or a name.
-          oneOf: [{ type: boolean }, { type: string }, { $ref: "#/components/schemas/Position" }]
+          description: A flag's boolean, a text's string, a choice's own — a position, or a name — or, for flags held together, an object of their booleans by name.
+          oneOf:
+            - { type: boolean }
+            - { type: string }
+            - { $ref: "#/components/schemas/Position" }
+            - { type: object, additionalProperties: { type: boolean } }
         choices:
           type: array
-          description: What a choice is one of — a closed list a page offers and decides nothing about; empty for a flag and a text.
+          description: What a choice is one of — a closed list a page offers and decides nothing about — or the flags held together, each declared as a flag is (its `choices` empty); empty for a flag and a text.
           items:
-            oneOf: [{ type: string }, { $ref: "#/components/schemas/Position" }]
+            oneOf:
+              - { type: string }
+              - { $ref: "#/components/schemas/Position" }
+              - type: object
+                properties:
+                  name: { type: string }
+                  label: { type: string }
+                  choices: { type: array, maxItems: 0 }
+                  default: { type: boolean, description: "Whether it is on in a story that says nothing." }
 
     StorySummary:
       type: object

@@ -6,7 +6,7 @@ use, and what the launch that opened it had to say (`LaunchFacts`). It
 holds no story, no setting and no fact of its own: those are the
 domain's reads and writes, every one taking the app first; what a
 feature remembers this launch the app keeps for it by the feature's own
-class, naming none (`_state`).
+class, naming none (`_slot`).
 
 The boundary is the DOMAIN: its modules use the underscore names, and
 nothing above it does but the launch that composes the app (the
@@ -25,6 +25,7 @@ import contextlib
 import datetime
 import os
 import threading
+import time
 from collections.abc import Callable, Collection, Iterator, Mapping
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -88,14 +89,17 @@ class App:
     # What its launch had to say — set by `open_app` once it is said.
     _launch_facts: "LaunchFacts"
     # What the features remember this launch, one value each, by its
-    # class: each feature declares its own and reads it (`_state`), and
+    # class: each feature declares its own and reads it (`_slot`), and
     # the app names none. Memory only — a launch forgets them.
-    _states: dict[type, object]
+    _slots: dict[type, object]
     # Each settings file as last read, by its stat (`_read_file`).
     _file_cache: dict[Path, tuple[tuple[int, int, int] | None, Any]]
     # What a wait on the model does with the app's thread: the reads
     # queued answered, and False once the caller gave up (`AppThread.idle`).
     _on_idle: Callable[[], bool]
+    # When the user last typed (`time.monotonic()`), 0.0 before any
+    # keystroke: what waits for them to go quiet reads it.
+    _typed_at: float
     _closed: bool
 
     @classmethod
@@ -122,9 +126,10 @@ class App:
         app._agents = agent_runner
         app._thread = AppThread()
         app._launch_facts = LaunchFacts()
-        app._states = {}
+        app._slots = {}
         app._file_cache = {paths.config_file: (_file_key(paths.config_file), config)}
         app._on_idle = app._thread.idle
+        app._typed_at = 0.0
         app._closed = False
         return app
 
@@ -153,10 +158,9 @@ class App:
         self._agents.start()
 
     def note_typing(self) -> None:
-        """The reader is typing: every agent's pending job that waits for
-        the reader to go quiet waits a full idle time again. Called per
-        keystroke; stays cheap. Any thread."""
-        self._agents.touch()
+        """The reader is typing: the time noted, for what waits for the user
+        to go quiet. Called per keystroke; stays cheap. Any thread."""
+        self._typed_at = time.monotonic()
 
     def record_crash(self, context: str, exc: BaseException) -> str:
         """A contained crash into the error log; the day-file's pretty
@@ -234,16 +238,16 @@ class App:
         with contextlib.suppress(StoppingError):
             self._thread.run_nowait(guarded)
 
-    def _state(self, kind: type[S]) -> S:
+    def _slot(self, kind: type[S]) -> S:
         """What a feature remembers this launch: the app's one `kind`,
         made empty — `kind()` — the first time it is asked for. The
         feature declares the class and reads it here; the app names none.
         Any thread: two first asks at once still get one value."""
-        state = self._states.get(kind)
-        if state is None:
-            state = self._states.setdefault(kind, kind())
-        assert isinstance(state, kind)
-        return state
+        value = self._slots.get(kind)
+        if value is None:
+            value = self._slots.setdefault(kind, kind())
+        assert isinstance(value, kind)
+        return value
 
     # ---------- primitives (backend package internal): the settings files ----------
 

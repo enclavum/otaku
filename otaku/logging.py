@@ -1,50 +1,47 @@
-"""Day-rotated logs under one directory, handed in as a plain Path.
-
-One base and four logs, one class each in this one module: `RequestLog`
-(every model-bound request body AND, as its own paired line, the answer
-that came back with its timings — both sealed with the cipher the
-caller hands in, the session's, so the log protects exactly what the
-database protects; the timings and token counts ride the plaintext
-envelope like `provider` and `purpose`, numbers and labels being the
-class of thing the envelope already carries), `SystemLog` (the app's
-account of its own unattended work — the store's admin facts at launch,
-log pruning, an update; CONTENT-FREE by contract: ids and counts, never
-prose), `AgentsLog` (the background agents' account of every job and
-what it did, under the same contract), and `ErrorLog` (every contained
-crash's traceback; frames and messages only, NEVER locals — this file
-sits in plain text beside a possibly-encrypted database). All
-best-effort: a logging failure warns on stderr once and never blocks
-anything — the one sanctioned stderr voice below cli. The view
-functions at the bottom render the logs for `otaku logs`.
+"""Day-rotated logs under one directory — the home folder's `logs`
+unless another is handed in — a file a day: `RequestLog`
+(every request sent to a model and the answer that came back, paired by
+id — the timings and token counts on a plaintext envelope, the bodies
+sealed with the session's cipher, so the log protects what the database
+protects), `SystemLog` (the app's own unattended work) and `AgentsLog`
+(the background agents' jobs) — both content-free: ids and counts,
+never story text — and `ErrorLog` (contained crashes' tracebacks, never
+their locals: the file sits in plain text beside a possibly-encrypted
+database). All best-effort: a failed write warns on stderr once — the one
+sanctioned stderr voice below cli — and blocks nothing. Each reads itself
+back for `otaku logs` as lines (`render`, `follow`).
 
 Every log stamps local time to the second (`2026-11-11 07:57:50`). A
 line of the agents or the system log reads
 `<time> - <source> - <LEVEL> - <message>`, the source an agent's name,
-`orchestrator` or `system`; the level is padded, and so is the agents
-log's source, so a day's lines stand in columns and a reader splits them
-on the first three ` - `.
+`orchestrator` or `system`, padded so a day's lines stand in columns; a
+crash, and a request `otaku logs` shows, open under a rule.
 """
 
 import base64
 import contextlib
 import enum
 import json
-import re
+import os
 import secrets
 import sys
 import threading
+import time
 import traceback
 from collections.abc import Iterator
-from dataclasses import dataclass
 from datetime import datetime, timedelta
+from itertools import islice
 from pathlib import Path
-from typing import ClassVar
+from typing import TYPE_CHECKING, ClassVar
 
+from otaku import home_folder
 from otaku.encryption import Cipher, PlainCipher
 from otaku.formatting import decode_text, printable
-from otaku.providers import Stats
 
-__all__ = ["AgentsLog", "DailyLog", "Entry", "ErrorLog", "LogLevel", "RequestLog", "SystemLog"]
+if TYPE_CHECKING:  # a signature's type alone: reading a log loads no provider
+    from otaku.providers import Stats
+
+__all__ = ["AgentsLog", "DailyLog", "ErrorLog", "LogLevel", "RequestLog", "SystemLog"]
 
 
 class LogLevel(enum.Enum):
@@ -58,43 +55,68 @@ class LogLevel(enum.Enum):
     ERROR = "error"
 
 
+# What opens a crash in the error log, and a request and the summary as
+# `otaku logs` shows them: a rule, a blank line, then the header.
+_RULE = "=" * 120
+# A request or an answer whose body the cipher cannot open.
+_UNREADABLE = "  <unreadable: wrong key or corrupted>"
+# How much of a log file is read at a time from its end, and how often a
+# followed log is looked at again.
+_BLOCK = 1 << 16
+_FOLLOW_SECONDS = 0.5
 # What the agents log's source is padded to: the longest one, the
 # orchestrator — longer than any agent's name to come ("illustrator") —
-# so every day's columns line up.
+# and the level likewise, so every day's columns line up.
 _SOURCE_WIDTH = len("orchestrator")
 _LEVEL_WIDTH = max(len(level.name) for level in LogLevel)
 
+# A request-log line as parsed, or its body opened.
+_Json = dict[str, object]
+
 
 class DailyLog:
-    """The base every log shares: `<prefix>YYYYMMDD<suffix>` files, which
-    days exist, the one locked mkdir-append-warn write body, and the
-    pruning to the days kept."""
+    """The base every log shares: a `<name>-YYYYMMDD<suffix>` file a
+    day, written under one lock and pruned to the days kept, and read
+    back an entry at a time — from its end, or as it grows."""
 
-    _prefix: ClassVar[str]
-    _suffix: ClassVar[str]
-    # What a failed write calls itself on stderr; each log names its own,
-    # so the warning says which of the three could not be written.
-    _failure: ClassVar[str]
+    # Its files' prefix, and `otaku logs`' word for it.
+    name: ClassVar[str]
+    _suffix: ClassVar[str] = ".log"
 
-    def __init__(self, directory: Path, *, keep_days: int | None = None) -> None:
-        self._dir = directory
+    def __init__(self, directory: Path | None = None, *, keep_days: int | None = None) -> None:
+        self._dir = logs_dir() if directory is None else directory
         # `[logs] days`: 0 writes nothing; None — a log only read, or one
         # written where config.toml could not be read — prunes nothing.
         self._keep_days = keep_days
         self._lock = threading.Lock()  # appends come from the agents' and the REPL's threads
         self._warned = False
 
-    def get_days(self) -> list[tuple[str, int]]:
-        """The available log days as (YYYYMMDD, file size), oldest first."""
-        if not self._dir.exists():
-            return []
-        out: list[tuple[str, int]] = []
-        for path in sorted(self._dir.glob(f"{self._prefix}????????{self._suffix}")):
-            out.append((path.name[len(self._prefix) : -len(self._suffix)], path.stat().st_size))
-        return out
+    def render(self, count: int | None) -> list[str]:
+        """The newest `count` entries (every one for None), oldest first,
+        as `otaku logs` shows them, a line each."""
+        entries = list(islice(self._entries(), count))
+        return [line for entry in reversed(entries) for line in entry]
 
-    def get_path(self, day: str) -> Path:
-        return self._dir / f"{self._prefix}{day}{self._suffix}"
+    def follow(self) -> Iterator[str]:
+        """The lines written from now on, as they are written: today's
+        file followed from its end, and the next day's from its start
+        once the day turns. Never ends — its reader stops it."""
+        day = _today()
+        path = self._path(day)
+        offset, pending = (path.stat().st_size if path.exists() else 0), b""
+        while True:
+            path = self._path(day)
+            if path.exists():
+                with path.open("rb") as f:
+                    f.seek(offset)
+                    chunk = f.read()
+                offset += len(chunk)
+                *complete, pending = (pending + chunk).split(b"\n")
+                yield from map(_line, complete)
+            if _today() != day:
+                day, offset, pending = _today(), 0, b""
+            else:
+                time.sleep(_FOLLOW_SECONDS)
 
     def prune(self) -> int:
         """Delete the day files older than the days kept, today the first
@@ -104,19 +126,41 @@ class DailyLog:
         now = datetime.now().astimezone()
         first_kept = (now - timedelta(days=self._keep_days - 1)).strftime("%Y%m%d")
         pruned = 0
-        for day, _ in self.get_days():
+        for day in self._days():
             if day < first_kept:
                 with contextlib.suppress(OSError):
-                    self.get_path(day).unlink()
+                    self._path(day).unlink()
                     pruned += 1
         return pruned
+
+    def _entries(self) -> Iterator[list[str]]:
+        """The log's entries, newest first, each its lines in order: a
+        line each, where a log groups none."""
+        for line in self._newest_lines():
+            yield [line]
+
+    def _newest_lines(self) -> Iterator[str]:
+        """Every line of the log, newest first — each day's file read from
+        its end a block at a time, so a reader after the newest few never
+        reads the rest."""
+        for day in reversed(self._days()):
+            yield from _backward(self._path(day))
+
+    def _days(self) -> list[str]:
+        """The days the log holds, oldest first, as their files name them."""
+        prefix = f"{self.name}-"
+        found = sorted(self._dir.glob(f"{prefix}????????{self._suffix}"))
+        return [path.name[len(prefix) : -len(self._suffix)] for path in found]
+
+    def _path(self, day: str) -> Path:
+        return self._dir / f"{self.name}-{day}{self._suffix}"
 
     def _append(self, entry: str) -> Path:
         """Append one `entry` to today's file under the lock, its line end
         added, unless the log is off; warn on stderr once per instance when
         the write fails, naming which log it was — several of these run at
         once. Returns the day's path."""
-        path = self.get_path(datetime.now().astimezone().strftime("%Y%m%d"))
+        path = self._path(_today())
         if self._keep_days == 0:
             return path
         try:
@@ -127,30 +171,36 @@ class DailyLog:
         except OSError as e:
             if not self._warned:
                 self._warned = True
-                print(f"otaku: {self._failure}: {e}", file=sys.stderr)
+                print(f"otaku: {self.name} logging failed: {e}", file=sys.stderr)
         return path
 
 
 class ErrorLog(DailyLog):
-    _prefix = "error-"
-    _suffix = ".log"
-    _failure = "error logging failed"
+    name = "error"
 
     def record(self, context: str, exc: BaseException) -> Path:
-        """Append one crash: a `=== <timestamp> <context>` header and the
-        traceback. Returns the day's file (for the on-screen notice);
-        never raises."""
-        header = f"=== {_timestamp()} {context}\n"
+        """Append one crash under a rule: the time and `context`, then the
+        traceback, a blank line after it. Returns the day's file, for the
+        on-screen notice; never raises."""
         body = "".join(traceback.format_exception(exc))
-        # The traceback ends its own last line: the line end added leaves
-        # a blank line between two crashes.
-        return self._append(header + body)
+        return self._append(f"{_RULE}\n\n{_timestamp()} {context}\n{body}")
+
+    def _entries(self) -> Iterator[list[str]]:
+        """A crash each, from its rule to the blank line after it; the
+        lines before the oldest rule, crashes written before they opened
+        under one, come as one entry."""
+        crash: list[str] = []
+        for line in self._newest_lines():
+            crash.append(line)
+            if line == _RULE:
+                yield crash[::-1]
+                crash = []
+        if crash:
+            yield crash[::-1]
 
 
 class SystemLog(DailyLog):
-    _prefix = "system-"
-    _suffix = ".log"
-    _failure = "system logging failed"
+    name = "system"
 
     def record(self, action: str, level: LogLevel = LogLevel.INFO) -> None:
         """Append one action line, its source `system` — work done or
@@ -159,9 +209,19 @@ class SystemLog(DailyLog):
 
 
 class AgentsLog(DailyLog):
-    _prefix = "agents-"
-    _suffix = ".log"
-    _failure = "agents logging failed"
+    name = "agents"
+
+    def __init__(
+        self,
+        directory: Path | None = None,
+        *,
+        keep_days: int | None = None,
+        agent: str | None = None,
+    ) -> None:
+        """`agent` narrows what is read back (`render`, `follow`) to the
+        lines under that source; every one is written."""
+        super().__init__(directory, keep_days=keep_days)
+        self._agent = agent
 
     def record(self, source: str, message: str, level: LogLevel = LogLevel.INFO) -> None:
         """Append one line under `source`: an agent's name — a job's life,
@@ -171,34 +231,24 @@ class AgentsLog(DailyLog):
             f"{_timestamp()} - {source:<{_SOURCE_WIDTH}} - {level.name:<{_LEVEL_WIDTH}} - {message}"
         )
 
+    def follow(self) -> Iterator[str]:
+        return filter(self._is_read, super().follow())
 
-@dataclass(frozen=True)
-class Entry:
-    """One line of the request log, either kind: a request (`body` is
-    the request as sent) or its answer (`body` holds `text`, and
-    `reasoning` when the model reasoned; the numbers below are set). The
-    two pair by `request_id` — an answer that never arrived is a stream
-    that never finished, which is itself a fact worth reading."""
+    def _entries(self) -> Iterator[list[str]]:
+        for line in filter(self._is_read, self._newest_lines()):
+            yield [line]
 
-    ts: str
-    provider: str
-    purpose: str
-    body: dict[str, object] | None  # None when the body cannot be read back
-    kind: str = "request"  # "request" | "answer" (absent in old lines = request)
-    request_id: str = ""  # pairs an answer to its request; "" in old lines
-    status: str = ""  # answers: "ok", "cancelled", or "failed: <the provider's sentence>"
-    seconds: float | None = None  # answers: request start → stream end
-    first_token_seconds: float | None = None  # answers: the prefill wait
-    prompt_tokens: int | None = None
-    completion_tokens: int | None = None
-    cached_tokens: int | None = None
-    finish_reason: str | None = None  # answers: why the model stopped, in the wire's word
+    def _is_read(self, line: str) -> bool:
+        """Whether `line` is read back: every one, or the named agent's alone."""
+        if self._agent is None:
+            return True
+        columns = line.split(" - ", 2)
+        return len(columns) == 3 and columns[1].rstrip() == self._agent
 
 
 class RequestLog(DailyLog):
-    _prefix = "requests-"
+    name = "requests"
     _suffix = ".jsonl"
-    _failure = "request log failed"
 
     def __init__(self, directory: Path, cipher: Cipher, *, keep_days: int | None = None) -> None:
         """The envelope is plaintext; the body is sealed with `cipher`
@@ -206,16 +256,14 @@ class RequestLog(DailyLog):
         super().__init__(directory, keep_days=keep_days)
         self._cipher = cipher
 
-    def record_request(self, provider: str, purpose: str, body: dict[str, object]) -> str:
+    def record_request(self, provider: str, purpose: str, body: _Json) -> str:
         """Append one request, BEFORE it is sent — a crash mid-stream
         must not unrecord what left the machine, its pictures elided to
         their size (`elide_pictures`). Returns the request id the answer
         is later filed under. Best-effort; never fails the request."""
         request_id = secrets.token_hex(4)
-        self._append_entry(
-            {"provider": provider, "purpose": purpose, "request_id": request_id},
-            elide_pictures(body),
-        )
+        envelope: _Json = {"provider": provider, "purpose": purpose, "request_id": request_id}
+        self._append_entry(envelope, self.elide_pictures(body))
         return request_id
 
     def record_answer(
@@ -225,46 +273,212 @@ class RequestLog(DailyLog):
         request_id: str,
         *,
         status: str,
-        stats: Stats,
+        stats: "Stats",
         text: str,
         reasoning: str = "",
     ) -> None:
-        """Append what a request's stream came to: the status, the
-        timings and token counts on the envelope, the answer's text (and
-        reasoning, when the model sent any) sealed like a request body.
-        Written however the stream ended — a cancelled or failed one
-        records what had arrived. Best-effort; never raises."""
-        envelope: dict[str, object] = {
+        """Append what a request's stream came to: the status — "ok",
+        "cancelled" or "failed: <the provider's sentence>" — the timings
+        and token counts on the envelope, the answer's text (and reasoning,
+        when the model sent any) sealed like a request body. Written however
+        the stream ended — a cancelled or failed one records what had
+        arrived. Best-effort; never raises."""
+        first = stats.first_token_seconds
+        known: _Json = {
+            "first_token_seconds": None if first is None else round(first, 2),
+            "finish_reason": stats.finish_reason or None,
+            "prompt_tokens": stats.prompt_tokens,
+            "completion_tokens": stats.completion_tokens,
+            "cached_tokens": stats.cached_tokens,
+        }
+        envelope: _Json = {
             "provider": provider,
             "purpose": purpose,
             "kind": "answer",
             "request_id": request_id,
             "status": status,
             "seconds": round(stats.total_seconds, 2),
+            **{name: value for name, value in known.items() if value is not None},
         }
-        if stats.first_token_seconds is not None:
-            envelope["first_token_seconds"] = round(stats.first_token_seconds, 2)
-        if stats.finish_reason:
-            envelope["finish_reason"] = stats.finish_reason
-        for name, tokens in (
-            ("prompt_tokens", stats.prompt_tokens),
-            ("completion_tokens", stats.completion_tokens),
-            ("cached_tokens", stats.cached_tokens),
-        ):
-            if tokens is not None:
-                envelope[name] = tokens
-        body: dict[str, object] = {"text": text}
-        if reasoning:
-            body["reasoning"] = reasoning
+        body: _Json = {"text": text, **({"reasoning": reasoning} if reasoning else {})}
         self._append_entry(envelope, body)
 
-    def _append_entry(self, envelope: dict[str, object], body: dict[str, object]) -> None:
+    def render(self, count: int | None) -> list[str]:
+        """The newest `count` requests (every one for None), oldest first,
+        each with its answer where one was recorded, and a summary after
+        them — read from the log's end and a body opened only where it is
+        shown, so a day of long prompts costs nothing it does not show.
+        Display goes through `formatting.printable`; the log stores every
+        byte."""
+        shown = list(islice(self._requests(), count))[::-1]
+        lines: list[str] = []
+        for request, answer in shown:
+            lines += self._request_lines(request)
+            if answer is not None:
+                lines += self._answer_lines(answer)
+        return [*lines, *self._summary_lines(shown)]
+
+    def follow(self) -> Iterator[str]:
+        """New requests and answers as they are written, each as `render`
+        shows it."""
+        for line in super().follow():
+            raw = self._parsed(line)
+            if raw is not None:
+                is_answer = raw.get("kind") == "answer"
+                yield from self._answer_lines(raw) if is_answer else self._request_lines(raw)
+
+    @staticmethod
+    def elide_pictures(body: _Json) -> _Json:
+        """The request with each picture's bytes replaced by a note of
+        their size, the rest untouched: the log keeps what the model was
+        TOLD, and a picture is half a megabyte of base64 per turn it
+        rides — a day of them would be a day of megabytes nobody reads.
+        Pure; a body without messages, or with plain-string ones, comes
+        back as it is."""
+        messages = body.get("messages")
+        if not isinstance(messages, list):
+            return body
+        kept: list[object] = []
+        for message in messages:
+            content = message.get("content") if isinstance(message, dict) else None
+            if not isinstance(content, list):
+                kept.append(message)
+                continue
+            parts: list[object] = []
+            for part in content:
+                url = part.get("image_url", {}).get("url") if isinstance(part, dict) else None
+                if isinstance(url, str) and url.startswith("data:"):
+                    head, _, data = url.partition(",")
+                    note = f"{head},<{len(data):,} chars elided>"
+                    parts.append({**part, "image_url": {**part["image_url"], "url": note}})
+                else:
+                    parts.append(part)
+            kept.append({**message, "content": parts})
+        return {**body, "messages": kept}
+
+    @staticmethod
+    def parts_text(content: list[object]) -> str:
+        """A parts-form message as one line: its text parts as they are,
+        and a picture as a mark naming its type and how much rode — from
+        the elided note a logged request carries, or the data itself in a
+        line written before pictures were elided. The prompt-cache markers
+        are not per part; they show in the request's own row."""
+        out: list[str] = []
+        for part in content:
+            if not isinstance(part, dict):
+                continue
+            if part.get("type") == "image_url":
+                url = str(part.get("image_url", {}).get("url", ""))
+                head, _, data = url.partition(",")
+                media_type = head.removeprefix("data:").partition(";")[0] or "picture"
+                size = (
+                    data.strip("<>").removesuffix(" chars elided")
+                    if data.startswith("<")
+                    else f"{len(data):,}"
+                )
+                out.append(f"[picture {media_type}, {size} chars]")
+            else:
+                out.append(str(part.get("text", "")))
+        return " ".join(piece for piece in out if piece)
+
+    def _requests(self) -> Iterator[tuple[_Json, _Json | None]]:
+        """Each request with its answer where one was recorded, newest
+        first — read from the end, an answer comes before its request."""
+        answers: dict[str, _Json] = {}
+        for line in self._newest_lines():
+            raw = self._parsed(line)
+            if raw is None:
+                continue
+            request_id = str(raw.get("request_id", ""))
+            if raw.get("kind") == "answer":
+                answers.setdefault(request_id, raw)
+            else:
+                yield raw, answers.pop(request_id, None) if request_id else None
+
+    def _request_lines(self, raw: _Json) -> list[str]:
+        """One request: under a rule, its header row, the non-message
+        fields as one JSON row, then each message after a blank line —
+        the record is the JSON as sent; this is only how it reads."""
+        ts, provider, purpose = (raw.get(key, "?") for key in ("ts", "provider", "purpose"))
+        out = [_RULE, "", f"{ts}  {provider}  [{purpose}]{self._tag(raw)}"]
+        body = self._open(raw)
+        if body is None:
+            return [*out, _UNREADABLE, ""]
+        meta = {key: value for key, value in body.items() if key != "messages"}
+        out.append(f"  {printable(json.dumps(meta, ensure_ascii=False))}")
+        messages = body.get("messages")
+        for message in messages if isinstance(messages, list) else []:
+            if isinstance(message, dict):
+                content = message.get("content")
+                text = self.parts_text(content) if isinstance(content, list) else content
+                out += ["", f"  [{message.get('role')}] {printable(str(text))}"]
+        return [*out, ""]
+
+    def _answer_lines(self, raw: _Json) -> list[str]:
+        """One answer: what the stream came to on its header row, then the
+        text (and reasoning) that arrived."""
+        seconds, first, prompt, cached, reply = (
+            self._number(raw, name)
+            for name in (
+                "seconds",
+                "first_token_seconds",
+                "prompt_tokens",
+                "cached_tokens",
+                "completion_tokens",
+            )
+        )
+        account = [str(raw.get("status") or "?")]
+        if seconds is not None:
+            account.append(f"total {seconds:.1f}s")
+        if first is not None:
+            account.append(f"first token {first:.1f}s")
+        if prompt is not None:
+            account.append(
+                f"prompt {prompt:,.0f}{f' (cached {cached:,.0f})' if cached else ''} tok"
+            )
+        if reply is not None:
+            account.append(f"reply {reply:,.0f} tok")
+        head = f"--- {raw.get('ts', '?')}  answer  [{raw.get('purpose', '?')}]{self._tag(raw)}"
+        out = [f"{head}  {' · '.join(account)}"]
+        body = self._open(raw)
+        if body is None:
+            return [*out, _UNREADABLE, ""]
+        if body.get("reasoning"):
+            out.append(f"  [reasoning] {printable(str(body['reasoning']))}")
+        return [*out, f"  [assistant] {printable(str(body.get('text', '')))}", ""]
+
+    def _summary_lines(self, shown: list[tuple[_Json, _Json | None]]) -> list[str]:
+        """The requests shown in numbers, per purpose, off their answers'
+        envelopes — nothing sealed rides there, so it reads without the
+        key."""
+        if not shown:
+            return []
+        names = ("seconds", "prompt_tokens", "cached_tokens", "completion_tokens")
+        totals: dict[str, list[float]] = {}
+        for _, answer in shown:
+            if answer is not None:
+                purpose = str(answer.get("purpose", "?"))
+                numbers = [1.0, *(self._number(answer, name) or 0.0 for name in names)]
+                totals[purpose] = [
+                    a + b for a, b in zip(totals.get(purpose, [0.0] * 5), numbers, strict=True)
+                ]
+        out = [_RULE, "", "summary"]
+        width = max(map(len, totals), default=0)
+        for purpose, (answered, seconds, prompt, cached, reply) in sorted(totals.items()):
+            cached_note = f" (cached {cached:,.0f})" if cached else ""
+            out.append(
+                f"  {purpose:<{width}}  {answered:.0f} answered · {seconds:.1f}s"
+                f" · prompt {prompt:,.0f}{cached_note} → reply {reply:,.0f} tok"
+            )
+        unanswered = sum(answer is None for _, answer in shown)
+        if unanswered:
+            out.append(f"  {unanswered} request(s) without a recorded answer")
+        return out
+
+    def _append_entry(self, envelope: _Json, body: _Json) -> None:
         """One line: the plaintext envelope stamped, the body riding it
         sealed — inline JSON under the plain cipher."""
-        entry: dict[str, object] = {
-            "ts": _timestamp(),
-            **envelope,
-        }
+        entry: _Json = {"ts": _timestamp(), **envelope}
         if isinstance(self._cipher, PlainCipher):
             entry["body"] = body
         else:
@@ -272,37 +486,9 @@ class RequestLog(DailyLog):
             entry["body_sealed"] = base64.b64encode(sealed).decode()
         self._append(json.dumps(entry, ensure_ascii=False))
 
-    def read(self, day: str) -> Iterator[Entry]:
-        """The day's entries in order; a body the cipher cannot open (or
-        a corrupt line) yields body=None rather than failing the day."""
-        for line in decode_text(self.get_path(day).read_bytes()).splitlines():
-            try:
-                raw = json.loads(line)
-            except json.JSONDecodeError:
-                yield Entry(ts="?", provider="?", purpose="?", body=None)
-                continue
-            yield Entry(
-                ts=str(raw.get("ts", "?")),
-                provider=str(raw.get("provider", "?")),
-                purpose=str(raw.get("purpose", "?")),
-                body=self._get_body(raw),
-                kind=str(raw.get("kind", "request")),
-                request_id=str(raw.get("request_id", "")),
-                # Lines written before 0.5.0 say "outcome".
-                status=str(raw.get("status", raw.get("outcome", ""))),
-                seconds=_number(raw.get("seconds")),
-                first_token_seconds=_number(raw.get("first_token_seconds")),
-                prompt_tokens=_count(raw.get("prompt_tokens")),
-                completion_tokens=_count(raw.get("completion_tokens")),
-                cached_tokens=_count(raw.get("cached_tokens")),
-                finish_reason=(
-                    str(raw["finish_reason"]) if isinstance(raw.get("finish_reason"), str) else None
-                ),
-            )
-
-    def _get_body(self, raw: dict[str, object]) -> dict[str, object] | None:
-        """One raw JSON line's body, opened with the session cipher —
-        None when it cannot be read back (wrong key, corrupt line)."""
+    def _open(self, raw: _Json) -> _Json | None:
+        """A parsed line's body, opened with the session cipher — None
+        when it cannot be read back (wrong key, corrupt line)."""
         body = raw.get("body")
         if isinstance(body, dict):
             return body
@@ -310,200 +496,68 @@ class RequestLog(DailyLog):
         if not isinstance(sealed, str):
             return None
         try:
-            plain = self._cipher.unseal(base64.b64decode(sealed))
-            parsed = json.loads(plain.decode("utf-8"))
+            opened = json.loads(self._cipher.unseal(base64.b64decode(sealed)).decode("utf-8"))
         except Exception:
             return None
-        return parsed if isinstance(parsed, dict) else None
+        return opened if isinstance(opened, dict) else None
+
+    @staticmethod
+    def _parsed(line: str) -> _Json | None:
+        """One line of the log as JSON — None for a corrupt one."""
+        try:
+            raw = json.loads(line)
+        except json.JSONDecodeError:
+            return None
+        return raw if isinstance(raw, dict) else None
+
+    @staticmethod
+    def _tag(raw: _Json) -> str:
+        """A request's id as its rows show it, pairing an answer to it."""
+        return f"  #{raw['request_id']}" if raw.get("request_id") else ""
+
+    @staticmethod
+    def _number(raw: _Json, name: str) -> float | None:
+        """An envelope number — None where it is missing, or a hand edit
+        or corruption put something else there."""
+        value = raw.get(name)
+        return float(value) if isinstance(value, int | float) else None
 
 
-def _number(value: object) -> float | None:
-    """A read-back envelope number — None for anything a hand edit or
-    corruption put there instead."""
-    return float(value) if isinstance(value, int | float) else None
-
-
-def _count(value: object) -> int | None:
-    return int(value) if isinstance(value, int) else None
-
-
-# ---------- rendering for `otaku logs` ----------
-
-
-def render_plain(log: DailyLog, stamp: str) -> str:
-    """One day of a plain-text log (agents, system, error) as its pager text —
-    those files are written display-ready, so rendering is reading."""
-    return decode_text(log.get_path(stamp).read_bytes())
-
-
-def render_requests(log: RequestLog, stamp: str) -> Iterator[str]:
-    """One day's request log as pager text: per request a header row,
-    the non-message fields as one JSON row, then each message; per
-    answer, its status-and-timings row and the text that arrived. The
-    day closes with a per-purpose summary — counts, seconds and tokens
-    summed off the answers' envelopes, which is the profile of where a
-    day's model time went. Display goes through `formatting.printable`;
-    the log itself stores every byte."""
-    asked: set[str] = set()
-    answered: set[str] = set()
-    spent: dict[str, list[float]] = {}  # purpose → [answers, seconds, prompt, cached, reply]
-    for entry in log.read(stamp):
-        if entry.kind == "answer":
-            answered.add(entry.request_id)
-            tally = spent.setdefault(entry.purpose, [0, 0.0, 0, 0, 0])
-            tally[0] += 1
-            tally[1] += entry.seconds or 0.0
-            tally[2] += entry.prompt_tokens or 0
-            tally[3] += entry.cached_tokens or 0
-            tally[4] += entry.completion_tokens or 0
-            yield from _answer_lines(entry)
-            continue
-        if entry.request_id:
-            asked.add(entry.request_id)
-        tag = f"  #{entry.request_id}" if entry.request_id else ""
-        yield f"=== {entry.ts}  {entry.provider}  [{entry.purpose}]{tag}\n"
-        if entry.body is None:
-            yield "  <unreadable: wrong key or corrupted>\n\n"
-            continue
-        meta = {k: v for k, v in entry.body.items() if k != "messages"}
-        yield f"  {printable(json.dumps(meta, ensure_ascii=False))}\n"
-        messages = entry.body.get("messages")
-        if isinstance(messages, list):
-            for message in messages:
-                if isinstance(message, dict):
-                    content = message.get("content")
-                    if isinstance(content, list):
-                        content = parts_text(content)
-                    # A blank before each turn: the record is the JSON
-                    # as sent; this is only how it reads.
-                    yield f"\n  [{message.get('role')}] {printable(str(content))}\n"
-        yield "\n"
-    yield from _summary_lines(asked, answered, spent)
-
-
-def _answer_lines(entry: Entry) -> Iterator[str]:
-    """One answer as the pager shows it: what the stream came to on the
-    header row, then the text (and reasoning) that arrived."""
-    account = [entry.status or "?"]
-    if entry.seconds is not None:
-        account.append(f"total {entry.seconds:.1f}s")
-    if entry.first_token_seconds is not None:
-        account.append(f"first token {entry.first_token_seconds:.1f}s")
-    if entry.prompt_tokens is not None:
-        cached = f" (cached {entry.cached_tokens:,})" if entry.cached_tokens else ""
-        account.append(f"prompt {entry.prompt_tokens:,}{cached} tok")
-    if entry.completion_tokens is not None:
-        account.append(f"reply {entry.completion_tokens:,} tok")
-    tag = f"  #{entry.request_id}" if entry.request_id else ""
-    yield f"--- {entry.ts}  answer  [{entry.purpose}]{tag}  {' · '.join(account)}\n"
-    if entry.body is None:
-        yield "  <unreadable: wrong key or corrupted>\n\n"
-        return
-    # Lines written before 0.5.0 say "thinking".
-    reasoning = entry.body.get("reasoning", entry.body.get("thinking"))
-    if reasoning:
-        yield f"  [reasoning] {printable(str(reasoning))}\n"
-    yield f"  [assistant] {printable(str(entry.body.get('text', '')))}\n"
-    yield "\n"
-
-
-def _summary_lines(
-    asked: set[str], answered: set[str], spent: dict[str, list[float]]
-) -> Iterator[str]:
-    """The day in numbers, per purpose — nothing sealed rides here, so
-    the profile reads even without the key."""
-    if not spent and not asked:
-        return
-    yield "=== summary\n"
-    width = max((len(p) for p in spent), default=0)
-    for purpose in sorted(spent):
-        answers, seconds, prompt, cached, reply = spent[purpose]
-        cached_note = f" (cached {int(cached):,})" if cached else ""
-        yield (
-            f"  {purpose:<{width}}  {int(answers)} answered · {seconds:.1f}s"
-            f" · prompt {int(prompt):,}{cached_note} → reply {int(reply):,} tok\n"
-        )
-    unanswered = len(asked - answered)
-    if unanswered:
-        yield f"  {unanswered} request(s) without a recorded answer\n"
-
-
-def resolve_day(day: str | None) -> str | None:
-    """The file stamp (YYYYMMDD) a `logs` DAY argument names: today's
-    when it is absent, either spelling — bare or dashed — when given.
-    None for anything else."""
-    if day is None:
-        return datetime.now().astimezone().strftime("%Y%m%d")
-    if re.fullmatch(r"\d{4}-\d{2}-\d{2}", day):
-        return day.replace("-", "")
-    if re.fullmatch(r"\d{8}", day):
-        return day
-    return None
-
-
-def dashed(stamp: str) -> str:
-    """YYYYMMDD as YYYY-MM-DD — the human way the listings print."""
-    return f"{stamp[:4]}-{stamp[4:6]}-{stamp[6:]}"
-
-
-def day_rows(days: list[tuple[str, int]]) -> list[str]:
-    """The `--list` rows: one dashed day and its size per line."""
-    return [f"{dashed(name)}  {size:>10,} B" for name, size in days]
-
-
-def parts_text(content: list[object]) -> str:
-    """A parts-form message as one audit line: its text parts as they
-    are, and a picture as a mark naming its type and how much rode —
-    from the elided note a logged request carries, or the data itself in
-    a line written before pictures were elided. The prompt-cache markers
-    are not per part; they show in the meta row's own request."""
-    out: list[str] = []
-    for part in content:
-        if not isinstance(part, dict):
-            continue
-        if part.get("type") == "image_url":
-            url = str(part.get("image_url", {}).get("url", ""))
-            head, _, data = url.partition(",")
-            media_type = head.removeprefix("data:").partition(";")[0] or "picture"
-            size = (
-                data.strip("<>").removesuffix(" chars elided")
-                if data.startswith("<")
-                else f"{len(data):,}"
-            )
-            out.append(f"[picture {media_type}, {size} chars]")
-        else:
-            out.append(str(part.get("text", "")))
-    return " ".join(piece for piece in out if piece)
-
-
-def elide_pictures(body: dict[str, object]) -> dict[str, object]:
-    """The request with each picture's bytes replaced by a note of their
-    size, the rest untouched: the log keeps what the model was TOLD, and
-    a picture is half a megabyte of base64 per turn it rides — a day of
-    them would be a day of megabytes nobody reads. Pure; a body without
-    messages, or with plain-string ones, comes back as it is."""
-    messages = body.get("messages")
-    if not isinstance(messages, list):
-        return body
-    kept: list[object] = []
-    for message in messages:
-        content = message.get("content") if isinstance(message, dict) else None
-        if not isinstance(content, list):
-            kept.append(message)
-            continue
-        parts: list[object] = []
-        for part in content:
-            url = part.get("image_url", {}).get("url") if isinstance(part, dict) else None
-            if isinstance(url, str) and url.startswith("data:"):
-                head, _, data = url.partition(",")
-                note = f"{head},<{len(data):,} chars elided>"
-                parts.append({**part, "image_url": {**part["image_url"], "url": note}})
-            else:
-                parts.append(part)
-        kept.append({**message, "content": parts})
-    return {**body, "messages": kept}
+def logs_dir(home: Path | None = None) -> Path:
+    """Where the home folder `home` keeps its logs, otaku's own
+    (`otaku.home_folder`) by default."""
+    return home_folder(home) / "logs"
 
 
 def _timestamp() -> str:
     """Now as every log writes it: local time, to the second."""
     return datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+
+
+def _today() -> str:
+    """Today as a day's file is named: YYYYMMDD, local time."""
+    return datetime.now().astimezone().strftime("%Y%m%d")
+
+
+def _backward(path: Path) -> Iterator[str]:
+    """The lines of `path`, last first, read from its end a block at a
+    time — the file's own final line end ending no line."""
+    with path.open("rb") as f:
+        end = f.seek(0, os.SEEK_END)
+        f.seek(max(0, end - 1))
+        if f.read(1) == b"\n":
+            end -= 1
+        pending = b""
+        while end > 0:
+            start = max(0, end - _BLOCK)
+            f.seek(start)
+            pieces = (f.read(end - start) + pending).split(b"\n")
+            # A block's first piece may begin in the block before it.
+            pending = pieces.pop(0) if start else b""
+            end = start
+            yield from map(_line, reversed(pieces))
+
+
+def _line(piece: bytes) -> str:
+    """One line of a log file as text, whatever wrote it."""
+    return decode_text(piece.rstrip(b"\r"))

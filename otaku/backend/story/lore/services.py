@@ -133,7 +133,7 @@ def create_extraction(app: App, story_id: int) -> tuple[AgentJobStatus, str]:
         return status_of(newest, _pass_report), "A pass is already running."
     if app._client(app._model(ModelRole.EXTRACTION)) is None:
         raise Conflict(NO_MODEL_HINT)
-    future = AgentOrchestrator(app).on_pass_forced(story_id)
+    future = AgentOrchestrator(app).force_extraction(story_id)
     return status_of(future, _pass_report), "Extracting lore from the recent messages\u2026"
 
 

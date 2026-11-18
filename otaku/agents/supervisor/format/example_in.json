@@ -1,0 +1,26 @@
+{
+  "setting": {
+    "place": "The crypt",
+    "look": "Wet stone, one torch",
+    "time": "Third night, near midnight"
+  },
+  "stage": {
+    "characters": ["Ilse", "Mara"]
+  },
+  "story_trackers": {
+    "Who is lying": "Mara, about the letter",
+    "Days until the ritual": "3"
+  },
+  "character_trackers": {
+    "Ilse": {
+      "Health": "Bruised ribs",
+      "Trust": "Wary of Mara",
+      "Wearing": "Grey travelling cloak, soaked"
+    },
+    "Mara": {
+      "Health": "Unhurt",
+      "Trust": "Trusts no one",
+      "Wearing": "Black dress, silver brooch"
+    }
+  }
+}

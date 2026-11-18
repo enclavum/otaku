@@ -55,7 +55,8 @@ otaku's home folder is the first set of `OTAKU_HOME`, `OTAKU_DATA_DIR` and
 `OTAKU_CONFIG_DIR` (the older name); else
 a git checkout's own `data/` once it has one, `~/.otaku` where it
 exists, a checkout's `data/`, `~/.otaku` — in that order
-(`backend.app.paths`). This checkout runs on `~/.otaku`, which exists.
+(`otaku.home_folder`, the package root's). This checkout runs on its own
+`data/`, which exists.
 
 ## Architecture
 
@@ -148,6 +149,11 @@ else through the facade. The cli holds one channel more,
 makes itself (`update.fetch_latest_version`).
 
 ### Names
+
+The architecture's words are `docs/vocabulary.md`'s, a short phrase per
+part — the one file under `docs/` besides `web_tokens.md` that the
+assistant keeps: a change that adds or renames a term updates it in the
+same commit.
 
 A BOOLEAN is never named by a noun — a PLURAL noun included — or a
 verb, wherever it lives: a property, a field, a parameter, a local

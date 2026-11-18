@@ -18,6 +18,7 @@ import secrets
 import sqlite3
 import subprocess
 import sys
+import threading
 import time
 import tomllib
 from datetime import datetime, timedelta
@@ -25,16 +26,16 @@ from pathlib import Path
 
 import pytest
 
-from otaku import encryption, envvars
+import otaku
+from otaku import encryption, envvars, home_folder
 from otaku import logging as otaku_logging
 from otaku import prompts as prompts_mod
+from otaku.agents.supervisor.job import SupervisorMode
 from otaku.backend import launch as backend_launch
 from otaku.backend.api import Api, ModelRef, ModelRole
-from otaku.backend.app import paths as paths_mod
 from otaku.backend.app.paths import Paths
 from otaku.backend.app.pictures import services as backend_files
 from otaku.backend.story.messages.schemas import RawFile
-from otaku.cli import resolve_root
 from otaku.encryption import Cipher, EncryptionError, PlainCipher
 from otaku.formatting import toml_string
 from otaku.prompts.migrations import PAST
@@ -72,16 +73,20 @@ CAT_PHOTO = Path(__file__).parent / "fixtures" / "cat.jpg"
 
 
 def load_config(paths: Paths):
-    """The launch's config step, reached through its public door
-    (`request_log` loads, migrates, and unlocks the way the app does);
-    returns (Config, the providers.toml sections, resolved plain where a
-    key is sealed the file-key way these scenarios seal)."""
-    backend_launch.request_log(paths.root)
+    """The launch's config step alone (`backend.launch._load_config`): the
+    first run's files written and every file migrated as a launch does,
+    nothing more of the launch; returns (Config, the providers.toml
+    sections, resolved plain where a key is sealed the file-key way these
+    scenarios seal)."""
+    backend_launch._load_config(paths)
     cfg = config_mod.load(paths.config_file)
     providers = providers_mod.load(paths.providers_file)
     return cfg, providers
 
 
+# What opens a crash in the error log, and a request and the summary
+# `otaku logs` shows.
+RULE = "=" * 120
 KEY = base64.b64encode(b"k" * 32).decode()
 OTHER_KEY = base64.b64encode(b"x" * 32).decode()
 
@@ -99,7 +104,7 @@ class TestHomeFolder:
             OTAKU_DATA_DIR=str(tmp_path / "data"),
             OTAKU_CONFIG_DIR=str(tmp_path / "config"),
         )
-        assert resolve_root() == tmp_path / "home"
+        assert home_folder() == tmp_path / "home"
 
     def test_the_older_names_follow_in_their_order(self, monkeypatch, tmp_path) -> None:
         _names_home(
@@ -108,17 +113,23 @@ class TestHomeFolder:
             OTAKU_DATA_DIR=str(tmp_path / "data"),
             OTAKU_CONFIG_DIR=str(tmp_path / "config"),
         )
-        assert resolve_root() == tmp_path / "data"
+        assert home_folder() == tmp_path / "data"
         _names_home(monkeypatch, OTAKU_CONFIG_DIR=str(tmp_path / "config"))
-        assert resolve_root() == tmp_path / "config"
+        assert home_folder() == tmp_path / "config"
 
-    def test_none_set_leaves_the_folder_to_the_defaults(self, monkeypatch) -> None:
-        _names_home(monkeypatch)
-        assert resolve_root() is None
-
-    def test_a_named_folder_comes_before_both_defaults(self, monkeypatch, tmp_path) -> None:
-        _machine(monkeypatch, tmp_path, is_checkout=True, own_made=True, default_made=True)
+    def test_a_folder_a_caller_names_comes_before_the_environments(
+        self, monkeypatch, tmp_path
+    ) -> None:
+        _names_home(monkeypatch, OTAKU_HOME=str(tmp_path / "home"))
+        assert home_folder(tmp_path / "mine") == tmp_path / "mine"
         assert Paths.resolve(tmp_path / "mine").root == tmp_path / "mine"
+
+    def test_the_environments_folder_comes_before_both_defaults(
+        self, monkeypatch, tmp_path
+    ) -> None:
+        _machine(monkeypatch, tmp_path, is_checkout=True, own_made=True, default_made=True)
+        _names_home(monkeypatch, OTAKU_HOME=str(tmp_path / "home"))
+        assert Paths.resolve().root == tmp_path / "home"
 
     def test_a_checkouts_own_folder_once_it_has_one(self, monkeypatch, tmp_path) -> None:
         _, own = _machine(monkeypatch, tmp_path, is_checkout=True, own_made=True, default_made=True)
@@ -155,7 +166,7 @@ class TestEncryption:
             app.play("I enter the hall.")
         finally:
             app.close()
-        raw = app.paths.database_file.read_bytes()
+        raw = _at_rest(app.paths.database_file)
         assert b"I enter the hall." not in raw
         assert scripted.CHAT_REPLY.encode() not in raw
         assert is_encrypted(app.paths.database_file) is True
@@ -170,7 +181,7 @@ class TestEncryption:
     def test_provider_none_stores_readable_plain_text(self, app: App) -> None:
         app.play("I enter the hall.")
         app.close()
-        raw = app.paths.database_file.read_bytes()
+        raw = _at_rest(app.paths.database_file)
         assert b"I enter the hall." in raw
         assert is_encrypted(app.paths.database_file) is False
 
@@ -295,8 +306,11 @@ class TestLogs:
     error log keeps a week of its own. A line of the agents or the system
     log reads `<time> - <source> - <LEVEL> - <message>`, local time to the
     second and the level padded, the agents' source padded too; a crash
-    is a `=== <time> <context>` header and its traceback, a blank line
-    after it."""
+    opens under a rule, its time and context then its traceback, a blank
+    line after it. Each log reads back its newest entries, oldest first —
+    a line each, a crash whole, a request with its answer — or all it
+    keeps, and the new ones as they are written; the agents log one
+    agent's alone where one is named."""
 
     def test_the_days_past_the_kept_are_pruned_at_launch(
         self, server: ModelServer, tmp_path
@@ -327,20 +341,66 @@ class TestLogs:
         (agents,) = _lines(logs, "agents")
         assert re.fullmatch(rf"{stamp} - extractor    - WARNING - started \(story 3\)", agents)
 
-    def test_a_crash_is_its_header_and_traceback_a_blank_line_after(self, tmp_path) -> None:
+    def test_a_crash_opens_under_a_rule_its_traceback_a_blank_line_after(self, tmp_path) -> None:
         logs = tmp_path / "logs"
-        for _ in range(2):
-            try:
-                raise RuntimeError("boom")
-            except RuntimeError as e:
-                otaku_logging.ErrorLog(logs).record("llamacpp [load]", e)
-        text = next(logs.glob("error-*.log")).read_text(encoding="utf-8")
-        headers = re.findall(r"^=== (.*)$", text, re.M)
-        assert len(headers) == 2
+        _crash(logs, 2)
+        lines = next(logs.glob("error-*.log")).read_text(encoding="utf-8").splitlines()
+        rules = [at for at, line in enumerate(lines) if line == RULE]
+        assert len(rules) == 2
+        assert all(lines[at + 1] == "" for at in rules)
         assert all(
-            re.fullmatch(r"\d{4}-\d\d-\d\d \d\d:\d\d:\d\d llamacpp \[load\]", h) for h in headers
+            re.fullmatch(r"\d{4}-\d\d-\d\d \d\d:\d\d:\d\d llamacpp \[load\]", lines[at + 2])
+            for at in rules
         )
-        assert text.count("RuntimeError: boom\n\n") == 2
+        assert "\n".join(lines).count("RuntimeError: boom\n") == 2
+
+    def test_the_newest_lines_read_back_oldest_first(self, tmp_path) -> None:
+        logs = tmp_path / "logs"
+        for n in range(5):
+            otaku_logging.SystemLog(logs).record(f"line {n}")
+        shown = otaku_logging.SystemLog(logs).render(2)
+        assert [line.rsplit(" - ", 1)[1] for line in shown] == ["line 3", "line 4"]
+        assert len(otaku_logging.SystemLog(logs).render(None)) == 5
+
+    def test_every_day_reads_back_as_one_log(self, tmp_path) -> None:
+        logs = tmp_path / "logs"
+        logs.mkdir()
+        (logs / f"system-{_day(1)}.log").write_text("yesterday\n", encoding="utf-8")
+        otaku_logging.SystemLog(logs).record("today")
+        shown = otaku_logging.SystemLog(logs).render(None)
+        assert shown[0] == "yesterday" and shown[1].endswith(" - today")
+        assert otaku_logging.SystemLog(logs).render(1)[0].endswith(" - today")
+
+    def test_a_crash_reads_back_whole_an_older_files_together(self, tmp_path) -> None:
+        logs = tmp_path / "logs"
+        logs.mkdir()
+        older = "=== 2026-11-10 10:00:00 unhandled\nTraceback (most recent call last):\n"
+        (logs / f"error-{_day(1)}.log").write_text(older, encoding="utf-8")
+        _crash(logs, 2)
+        newest = otaku_logging.ErrorLog(logs).render(1)
+        assert newest[0] == RULE and newest.count(RULE) == 1
+        assert sum(line == "RuntimeError: boom" for line in newest) == 1
+        every = otaku_logging.ErrorLog(logs).render(None)
+        assert every[:2] == older.splitlines() and every.count(RULE) == 2
+
+    def test_the_agents_log_reads_one_agents_lines_where_one_is_named(self, tmp_path) -> None:
+        logs = tmp_path / "logs"
+        written = otaku_logging.AgentsLog(logs)
+        for source in ("supervisor", "extractor", "supervisor", "orchestrator"):
+            written.record(source, f"by {source}")
+        named = otaku_logging.AgentsLog(logs, agent="supervisor").render(None)
+        assert [line.rsplit(" - ", 1)[1] for line in named] == ["by supervisor"] * 2
+        assert len(otaku_logging.AgentsLog(logs, agent="supervisor").render(1)) == 1
+        assert otaku_logging.AgentsLog(logs, agent="warm-up").render(None) == []
+
+    def test_a_followed_log_gives_the_lines_written_from_then_on(self, tmp_path) -> None:
+        logs = tmp_path / "logs"
+        otaku_logging.SystemLog(logs).record("before")
+        follow = otaku_logging.SystemLog(logs).follow()
+        later = threading.Timer(0.3, lambda: otaku_logging.SystemLog(logs).record("after"))
+        later.start()
+        assert next(follow).endswith(" - after")
+        later.join()
 
     def test_zero_turns_the_request_and_system_logs_off(
         self, server: ModelServer, tmp_path
@@ -364,38 +424,47 @@ class TestRequestLog:
 
     def test_an_answer_is_filed_under_its_request(self, app: App) -> None:
         app.play("I enter the hall.")
-        log = backend_launch.request_log(app.paths.root)
-        stamp = datetime.now().astimezone().strftime("%Y%m%d")
-        entries = list(log.read(stamp))
-        request = next(e for e in entries if e.kind == "request" and e.purpose == "chat")
-        assert request.request_id
+        entries = _request_log(app)
+        request = next(e for e in entries if e.get("kind") != "answer" and e["purpose"] == "chat")
+        assert request["request_id"]
         answer = next(
-            e for e in entries if e.kind == "answer" and e.request_id == request.request_id
+            e
+            for e in entries
+            if e.get("kind") == "answer" and e["request_id"] == request["request_id"]
         )
-        assert answer.status == "ok"
-        assert answer.seconds is not None and answer.seconds >= 0
-        assert answer.first_token_seconds is not None
-        assert (answer.prompt_tokens, answer.completion_tokens) == (7, 5)  # the scripted usage
-        assert answer.body is not None
-        assert answer.body["text"] == scripted.CHAT_REPLY
+        assert answer["status"] == "ok"
+        assert answer["seconds"] >= 0
+        assert "first_token_seconds" in answer
+        assert (answer["prompt_tokens"], answer["completion_tokens"]) == (7, 5)  # scripted
+        assert answer["body"]["text"] == scripted.CHAT_REPLY
 
     def test_a_failed_stream_records_its_outcome_and_the_partial(self, app: App) -> None:
         app.server.fail_after = 1
         app.play("I enter the hall.")
-        log = backend_launch.request_log(app.paths.root)
-        stamp = datetime.now().astimezone().strftime("%Y%m%d")
-        answer = next(e for e in log.read(stamp) if e.kind == "answer")
-        assert answer.status.startswith("failed")
-        assert answer.body is not None
-        assert answer.body["text"]  # what had arrived rides the record
+        answer = next(e for e in _request_log(app) if e.get("kind") == "answer")
+        assert answer["status"].startswith("failed")
+        assert answer["body"]["text"]  # what had arrived rides the record
 
-    def test_the_rendered_day_ends_with_the_purpose_summary(self, app: App) -> None:
+    def test_the_newest_requests_read_back_with_their_answers_and_a_summary(self, app: App) -> None:
+        # no review beside the turns: the newest request is the turn's own
+        off = {"mode": SupervisorMode.OFF}
+        app.api.stories.settings.update(app.ensure_story(), "supervisor", values=off)
         app.play("I enter the hall.")
-        log = backend_launch.request_log(app.paths.root)
-        stamp = datetime.now().astimezone().strftime("%Y%m%d")
-        page = "".join(otaku_logging.render_requests(log, stamp))
-        assert "=== summary" in page
-        assert "chat" in page.split("=== summary")[1]
+        app.play("I go up.")
+        shown = backend_launch.request_log(app.paths.root).render(1)
+        sent = "\n".join(shown)
+        assert "I go up." in sent and "I enter the hall." in sent  # the newest, history and all
+        assert scripted.CHAT_REPLY in sent  # its answer
+        # three blocks, each under a rule: the request, the summary after it
+        assert shown.count(RULE) == 2
+        summary = shown[shown.index(RULE, shown.index(RULE) + 1) :]
+        assert any("chat" in line for line in summary)
+
+    def test_reading_it_writes_nothing_in_the_home_folder(self, tmp_path) -> None:
+        home = tmp_path / "fresh"
+        home.mkdir()
+        assert backend_launch.request_log(home).render(None) == []
+        assert list(home.iterdir()) == []
 
 
 class TestDatabaseGuard:
@@ -917,9 +986,9 @@ class TestSchemaMigration:
         finally:
             store.close()
 
-    def test_step_16_leaves_a_story_played_before_it_untracked(self, tmp_path) -> None:
-        # A version-15 database had no tracks: the step makes their table
-        # and no row — a story played before has none until it is tracked.
+    def test_step_16_leaves_a_story_played_before_it_with_no_state(self, tmp_path) -> None:
+        # A version-15 database had no states: the step makes their table
+        # and no row — a story played before has none until one is made.
         paths = _state(tmp_path)
         store = _open(paths)
         try:
@@ -930,10 +999,10 @@ class TestSchemaMigration:
         _taken_back(paths, 15)
         store = _open(paths)
         try:
-            assert store.tracks.get_latest(story, [said]) is None
-            store.tracks.add(story, said, state={"place": "the gate"})
-            tracked = store.tracks.get_latest(story, [said])
-            assert tracked is not None and tracked.state == {"place": "the gate"}
+            assert store.states.get_latest(story, [said]) is None
+            store.states.set(story, said, record={"setting": {"place": "the gate"}})
+            made = store.states.get_latest(story, [said])
+            assert made is not None and made.record == {"setting": {"place": "the gate"}}
         finally:
             store.close()
 
@@ -1941,11 +2010,11 @@ def _v1_database(root) -> Paths:
         v1_ddl = v1_ddl[:start] + shipped + v1_ddl[end:]
     # Version 1 had no `settings` table at all: step 6 creates it — nor
     # the library's `cards` and the index over the cast's link to it, which
-    # step 10 creates, nor `tracks` and its index, which step 16 does.
-    for table in ("settings", "cards", "tracks"):
+    # step 10 creates, nor `states` and its index, which step 16 does.
+    for table in ("settings", "cards", "states"):
         start = v1_ddl.index(f"CREATE TABLE {table}")
         v1_ddl = v1_ddl[:start] + v1_ddl[v1_ddl.index(");", start) + 2 :]
-    for created in ("CREATE UNIQUE INDEX idx_characters_card", "CREATE INDEX idx_tracks_story"):
+    for created in ("CREATE UNIQUE INDEX idx_characters_card", "CREATE INDEX idx_states_story"):
         index = v1_ddl.index(created)
         v1_ddl = v1_ddl[:index] + v1_ddl[v1_ddl.index(";", index) + 2 :]
     conn = sqlite3.connect(paths.database_file)
@@ -2015,8 +2084,9 @@ def _machine(
 ) -> tuple:
     """A machine whose user folder holds `~/.otaku` where `default_made`,
     with otaku run from a git checkout where `is_checkout` — holding its
-    own `data/` where `own_made` — or from an install; returns the two
-    folders."""
+    own `data/` where `own_made` — or from an install, the environment
+    naming no folder; returns the two folders."""
+    _names_home(monkeypatch)
     user = tmp_path / "user"
     monkeypatch.setenv("HOME", str(user))
     monkeypatch.setenv("USERPROFILE", str(user))
@@ -2027,10 +2097,30 @@ def _machine(
     own_folder = checkout_folder / "data"
     if own_made:
         own_folder.mkdir(parents=True)
-    monkeypatch.setattr(
-        paths_mod, "checkout_folder", lambda: checkout_folder if is_checkout else None
-    )
+    monkeypatch.setattr(otaku, "checkout_folder", lambda: checkout_folder if is_checkout else None)
     return default_folder, own_folder
+
+
+def _at_rest(database: Path) -> bytes:
+    """The database as it rests on disk: its file, and what its
+    write-ahead file holds that a checkpoint has not moved in yet."""
+    wal = database.with_name(database.name + "-wal")
+    return database.read_bytes() + (wal.read_bytes() if wal.exists() else b"")
+
+
+def _crash(logs: Path, times: int) -> None:
+    """`times` crashes recorded in the error log under `logs`."""
+    for _ in range(times):
+        try:
+            raise RuntimeError("boom")
+        except RuntimeError as e:
+            otaku_logging.ErrorLog(logs).record("llamacpp [load]", e)
+
+
+def _request_log(app: App) -> list[dict]:
+    """The request log's entries, every day of it, as its files hold them."""
+    files = sorted((app.paths.root / "logs").glob("requests-*.jsonl"))
+    return [json.loads(line) for path in files for line in path.read_text("utf-8").splitlines()]
 
 
 def _day(age: int) -> str:
@@ -2222,7 +2312,7 @@ def _taken_back(paths: Paths, version: int) -> None:
     if version < 15:
         conn.execute("UPDATE cards SET original_file = NULL")
     if version < 16:
-        conn.execute("DROP TABLE tracks")  # its index goes with it
+        conn.execute("DROP TABLE states")  # its index goes with it
     conn.execute("PRAGMA writable_schema = ON")
     for step in range(int(SCHEMA_VERSION), version, -1):
         for table, ddl in undo[step]:

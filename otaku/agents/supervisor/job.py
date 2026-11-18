@@ -13,6 +13,7 @@ from dataclasses import dataclass
 from typing import Self
 
 from otaku.agents.base.job import AgentJobResult
+from otaku.agents.supervisor.state import StoryStateConfig
 from otaku.context.prompt import (
     AssembledPrompt,
 )
@@ -28,7 +29,10 @@ class SupervisorJob:
     stand at, and the request to go on from: the play's own as sent, and
     the context it was cut to (None while unknown). A call asked again
     with the author's answers carries them (`clarifications`), every one
-    asked over the same messages. Last, what the call runs under."""
+    asked over the same messages. The names the story knows by then, for
+    the review to choose from with whoever is on stage (`known_names`):
+    its cards' characters and the player each was brought in for. Last,
+    what the review runs under."""
 
     provider: str
     model: str
@@ -36,6 +40,7 @@ class SupervisorJob:
     story_id: int
     messages: Sequence[Message]
     past_prompt: AssembledPrompt
+    known_names: tuple[str, ...] = ()
     context_in_force: int | None
     clarifications: tuple[SupervisorClarification, ...] = ()
     settings: SupervisorSettings
@@ -72,12 +77,12 @@ class SupervisorMode(enum.Enum):
 @dataclass(frozen=True)
 class SupervisorSettings:
     """What one call runs under — what the supervisor reads of the story,
-    what the author asks it to keep track of besides ("" for nothing),
-    and its templates — bundled so they travel together (a job's field,
-    a `Supervisor`'s argument)."""
+    what of its state it follows (`StoryStateConfig`), and its templates —
+    bundled so they travel together (a job's field, a `Supervisor`'s
+    argument)."""
 
     mode: SupervisorMode
-    task: str
+    config: StoryStateConfig
     full_template: str
     rules_template: str
 
@@ -94,7 +99,7 @@ class SupervisorClarification:
 class SupervisorStatus(enum.Enum):
     """How a supervisor run ended."""
 
-    STORED = "track stored"
+    STORED = "state stored"
     CURRENT = "nothing played since the record"
     NO_ROOM = "no room for the question"
     CANCELLED = "cancelled"
@@ -104,7 +109,7 @@ class SupervisorStatus(enum.Enum):
 @dataclass(frozen=True)
 class SupervisorResult(AgentJobResult):
     """What a supervisor run returns: how it ended (`status`), and where it
-    stored a track, the question it asked the author beside the state
+    stored a state, the question it asked the author beside it
     ("" for none); where it failed, the error says why — the engine's
     refusal, or what the answer lacked. A run that found no room counts
     as failed."""

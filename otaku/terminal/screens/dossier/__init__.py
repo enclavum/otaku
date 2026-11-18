@@ -76,7 +76,7 @@ from otaku.terminal.api import prompts as api_prompts
 from otaku.terminal.screens.base import base_style, bordered_box, page_step, text_line
 from otaku.terminal.screens.dossier.base import Field, Tab
 from otaku.terminal.screens.dossier.cast import CastTab, char_fields
-from otaku.terminal.screens.dossier.messages import MessagesTab
+from otaku.terminal.screens.dossier.messages import TRIGGER_WIDTH, MessagesTab
 from otaku.terminal.screens.dossier.premise import PremiseTab
 from otaku.terminal.screens.dossier.scenes import ScenesTab, scene_fields
 from otaku.terminal.screens.dossier.tools import SHARED_REMINDER, TEXT_KINDS, ToolsTab
@@ -294,6 +294,8 @@ class Dossier(PremiseTab, MessagesTab, ScenesTab, CastTab, ToolsTab):
             self._start_edit()
         elif key == "h" and self.dossier_on and self.tab == "messages":
             self._toggle_discarded()
+        elif key == "r" and self.dossier_on and self.tab == "messages":
+            self._request_trigger()
         elif key == "o" and self.dossier_on and self.detail is not None:
             self._pivot()
         elif data == " " and self.dossier_on and self.tab == "tools":
@@ -500,6 +502,8 @@ class Dossier(PremiseTab, MessagesTab, ScenesTab, CastTab, ToolsTab):
                 elif focused is not None and focused.kind == "key":
                     self.notice = self.api.integrations.web_search.update(api_key=new).notice
                     self._reload_settings()
+                elif focused is not None and focused.kind == "text":
+                    self._write_setting(setting, values={focused.value: new})
                 elif setting.name == SHARED_REMINDER:
                     self.notice = self.api.shared_reminder.update(text=new).notice
                     self._reload_settings()
@@ -611,6 +615,38 @@ class Dossier(PremiseTab, MessagesTab, ScenesTab, CastTab, ToolsTab):
             elif key == "n":
                 self.confirming_cast_delete = False
 
+        # The supervisor's dialog: ←/→ (and ↑/↓, Tab) walk OK and Cancel,
+        # Enter acts, Esc closes. While its call runs, Esc gives it up and
+        # nothing else is heard; after it failed, any key dismisses it.
+        triggering = Condition(lambda: self.confirming_trigger)
+        running = Condition(lambda: self.supervisor_running)
+        asking = triggering & ~running & Condition(lambda: not self.trigger_sentence)
+
+        @kb.add("escape", eager=True, filter=asking)
+        def _trigger_esc(event: Any) -> None:
+            self.confirming_trigger = False
+
+        @kb.add("left", filter=asking)
+        @kb.add("right", filter=asking)
+        @kb.add("up", filter=asking)
+        @kb.add("down", filter=asking)
+        @kb.add("tab", filter=asking)
+        def _trigger_switch(event: Any) -> None:
+            self.trigger_choice = 1 - self.trigger_choice
+
+        @kb.add("enter", filter=asking)
+        def _trigger_enter(event: Any) -> None:
+            self._do_trigger()
+
+        @kb.add("escape", eager=True, filter=running)
+        def _trigger_give_up(event: Any) -> None:
+            self._give_up_trigger()
+
+        @kb.add(Keys.Any, eager=True, filter=triggering & ~asking)
+        def _trigger_any(event: Any) -> None:
+            if not self.supervisor_running:
+                self.confirming_trigger = False
+
         # In the tools panel the arrows walk the setting's fields, not the
         # list; Enter, Space and Esc are the standard keys' and read
         # `in_panel` themselves.
@@ -624,7 +660,7 @@ class Dossier(PremiseTab, MessagesTab, ScenesTab, CastTab, ToolsTab):
         def _field_down(event: Any) -> None:
             self._move_field(1)
 
-        idle = ~resuming & ~choosing & ~deleting & self._extra_idle()
+        idle = ~resuming & ~choosing & ~deleting & ~triggering & self._extra_idle()
         self._standard_keys(kb, when=idle & ~in_panel)
 
         # What the panel keeps of the standard keys: Enter acts on the
@@ -873,7 +909,7 @@ class Dossier(PremiseTab, MessagesTab, ScenesTab, CastTab, ToolsTab):
         resume_dialog = ConditionalContainer(
             content=bordered_box(
                 FormattedTextControl(text=self._resume_text, show_cursor=False),
-                width=D(min=50, max=74, preferred=64),
+                width=D(min=42, max=66, preferred=56),
                 height=D.exact(11),
                 style="class:dialog.body",
                 border_style="class:dialog.border",
@@ -890,9 +926,24 @@ class Dossier(PremiseTab, MessagesTab, ScenesTab, CastTab, ToolsTab):
             ),
             filter=deleting,
         )
+        trigger_dialog = ConditionalContainer(
+            content=bordered_box(
+                FormattedTextControl(text=self._trigger_text, show_cursor=False),
+                width=D.exact(TRIGGER_WIDTH),
+                height=lambda: D.exact(self._trigger_rows()),
+                style="class:dialog.body",
+                border_style="class:dialog.border",
+            ),
+            filter=triggering,
+        )
 
         root = VSplit([left_pane, preview_side])
-        floats: list[AnyContainer] = [resume_dialog, cast_delete_dialog, *self._extra_floats()]
+        floats: list[AnyContainer] = [
+            resume_dialog,
+            cast_delete_dialog,
+            trigger_dialog,
+            *self._extra_floats(),
+        ]
         return self._finish_application(root, bindings, _style(), floats=floats)
 
 

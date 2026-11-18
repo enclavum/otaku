@@ -2,9 +2,10 @@
 
 Every setting answers the same questions — its switch, and the values
 its class declares, each as it stands — so a frontend draws them alike.
-A value is a flag, a text or a choice: what a story that stored nothing
-has of each, what a stored word off the list reads as (the default),
-and what a write of one is held to. `to_db` is the row to store — the
+A value is a flag, a text, a choice or flags held together, each named
+and labelled: what a story that stored nothing has of each, what a
+stored word off the list reads as (the default), and what a write of one
+is held to — flags held together written in part, the rest kept. `to_db` is the row to store — the
 switch as it will stand and the values given, each as the column holds
 it — and refuses what the setting does not take (`Invalid`); a value it
 does not declare is a caller's mistake (KeyError), and one of the wrong
@@ -12,8 +13,13 @@ shape too (TypeError). `injection` is what a switched-on setting sends:
 a tool's prompt and a reminder alike enclosed out of character in chat
 and bare in the system message, nothing while off or empty. The
 emulation setting is off until a story switches it on, as every switch
-is, and gated: it injects in story mode over the chat wire alone. The
-layout and the supervisor are values, not switches. A story's settings
+is but the agents' — the extractor's and the warm-up's, on until the
+story says otherwise — and gated: it injects in story mode over the chat
+wire alone. The layout and the supervisor are values, not switches: the
+supervisor reads the whole story until the story says otherwise, follows
+the sections switched on and the author's items for its two trackers
+(`config`), and injects the state it tracked at most three replies back,
+as much of it as rides the request (`injection`). A story's settings
 as they stand (`StorySettings`) say whose calls a reader is shown
 (`shown_tools`), which tools' calls go on the wire (`tool_set`), what
 the switched-on ones send (`injections`) and what the supervisor reads.
@@ -29,14 +35,17 @@ from types import SimpleNamespace
 import pytest
 
 from otaku.agents.supervisor.job import SupervisorMode
+from otaku.agents.supervisor.state import StoryStateConfig, sections
 from otaku.backend.app.models.services import CompletionType, ModelFacts
 from otaku.backend.errors import Refused
 from otaku.backend.story.settings.services import (
     Choice,
     Flag,
+    Flags,
     Layout,
     StorySetting,
     StorySettingEmulateTextCompletion,
+    StorySettingExtractor,
     StorySettingLayout,
     StorySettingNotes,
     StorySettingQuestions,
@@ -45,11 +54,12 @@ from otaku.backend.story.settings.services import (
     StorySettingSharedReminder,
     StorySettingSupervisor,
     StorySettingSystemInfo,
+    StorySettingWarmUp,
     StorySettingWebSearch,
     Text,
     wire_template,
 )
-from otaku.context.injections import InjectionPosition
+from otaku.context.injections import Injection, InjectionPosition
 from otaku.prompts import Prompts
 from otaku.providers.openai.templates import PLAIN, TEXT_TEMPLATES, TextTemplate
 from otaku.store.story import StorySettingDB
@@ -64,6 +74,15 @@ FROM_THE_END = tuple(InjectionPosition(depth) for depth in range(1, 9))
 SYSTEM = InjectionPosition()
 EMULATION = "emulate_text_completion"
 EMULATING = StorySettingDB(EMULATION, enabled=True)
+FLAGS = Flags(
+    "both",
+    label="Both",
+    choices=(Flag("a", label="A", default=True), Flag("b", label="B")),
+)
+# A chain the reader's lines at 1, 3, 5, 7 and 9, the newest answering
+# the reply at 8, and a state's record that rides a request.
+CHAIN = tuple(SimpleNamespace(id=at, role="user" if at % 2 else "assistant") for at in range(1, 10))
+PLACED = {"setting": {"place": "the inn"}}
 
 
 class TestValues:
@@ -71,26 +90,25 @@ class TestValues:
     write is held to, and how the column holds it."""
 
     def test_a_flag_reads_a_boolean_or_its_default(self) -> None:
-        shown = Flag("shown", on_by_default=True)
+        shown = Flag("shown", label="Shown", default=True)
         assert (shown.read(False), shown.read(None), shown.read("no")) == (False, True, True)
-        assert Flag("hidden").read(None) is False
+        assert Flag("hidden", label="Hidden").read(None) is False
 
     def test_a_flag_takes_a_boolean_alone(self) -> None:
-        assert Flag("shown").write(True, "Shown") is True
+        assert Flag("shown", label="Shown").write(True, "Shown", False) is True
         with pytest.raises(TypeError):
-            Flag("shown").write("yes", "Shown")
+            Flag("shown", label="Shown").write("yes", "Shown", False)
 
     def test_a_text_reads_a_string_or_nothing(self) -> None:
-        assert (Text("t").read("Rain."), Text("t").read(3), Text("t").read(None)) == (
-            "Rain.",
-            "",
-            "",
-        )
+        text = Text("t", label="T")
+        assert (text.read("Rain."), text.read(3), text.read(None)) == ("Rain.", "", "")
         with pytest.raises(TypeError):
-            Text("t").write(3, "T")
+            text.write(3, "T", "")
 
     def test_a_choice_reads_its_plain_form_and_the_default_off_its_list(self) -> None:
-        place = Choice("position", choices=FROM_THE_END, default=InjectionPosition(2))
+        place = Choice(
+            "position", label="Depth", choices=FROM_THE_END, default=InjectionPosition(2)
+        )
         assert place.read(4) == InjectionPosition(4)
         assert place.read("system") == InjectionPosition(2)  # off this list
         assert place.read("end") == InjectionPosition(2)  # not a place at all
@@ -99,15 +117,37 @@ class TestValues:
     def test_a_choice_takes_a_choice_or_its_plain_form_and_refuses_one_off_its_list(
         self,
     ) -> None:
-        place = Choice("position", choices=FROM_THE_END, default=InjectionPosition(2))
-        assert place.write(3, "Reminder") == InjectionPosition(3)
-        assert place.write(InjectionPosition(3), "Reminder") == InjectionPosition(3)
+        place = Choice(
+            "position", label="Depth", choices=FROM_THE_END, default=InjectionPosition(2)
+        )
+        held = InjectionPosition(2)
+        assert place.write(3, "Reminder", held) == InjectionPosition(3)
+        assert place.write(InjectionPosition(3), "Reminder", held) == InjectionPosition(3)
         with pytest.raises(Refused):
-            place.write(InjectionPosition(9), "Reminder")
+            place.write(InjectionPosition(9), "Reminder", held)
         with pytest.raises(Refused):
-            place.write("system", "Reminder")
+            place.write("system", "Reminder", held)
         with pytest.raises(TypeError):
-            place.write("end", "Reminder")
+            place.write("end", "Reminder", held)
+
+    def test_flags_held_together_read_each_as_its_flag_reads_its_word(self) -> None:
+        assert FLAGS.read(None) == {"a": True, "b": False}
+        assert FLAGS.read({"a": False, "b": "yes", "c": True}) == {"a": False, "b": False}
+        assert FLAGS.read("a") == {"a": True, "b": False}
+
+    def test_flags_held_together_are_written_in_part_the_rest_kept(self) -> None:
+        held = {"a": False, "b": False}
+        assert FLAGS.write({"b": True}, "Both", held) == {"a": False, "b": True}
+        assert FLAGS.stored({"a": False, "b": True}) == {"a": False, "b": True}
+
+    def test_flags_held_together_refuse_a_flag_they_hold_not_and_a_non_boolean(self) -> None:
+        held = {"a": True, "b": False}
+        with pytest.raises(KeyError):
+            FLAGS.write({"c": True}, "Both", held)
+        with pytest.raises(TypeError):
+            FLAGS.write({"a": "yes"}, "Both", held)
+        with pytest.raises(TypeError):
+            FLAGS.write(["a"], "Both", held)
 
 
 class TestAsItStands:
@@ -126,6 +166,11 @@ class TestAsItStands:
         assert emulation(EMULATING).enabled
         for setting in (questions(), notes(), reminder(), shared("Stay grim.")):
             assert not setting.enabled, setting.name
+
+    def test_the_agents_switches_start_on_until_the_story_says_otherwise(self) -> None:
+        for cls in (StorySettingExtractor, StorySettingWarmUp):
+            assert cls().enabled, cls.__name__
+            assert not cls(db(cls.name, enabled=False)).enabled, cls.__name__
 
     def test_what_the_story_stored_stands(self) -> None:
         found = questions(db("questions", enabled=True, position=4))
@@ -148,7 +193,20 @@ class TestAsItStands:
         assert names(StorySettingSharedReminder) == ("position",)
         assert names(StorySettingEmulateTextCompletion) == ("position",)
         assert names(StorySettingLayout) == ("layout",)
-        assert names(StorySettingSupervisor) == ("mode", "task")
+        assert names(StorySettingSupervisor) == (
+            "mode",
+            "story_trackers",
+            "character_trackers",
+            "sections",
+        )
+        assert names(StorySettingExtractor) == names(StorySettingWarmUp) == ()
+
+    def test_every_value_says_what_both_frontends_call_it(self) -> None:
+        for cls in every_setting(StorySetting):
+            for value in cls.values:
+                assert value.label, (cls.__name__, value.name)
+                if isinstance(value, Flags):
+                    assert all(flag.label for flag in value.choices), cls.__name__
 
     def test_the_positions_are_a_closed_list(self) -> None:
         for cls in (StorySettingQuestions, StorySettingNotes, StorySettingEmulateTextCompletion):
@@ -294,30 +352,82 @@ class TestLayoutNames:
 
 
 class TestSupervisorSetting:
-    def test_a_story_that_stored_nothing_has_it_off_with_no_task(self) -> None:
+    def test_a_story_that_stored_nothing_has_it_reading_the_whole_story_every_section_on(
+        self,
+    ) -> None:
         found = supervisor()
-        assert (found.enabled, found.supervisor_mode, found.task) == (False, SupervisorMode.OFF, "")
+        assert (found.enabled, found.supervisor_mode) == (True, SupervisorMode.FULL)
+        assert found.config == StoryStateConfig(sections=dict.fromkeys(sections(), True))
 
-    def test_it_is_on_while_it_reads_something(self) -> None:
-        found = supervisor(db("supervisor", mode="full", task="Track the weather."))
-        assert (found.enabled, found.supervisor_mode, found.task) == (
-            True,
-            SupervisorMode.FULL,
-            "Track the weather.",
-        )
+    def test_it_is_off_while_it_reads_nothing(self) -> None:
+        found = supervisor(db("supervisor", mode="off"))
+        assert (found.enabled, found.supervisor_mode) == (False, SupervisorMode.OFF)
         # the stored switch says nothing: the mode is what decides
-        assert not supervisor(db("supervisor", enabled=True)).enabled
+        assert supervisor(db("supervisor", enabled=False)).enabled
+        assert not supervisor(db("supervisor", enabled=True, mode="off")).enabled
 
-    def test_its_mode_and_task_are_written_as_values_and_it_has_no_switch(self) -> None:
-        row = supervisor().to_db(values={"mode": SupervisorMode.FULL, "task": "Who holds the key."})
-        assert row == db("supervisor", enabled=True, mode="full", task="Who holds the key.")
+    def test_its_config_holds_the_sections_and_each_trackers_items(self) -> None:
+        stored = db(
+            "supervisor",
+            sections={"stage": False, "unknown": False},
+            story_trackers="Mood\n\n  Mood\n Weather ",
+        )
+        config = supervisor(stored).config
+        assert config.sections == {section: section != "stage" for section in sections()}
+        assert (config.story_trackers, config.character_trackers) == (["Mood", "Weather"], [])
+
+    def test_its_values_are_written_as_values_and_it_has_no_switch(self) -> None:
+        row = supervisor().to_db(values={"mode": SupervisorMode.TAIL, "story_trackers": "Keys."})
+        assert row == db("supervisor", enabled=True, mode="tail", story_trackers="Keys.")
+        assert supervisor().to_db(values={"mode": "off"}).enabled is False
         with pytest.raises(Refused):
             supervisor().to_db(enabled=True)
         with pytest.raises(TypeError):
             supervisor().to_db(values={"mode": "sometimes"})
 
-    def test_its_standing_is_a_caption(self) -> None:
-        assert supervisor(db("supervisor", mode="full")).standing() == "Supervisor: full"
+    def test_a_section_written_keeps_the_others_as_they_stood(self) -> None:
+        held = supervisor(db("supervisor", sections={"stage": False}))
+        row = held.to_db(values={"sections": {"illustrator": False}})
+        assert row.values["sections"] == {
+            section: section not in ("stage", "illustrator") for section in sections()
+        }
+        with pytest.raises(KeyError):
+            held.to_db(values={"sections": {"weather": True}})
+
+    def test_its_standing_names_what_it_reads(self) -> None:
+        assert supervisor(db("supervisor", mode="tail")).standing().endswith("tail")
+
+
+class TestSupervisorInjection:
+    """The state the supervisor tracked, as a request carries it: right
+    after the reply it tracked, at most three replies back, as much of it
+    as rides the request."""
+
+    def test_the_state_of_the_reply_the_newest_line_answers_rides_before_that_line(
+        self,
+    ) -> None:
+        store = StatesAt({8: PLACED})
+        found = supervisor().injection(store, "At {{state.setting.place}}.", CHAIN)
+        assert found == Injection(StorySettingSupervisor.label, "At the inn.", InjectionPosition(1))
+
+    def test_an_older_reply_s_state_rides_at_its_depth_up_to_three_back(self) -> None:
+        assert supervisor().injection(StatesAt({6: PLACED}), "x", CHAIN) == Injection(
+            StorySettingSupervisor.label, "x", InjectionPosition(2)
+        )
+        assert supervisor().injection(StatesAt({4: PLACED}), "x", CHAIN) is not None
+        assert supervisor().injection(StatesAt({2: PLACED}), "x", CHAIN) is None
+
+    def test_nothing_rides_where_no_section_the_request_carries_is_followed(self) -> None:
+        unsaid = supervisor(db("supervisor", sections={"setting": False, "stage": False}))
+        assert unsaid.injection(StatesAt({8: PLACED}), "x", CHAIN) is None
+        listing = db(
+            "supervisor", sections={"setting": False, "stage": False}, story_trackers="Keys."
+        )
+        assert supervisor(listing).injection(StatesAt({8: PLACED}), "x", CHAIN) is not None
+
+    def test_nothing_while_it_reads_nothing(self) -> None:
+        off = supervisor(db("supervisor", mode="off"))
+        assert off.injection(StatesAt({8: PLACED}), "x", CHAIN) is None
 
 
 class TestInjection:
@@ -414,7 +524,8 @@ class TestStorySettings:
         assert held.shown_tools == frozenset()
         assert held.tool_set.on == frozenset()
         assert held.injections == ()
-        assert (held.layout, held.supervisor_mode) == (Layout.MANUSCRIPT, SupervisorMode.OFF)
+        assert (held.layout, held.supervisor_mode) == (Layout.MANUSCRIPT, SupervisorMode.FULL)
+        assert held.extractor.enabled and held.warm_up.enabled
 
     def test_the_tools_switched_on_go_on_the_wire_by_their_tags(self) -> None:
         rows = (db("questions", enabled=True), db("system_info", enabled=True))
@@ -432,12 +543,13 @@ class TestStorySettings:
     def test_a_row_this_build_does_not_know_is_passed_over(self) -> None:
         held = story_settings((db("plan", enabled=True),))
         assert held.get("plan") is None
-        assert all(not each.enabled for each in held if each.name != "layout")
+        as_stored = [(each.name, each.enabled) for each in held]
+        assert as_stored == [(each.name, each.enabled) for each in story_settings(())]
 
     def test_the_supervisor_reads_what_the_story_set(self) -> None:
-        held = story_settings((db("supervisor", mode="full", task="Keys."),))
-        assert held.supervisor_mode is SupervisorMode.FULL
-        assert held.supervisor.task == "Keys."
+        held = story_settings((db("supervisor", mode="tail", character_trackers="Keys."),))
+        assert held.supervisor_mode is SupervisorMode.TAIL
+        assert held.supervisor.config.character_trackers == ["Keys."]
 
 
 class TestWireTemplate:
@@ -534,3 +646,15 @@ def facts(template: TextTemplate | None, *, text_completion: bool = True) -> Mod
         text_template=template,
         on_cloud=False,
     )
+
+
+class StatesAt:
+    """A stand-in store holding a state's record at each message id
+    given."""
+
+    def __init__(self, records: dict[int, dict[str, object]]) -> None:
+        self.states = SimpleNamespace(
+            get=lambda message_id: (
+                SimpleNamespace(record=records[message_id]) if message_id in records else None
+            )
+        )

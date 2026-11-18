@@ -25,7 +25,7 @@ _LANGUAGES: tuple[tuple[str, tuple[str, ...], str, tuple[str, str] | None], ...]
     ("JavaScript", ("*.js", "*.mjs"), "//", ("/*", "*/")),
     ("CSS", ("*.css",), "", ("/*", "*/")),
     ("HTML", ("*.html",), "", ("<!--", "-->")),
-    ("Prompts", ("*.txt",), "", None),
+    ("Prompts", ("*.hbs", "*.txt"), "", None),
 )
 
 _PYTHON_LAYOUT = {

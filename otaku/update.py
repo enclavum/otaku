@@ -1,12 +1,11 @@
-"""This otaku on the machine: where it runs from and how it got there
-(`checkout_folder`, `install_kind`), the commands that update and
+"""This otaku on the machine: how it got there (`install_kind`, a git
+checkout the package root's `checkout_folder`), the commands that update and
 uninstall it — its own installer's, by how it was installed
 (`upgrade_command`, `uninstall_command`; None for a git checkout, which
 git updates and removes, not otaku), run by `run` — and the update check
 (`fetch_latest_version`), the version announced as current, which the
 cli hands the app (`App.check_for_update`). The cli's `otaku update` and
-`otaku uninstall` narrate around these; the home folder's default goes by
-the checkout too (`backend.app.paths`).
+`otaku uninstall` narrate around these.
 """
 
 import os
@@ -16,6 +15,8 @@ import sys
 from pathlib import Path
 
 import httpx
+
+from otaku import checkout_folder
 
 # Each installer's own upgrade, by install kind; anything unrecognized
 # falls back to pip in the running interpreter.
@@ -52,13 +53,6 @@ _VERSION_LINE = re.compile(r"(\d+\.\d+\.\d+)")
 
 
 # ---------- this install ----------
-
-
-def checkout_folder() -> Path | None:
-    """The folder of the git checkout this otaku runs from — the one
-    holding its `.git`, a file in a worktree — or None for an install."""
-    folder = Path(__file__).resolve().parents[1]
-    return folder if (folder / ".git").exists() else None
 
 
 def install_kind() -> str:

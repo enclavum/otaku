@@ -1,10 +1,10 @@
-"""A track's two texts as their columns keep them: a JSON object, read
+"""A state's two texts as their columns keep them: a JSON object, read
 back as written — and a text that is no JSON object read as an empty
 one."""
 
 import pytest
 
-from otaku.store.ops.tracks import _dump, _load
+from otaku.store.ops.states import _dump, _load
 
 
 class TestColumnText:

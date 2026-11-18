@@ -12,27 +12,37 @@ jobs, or in following a job's end, is filed in the error log, and the
 turn and the app go on. Each line of the agents log reads
 `<time> - <source> - <LEVEL> - <message>`, the source padded.
 
-The reader's turn, dictation and a card written from its pictures are
-user calls: a pass in flight on their engine stops, is put back, and
-runs once the call ends — a forced pass forced still, though the turn's
-own pass replaced it. A forced pass asked while a turn's pass runs
-follows it. The story's newest pass, forced or automatic, is read and
-given up through its extraction.
+A pass a landed reply asks for is deferred until the user is idle —
+quiet for the idle time, typing putting it off — and runs only where
+the story's extractor is on; a forced pass runs whatever it says, and a
+story's warm-up runs only while its switch is on. The reader's turn,
+dictation and a card written from its pictures are user calls: a pass
+in flight on their engine stops, is put back, and runs once the call
+ends — a forced pass forced still, though the turn's own pass replaced
+it. A forced pass asked while a turn's pass runs follows it. The story's
+newest pass, forced or automatic, is read and given up through its
+extraction.
 
 The warm-up at a turn's end is sent only where the next request
 summarizes a scene this one sent verbatim, and is that request up to
 the reader's line; after a pass, nothing follows one that asked the
 turns' model and closed nothing, nor one before any turn this launch.
 
-With the supervisor on (`full`), a turn that ended clean has it ask the
-model over the turn's own request, cut where its new messages begin, its
-question appended, and the state it answers stored as a track at the
-reply; a reply cut midway is left to the next turn's call; a call the
-next turn interrupts is put back and runs before the newer one; a
-question that does not fit the context is skipped, not sent; a question
-to the author is answered by asking again with the answer beside, three
-times at most over the same messages; the author's answers and task ride
-the rules.
+The supervisor reads the whole story until the story says otherwise
+(`full`): a turn that ended clean has it review the story over the
+turn's own request, cut where its new messages begin, its question
+appended, and the update it answers applied to the record, stored as the
+state at the reply; a reply cut midway is left to the next turn's
+review; a review the next turn interrupts is put back and runs before
+the newer one; a question that does not fit the context is skipped, not
+sent; a section switched off is not asked; a question to the author is
+answered by asking again with the answer beside, three times at most
+over the same messages; the author's answers, the author's tracker items
+and the names to choose from ride the rules. The reader may force a
+review at a message — going on from the last review's request where it
+reaches the state this one starts from, else over the story assembled
+again — read until done, or given up; the story's state is read as it
+stands, or at a message.
 """
 
 import json
@@ -49,8 +59,8 @@ from otaku.agents.supervisor.job import SupervisorMode
 from otaku.backend.api import ModelRef, ModelRole
 from otaku.backend.errors import Conflict, Invalid, NotFound
 from otaku.backend.story.agents import AgentOrchestrator
-from otaku.backend.story.supervisor import services as supervisor
-from otaku.backend.story.supervisor.services import get_open_question
+from otaku.backend.story.state import services as story_state
+from otaku.backend.story.state.services import get_open_question
 from scenarios.api.library.test_cards import CARD, CAT
 from scenarios.api.story.test_lore import finished, remembered
 from scenarios.support import server as scripted
@@ -131,7 +141,7 @@ class TestCancelAndDrop:
             wait_until(lambda: said(app, "extractor", f"submitted (story {story})"))
             app.play("/undo")
             wait_until(lambda: said(app, "extractor", f"dropped (story {story})"))
-            assert f"drops 1 pending job(s) (story {story}): an undo" in by(app, "orchestrator")
+            assert dropped(app, story, "pending job(s)", "an undo")
         finally:
             app.close()
 
@@ -167,7 +177,7 @@ class TestCancelAndDrop:
             story = app.story_id
             app.play("/revert")
             wait_until(lambda: said(app, "extractor", f"dropped (story {story})"))
-            assert f"drops 1 pending job(s) (story {story}): a revert" in by(app, "orchestrator")
+            assert dropped(app, story, "pending job(s)", "a revert")
         finally:
             app.close()
 
@@ -185,9 +195,7 @@ class TestADeletedStory:
             wait_until(lambda: said(app, "extractor", f"submitted (story {story})"))
             app.api.stories.delete(story)
             assert said(app, "extractor", f"dropped (story {story})")
-            assert f"drops 1 job(s) (story {story}): the story was deleted" in by(
-                app, "orchestrator"
-            )
+            assert dropped(app, story, "job(s)", "the story was deleted")
         finally:
             app.close()
 
@@ -201,7 +209,7 @@ class TestADeletedStory:
         wait_until(lambda: said(app, "supervisor", f"finished (story {story}"))
         app.server.chunk_delay = 0.0
         assert said(app, "supervisor", f"cancelled (story {story}")
-        assert app.store.tracks.get(reply.id) is None
+        assert app.store.states.get(reply.id) is None
         assert errors_filed(app) == ""  # no write for a story gone
 
 
@@ -216,7 +224,7 @@ class TestATurnsEnd:
         app.play("I push the door.")
         assert [m.body for m in app.messages] == ["I push the door.", scripted.CHAT_REPLY]
         filed = errors_filed(app)
-        assert filed.count("=== ") == 1 and "agents at a turn's end" in filed
+        assert filed.count("=" * 120) == 1 and "agents at a turn's end" in filed
 
     def test_a_reply_cut_midway_has_its_pass_but_no_supervisor_call(
         self, server: scripted.ModelServer, tmp_path: Path
@@ -376,38 +384,37 @@ class TestTheExtraction:
 
 
 class TestSupervisor:
-    def test_it_is_off_until_the_story_says_otherwise(self, app: App) -> None:
+    def test_it_reads_the_whole_story_until_the_story_says_otherwise(self, app: App) -> None:
+        supervised(app)
         app.play("I push the door.")
+        wait_for_state(app, app.messages[-1].id)
+        off = {"mode": SupervisorMode.OFF}
+        app.api.stories.settings.update(app.ensure_story(), "supervisor", values=off)
+        app.play("I go down.")
         time.sleep(0.3)
-        assert supervisor_calls(app.server) == []
-        assert app.store.tracks.get_latest(app.story_id, ids(app)) is None
+        assert len(supervisor_calls(app.server)) == 1
+        assert app.store.states.get(app.messages[-1].id) is None
 
-    def test_set_supervisor_stores_the_storys_mode(self, app: App) -> None:
-        app.play("/set supervisor full")
-        assert app.story_id is not None  # the story made for it
-        setting = app.api.stories.settings.get(app.story_id, "supervisor")
-        assert setting.values["mode"].value is SupervisorMode.FULL
-        app.play("/set supervisor off")
-        setting = app.api.stories.settings.get(app.story_id, "supervisor")
-        assert setting.values["mode"].value is SupervisorMode.OFF
-
-    def test_a_clean_turn_has_the_state_tracked_at_its_reply(self, app: App) -> None:
+    def test_a_clean_turn_has_the_state_stored_at_its_reply(self, app: App) -> None:
         supervised(app)
         app.play("I push the door.")
-        reply = app.messages[-1]
-        track = wait_for_track(app, reply.id)
-        assert track.state["place_name"] == "the crypt"
-        assert track.state["present"] == ["Ilse"]
-        assert (track.provider, track.model) == ("generic", "test-model")
-        assert "supervisor" in by(app, "orchestrator")[0]
+        state = wait_for_state(app, app.messages[-1].id)
+        assert state.record["setting"]["place"] == "the crypt"
+        assert state.record["stage"]["characters"] == ["Ilse"]
+        assert state.update is not None and state.update["stage"] == {"characters": ["Ilse"]}
+        assert (state.provider, state.model) == ("generic", "test-model")
+        submitted = f"submits supervisor (story {app.story_id}"
+        assert any(line.startswith(submitted) for line in by(app, "orchestrator"))
 
-    def test_its_call_is_the_turns_request_cut_where_the_new_messages_begin(self, app: App) -> None:
+    def test_its_review_is_the_turns_request_cut_where_the_new_messages_begin(
+        self, app: App
+    ) -> None:
         supervised(app)
         app.play("I push the door.")
-        wait_for_track(app, app.messages[-1].id)
+        wait_for_state(app, app.messages[-1].id)
         app.play("I go down.")
         second = app.messages[-1]
-        wait_for_track(app, second.id)
+        wait_for_state(app, second.id)
         turn = scripted.chat_request(app.server, "I go down.")
         (_, call) = supervisor_calls(app.server)
         # the turn's own request up to its newest line, then one question
@@ -417,8 +424,19 @@ class TestSupervisor:
         assert "I go down." in question and second.body in question
         assert "I push the door." not in question
         # and the record it is asked against
-        assert '"place_name": "the crypt"' in question
+        assert '"place": "the crypt"' in question
         assert (call["temperature"], call["max_tokens"]) == (0, 1024)
+
+    def test_a_section_switched_off_is_not_asked(self, app: App) -> None:
+        supervised(app)
+        sections = {"sections": {"conversation": False, "illustrator": False}}
+        app.api.stories.settings.update(app.ensure_story(), "supervisor", values=sections)
+        app.play("I push the door.")
+        wait_for_state(app, app.messages[-1].id)
+        (call,) = supervisor_calls(app.server)
+        question = scripted.content_text(call["messages"][-1])
+        assert '"setting"' in question
+        assert '"conversation"' not in question and '"illustrator"' not in question
 
     def test_a_question_that_does_not_fit_the_context_is_skipped(
         self, server: scripted.ModelServer, tmp_path: Path
@@ -434,7 +452,7 @@ class TestSupervisor:
             app.play("I push the door.")
             wait_until(lambda: said(app, "supervisor", "finished"))
             assert supervisor_calls(server) == []
-            assert app.store.tracks.get(app.messages[-1].id) is None
+            assert app.store.states.get(app.messages[-1].id) is None
             status = app.api.app.status.get().agents["supervisor"]
             assert status.state.value == "error"
             assert any(level == "WARNING" for _, level, _ in parsed(app, "supervisor"))
@@ -445,41 +463,47 @@ class TestSupervisor:
         supervised(app, question="Who holds the key?")
         app.play("I push the door.")
         reply = app.messages[-1]
-        wait_for_track(app, reply.id)
+        wait_for_state(app, reply.id)
         story = app.story_id
         assert app.backend.run(lambda: get_open_question(app.backend, story)) == (
             "Who holds the key?"
         )
         app.server.script = supervisor_script()  # no question this time
         status, _ = app.backend.run(
-            lambda: supervisor.answer_question(app.backend, story, "Ilse does.")
+            lambda: story_state.answer_question(app.backend, story, "Ilse does.")
         )
         assert status.state.value == "running"
         wait_until(lambda: len(supervisor_calls(app.server)) == 2)
         asked_again = scripted.content_text(supervisor_calls(app.server)[1]["messages"][-1])
         assert "Who holds the key?" in asked_again and "Ilse does." in asked_again
-        track = wait_for_track(
-            app, reply.id, until=lambda found: "clarifications" in (found.answer or {})
+        state = wait_for_state(
+            app, reply.id, until=lambda found: "clarifications" in (found.update or {})
         )
-        assert track.answer["clarifications"] == [
+        assert state.update["clarifications"] == [
             {"question": "Who holds the key?", "answer": "Ilse does."}
         ]
         assert app.backend.run(lambda: get_open_question(app.backend, story)) == ""
 
-    def test_the_authors_task_rides_the_rules(self, app: App) -> None:
+    def test_the_authors_items_and_the_names_to_choose_from_ride_the_rules(self, app: App) -> None:
         supervised(app)
-        story = app.ensure_story()
-        app.api.stories.settings.update(story, "supervisor", values={"task": "the brass key"})
+        items = {"story_trackers": "The brass key"}
+        app.api.stories.settings.update(app.ensure_story(), "supervisor", values=items)
         app.play("I push the door.")
-        wait_for_track(app, app.messages[-1].id)
-        (call,) = supervisor_calls(app.server)
-        assert "Task: the brass key" in scripted.content_text(call["messages"][-1])
+        wait_for_state(app, app.messages[-1].id)
+        app.play("I go down.")
+        wait_for_state(app, app.messages[-1].id)
+        first, second = (
+            scripted.content_text(call["messages"][-1]) for call in supervisor_calls(app.server)
+        )
+        assert "Item: The brass key" in first
+        # whoever the first review put on stage is a name the next chooses from
+        assert "Name: Ilse" not in first and "Name: Ilse" in second
 
-    def test_its_call_goes_out_at_the_turns_thinking_level(self, app: App) -> None:
+    def test_its_review_goes_out_at_the_turns_thinking_level(self, app: App) -> None:
         app.play("/set think high")
         supervised(app)
         app.play("I push the door.")
-        wait_for_track(app, app.messages[-1].id)
+        wait_for_state(app, app.messages[-1].id)
         turn = scripted.chat_request(app.server, "I push the door.")
         (call,) = supervisor_calls(app.server)
         # the level's knobs, rendered into the prompt by the chat template:
@@ -487,53 +511,54 @@ class TestSupervisor:
         knobs = ("reasoning_effort", "chat_template_kwargs")
         assert turn["reasoning_effort"] == "high"
         assert {key: call.get(key) for key in knobs} == {key: turn[key] for key in knobs}
-        # a call that thinks has room to, beside its answer
+        # a review that thinks has room to, beside its answer
         assert call["max_tokens"] == 1024 + 2048
 
     def test_an_answer_is_refused_with_no_question_open_or_nothing_said(self, app: App) -> None:
         supervised(app)
         app.play("I push the door.")
-        wait_for_track(app, app.messages[-1].id)
+        wait_for_state(app, app.messages[-1].id)
         story = app.story_id
         with pytest.raises(Conflict):
-            app.backend.run(lambda: supervisor.answer_question(app.backend, story, "Ilse."))
+            app.backend.run(lambda: story_state.answer_question(app.backend, story, "Ilse."))
         app.server.script = supervisor_script("Who holds the key?")
         app.play("I go down.")
-        wait_for_track(app, app.messages[-1].id)
+        wait_for_state(app, app.messages[-1].id)
         with pytest.raises(Invalid):
-            app.backend.run(lambda: supervisor.answer_question(app.backend, story, "  "))
+            app.backend.run(lambda: story_state.answer_question(app.backend, story, "  "))
 
     def test_a_question_stays_open_only_while_the_story_stands_where_it_was_asked(
         self, app: App
     ) -> None:
         supervised(app, question="Who holds the key?")
         app.play("I push the door.")
-        wait_for_track(app, app.messages[-1].id)
+        wait_for_state(app, app.messages[-1].id)
         story = app.story_id
-        app.server.script = scripted.default_script  # the supervisor's next call fails
+        app.server.script = scripted.default_script  # the supervisor's next review fails
         app.play("I go down.")
         assert app.backend.run(lambda: get_open_question(app.backend, story)) == ""
 
-    def test_the_job_answered_reads_as_it_stands(self, app: App) -> None:
+    def test_the_review_answered_reads_as_it_stands(self, app: App) -> None:
         supervised(app, question="Who holds the key?")
         app.play("I push the door.")
         reply = app.messages[-1]
-        wait_for_track(app, reply.id)
+        wait_for_state(app, reply.id)
         story = app.story_id
         app.server.script = supervisor_script()
         status, _ = app.backend.run(
-            lambda: supervisor.answer_question(app.backend, story, "Ilse does.")
+            lambda: story_state.answer_question(app.backend, story, "Ilse does.")
         )
         assert (status.state.value, status.report) == ("running", None)
-        wait_until(lambda: supervisor.get_job_status(app.backend, story).state.value == "done")
-        assert supervisor.get_job_status(app.backend, story).report
-        assert "clarifications" in (app.store.tracks.get(reply.id).answer or {})
+        wait_until(lambda: app.api.stories.review.get(story).status == "done")
+        assert app.api.stories.review.get(story).report
+        state = app.store.states.get(reply.id)
+        assert state is not None and "clarifications" in (state.update or {})
 
     def test_the_author_is_asked_three_times_at_most_over_the_same_messages(self, app: App) -> None:
         supervised(app, question="Who holds the key?")  # asked again after every answer
         app.play("I push the door.")
         reply = app.messages[-1]
-        wait_for_track(app, reply.id)
+        wait_for_state(app, reply.id)
         story = app.story_id
 
         def open_question() -> str:
@@ -541,22 +566,22 @@ class TestSupervisor:
 
         for answered in (1, 2, 3):
             assert open_question() == "Who holds the key?"
-            app.backend.run(lambda: supervisor.answer_question(app.backend, story, "Ilse."))
-            wait_for_track(
+            app.backend.run(lambda: story_state.answer_question(app.backend, story, "Ilse."))
+            wait_for_state(
                 app,
                 reply.id,
                 until=lambda found, n=answered: (
-                    len((found.answer or {}).get("clarifications", [])) == n
+                    len((found.update or {}).get("clarifications", [])) == n
                 ),
             )
-            # the job's end kept on the app's thread, a moment after its track
-            wait_until(lambda: supervisor.get_job_status(app.backend, story).state.value == "done")
+            # the job's end kept on the app's thread, a moment after its state
+            wait_until(lambda: app.api.stories.review.get(story).status == "done")
             time.sleep(0.1)
         assert open_question() == ""
         with pytest.raises(Conflict):
-            app.backend.run(lambda: supervisor.answer_question(app.backend, story, "Ilse."))
+            app.backend.run(lambda: story_state.answer_question(app.backend, story, "Ilse."))
 
-    def test_a_call_the_next_turn_interrupts_is_put_back_and_runs_first(self, app: App) -> None:
+    def test_a_review_the_next_turn_interrupts_is_put_back_and_runs_first(self, app: App) -> None:
         supervised(app)
         app.server.chunk_delay = 0.2  # the supervisor's answer takes its time
         app.play("I push the door.")
@@ -565,13 +590,185 @@ class TestSupervisor:
         app.play("I go down.")
         app.server.chunk_delay = 0.0
         second = app.messages[-1]
-        wait_for_track(app, second.id)
-        assert app.store.tracks.get(first.id) is not None
+        wait_for_state(app, second.id)
+        assert app.store.states.get(first.id) is not None
         lines = by(app, "supervisor")
         assert f"preempted (story {story}, message {first.id}): a user call" in lines
         ended = [line for line in lines if line.startswith("finished")]
         assert ended[0].startswith(f"finished (story {story}, message {first.id})")
         assert ended[1].startswith(f"finished (story {story}, message {second.id})")
+
+
+class TestTheReadersReview:
+    def test_one_at_the_newest_reply_goes_on_from_the_last_reviews_request(self, app: App) -> None:
+        supervised(app)
+        app.play("I push the door.")
+        wait_for_state(app, app.messages[-1].id)
+        app.play("I go down.")
+        newest, story = app.messages[-1], app.story_id
+        wait_for_state(app, newest.id)
+        app.server.script = supervisor_script(place="the stair")
+        started = app.api.stories.review.create(story, message_id=newest.id)
+        assert started.value.status == "running" and started.notice
+        state = wait_for_state(
+            app, newest.id, until=lambda found: found.record["setting"]["place"] == "the stair"
+        )
+        assert state.record["stage"]["characters"] == ["Ilse"]
+        wait_until(lambda: app.api.stories.review.get(story).status == "done")
+        asked = f"submits supervisor (story {story}, message {newest.id}): the reader asked for it"
+        assert any(
+            line.startswith(asked) and "on from the last" in line
+            for line in by(app, "orchestrator")
+        )
+        automatic, forced = supervisor_calls(app.server)[1:]
+        assert forced["messages"][:-1] == automatic["messages"][:-1]
+
+    def test_one_at_an_earlier_reply_goes_over_the_story_up_to_it_assembled_again(
+        self, app: App
+    ) -> None:
+        supervised(app)
+        app.play("I push the door.")
+        first = app.messages[-1]
+        wait_for_state(app, first.id)
+        app.play("I go down.")
+        wait_for_state(app, app.messages[-1].id)
+        story = app.story_id
+        app.api.stories.review.create(story, message_id=first.id)
+        wait_until(lambda: app.api.stories.review.get(story).status == "done")
+        assert any(line.endswith("the story assembled again") for line in by(app, "orchestrator"))
+        forced = supervisor_calls(app.server)[-1]
+        sent = " ".join(scripted.content_text(message) for message in forced["messages"])
+        assert "I push the door." in sent and "I go down." not in sent
+
+    def test_it_is_refused_while_one_runs_off_the_chain_and_with_the_supervisor_off(
+        self, app: App
+    ) -> None:
+        supervised(app)
+        app.server.chunk_delay = 0.3  # the supervisor's answer takes its time
+        app.play("I push the door.")
+        reply, story = app.messages[-1], app.story_id
+        wait_until(lambda: said(app, "supervisor", f"started (story {story}"))
+        with pytest.raises(Conflict):
+            app.api.stories.review.create(story, message_id=reply.id)
+        app.server.chunk_delay = 0.0
+        wait_until(lambda: app.api.stories.review.get(story).status != "running")
+        with pytest.raises(NotFound):
+            app.api.stories.review.create(story, message_id=10_000)
+        off = {"mode": SupervisorMode.OFF}
+        app.api.stories.settings.update(story, "supervisor", values=off)
+        with pytest.raises(Conflict):
+            app.api.stories.review.create(story, message_id=reply.id)
+
+    def test_it_is_given_up_and_stores_nothing(self, app: App) -> None:
+        supervised(app)
+        app.play("I push the door.")
+        reply, story = app.messages[-1], app.story_id
+        wait_for_state(app, reply.id)
+        app.server.script = supervisor_script(place="the stair")
+        app.server.chunk_delay = 0.3  # the supervisor's answer takes its time
+        app.api.stories.review.create(story, message_id=reply.id)
+        wait_until(lambda: len(supervisor_calls(app.server)) == 2)
+        app.api.stories.review.delete(story)
+        app.server.chunk_delay = 0.0
+        wait_until(lambda: app.api.stories.review.get(story).status == "cancelled")
+        state = app.store.states.get(reply.id)
+        assert state is not None and state.record["setting"]["place"] == "the crypt"
+        with pytest.raises(Conflict):
+            app.api.stories.review.delete(story)  # none waits or runs
+
+
+class TestTheStoryState:
+    def test_none_until_the_supervisor_made_one(self, app: App) -> None:
+        story = app.ensure_story()
+        off = {"mode": SupervisorMode.OFF}
+        app.api.stories.settings.update(story, "supervisor", values=off)
+        app.play("I push the door.")
+        with pytest.raises(NotFound):
+            app.api.stories.state.get(story)
+
+    def test_the_newest_on_the_chain_or_the_one_at_a_message(self, app: App) -> None:
+        supervised(app)
+        app.play("I push the door.")
+        first = app.messages[-1]
+        wait_for_state(app, first.id)
+        app.server.script = supervisor_script(place="the stair")
+        app.play("I go down.")
+        second, story = app.messages[-1], app.story_id
+        wait_for_state(app, second.id)
+        newest = app.api.stories.state.get(story)
+        assert (newest.message_id, newest.record["setting"]["place"]) == (second.id, "the stair")
+        earlier = app.api.stories.state.get(story, message_id=first.id)
+        assert (earlier.message_id, earlier.record["setting"]["place"]) == (first.id, "the crypt")
+
+    def test_a_story_not_there_and_a_message_not_its_are_not_found(self, app: App) -> None:
+        supervised(app)
+        app.play("I push the door.")
+        story = app.story_id
+        wait_for_state(app, app.messages[-1].id)
+        with pytest.raises(NotFound):
+            app.api.stories.state.get(10_000)
+        with pytest.raises(NotFound):
+            app.api.stories.state.get(story, message_id=10_000)
+
+
+class TestTheAgentsSwitches:
+    def test_a_story_with_its_extractor_off_has_no_pass_of_its_own_but_a_forced_one(
+        self, server: scripted.ModelServer, tmp_path: Path
+    ) -> None:
+        root = tmp_path / "state"
+        set_config(root, idle_seconds=3600)  # a turn's pass would wait for quiet
+        app = launch(root, server)
+        try:
+            story = app.ensure_story()
+            app.api.stories.settings.update(story, "extractor", enabled=False)
+            app.play("I push the door.")
+            submitted = f"submits extractor (story {story})"
+            assert not any(line.startswith(submitted) for line in by(app, "orchestrator"))
+            app.play("/extract")  # a forced pass runs whatever the switch says
+            forced = f"submits extractor (story {story}): the reader forced a pass"
+            wait_until(lambda: forced in by(app, "orchestrator"))
+        finally:
+            app.close()
+
+    def test_a_story_with_its_warm_up_off_is_not_warmed(
+        self, server: scripted.ModelServer, tmp_path: Path
+    ) -> None:
+        app = local(server, tmp_path)
+        try:
+            for i in range(3):
+                app.play(f"Turn number {i}.")
+            story = app.story_id
+            assert story is not None
+            app.api.stories.settings.update(story, "warm_up", enabled=False)
+            app.play("/extract")
+            wait_until(lambda: said(app, "orchestrator", f"after extractor (story {story})"))
+            assert (
+                f"after extractor (story {story}): nothing follows — the story's warm-up is off"
+            ) in by(app, "orchestrator")
+            assert not [body for body in server.requests if body.get("max_tokens") == 1]
+        finally:
+            app.close()
+
+
+class TestTheUserGoingIdle:
+    def test_a_turns_pass_waits_until_the_user_has_been_quiet_typing_putting_it_off(
+        self, server: scripted.ModelServer, tmp_path: Path
+    ) -> None:
+        root = tmp_path / "state"
+        set_config(root, idle_seconds=0.6)
+        app = launch(root, server)
+        try:
+            app.play("I push the door.")
+            story = app.story_id
+            wait_until(lambda: said(app, "extractor", f"submitted (story {story}): deferred"))
+            for _ in range(4):  # typing, for longer than the idle time
+                time.sleep(0.3)
+                app.backend.note_typing()
+                assert not said(app, "extractor", f"started (story {story})")
+            wait_until(lambda: said(app, "extractor", f"started (story {story})"))
+            assert "releases 1 deferred job(s): the user is idle" in by(app, "orchestrator")
+        finally:
+            app.close()
 
 
 class TestWarmUpAtATurnsEnd:
@@ -729,41 +926,42 @@ def errors_filed(app: App) -> str:
 
 
 def supervised(app: App, *, question: str = "", rules: str = "Report the changes.") -> None:
-    """The chat's story with the supervisor on, its question opening with
-    a word of prompts.toml's — the file's, so the load path is what the
-    calls are told apart by — its rules the file's too, the author's
-    answers and task among them, and the server answering its calls."""
+    """The chat's story with the supervisor's templates the file's — its
+    question opening with a word of prompts.toml's, so the load path is
+    what the reviews are told apart by — its rules the file's too, the
+    author's answers, tracker items and the names to choose from among
+    them, and the server answering its reviews. The supervisor reads the
+    whole story until the story says otherwise."""
     app.paths.prompts_file.write_text(
         'supervisor_full_prompt = """SUPERVISE\n{{current_state}}\n{{new_messages}}\n'
         '{{rules}}"""\n'
         'supervisor_rules_prompt = """{{#each clarifications}}'
         "Asked: {{question}} Answered: {{answer}}\n{{/each}}"
-        f'{{{{#if task}}}}Task: {{{{task}}}}\n{{{{/if}}}}{rules}"""\n',
+        "{{#each story_trackers}}Item: {{this}}\n{{/each}}"
+        "{{#each cast}}Name: {{this}}\n{{/each}}"
+        f'{{{{response_json}}}}\n{rules}"""\n',
         encoding="utf-8",
-    )
-    app.api.stories.settings.update(
-        app.ensure_story(), "supervisor", values={"mode": SupervisorMode.FULL}
     )
     app.server.script = supervisor_script(question)
 
 
-def supervisor_script(question: str = "") -> Callable[[dict[str, Any]], str]:
+def supervisor_script(
+    question: str = "", *, place: str = "the crypt"
+) -> Callable[[dict[str, Any]], str]:
     """Every request answered the default way, but the supervisor's —
-    held to its schema — with a state: the crypt, Ilse there."""
+    held to its schema — with an update: the place named, Ilse on stage
+    where the stage was empty, and the conversation and the picture as
+    a review reports them."""
 
     def script(body: dict[str, Any]) -> str:
         if not is_supervisor_call(body):
             return scripted.default_script(body)
         return json.dumps(
             {
-                "scene": {
-                    "new_scene": False,
-                    "place_name": "the crypt",
-                    "place_look": "",
-                    "daytime": "",
-                    "characters_left": [],
-                    "characters_joined": ["Ilse"],
-                },
+                "setting": {"place": place},
+                "stage": {"characters": ["Ilse"]},
+                "conversation": {"spoke": ["Ilse"], "addressed": [], "next": [], "intervene": []},
+                "illustrator": {"draw": False, "aspect": "", "moment": "", "rating": "general"},
                 "question": question,
             }
         )
@@ -784,15 +982,15 @@ def ids(app: App) -> list[int]:
     return [message.id for message in app.messages]
 
 
-def wait_for_track(
+def wait_for_state(
     app: App, message_id: int, *, until: Callable[[Any], bool] = lambda found: True
 ) -> Any:
     deadline = time.monotonic() + PATIENCE
     while True:
-        found = app.store.tracks.get(message_id)
+        found = app.store.states.get(message_id)
         if found is not None and until(found):
             return found
-        assert time.monotonic() < deadline, "no track was stored"
+        assert time.monotonic() < deadline, "no state was stored"
         time.sleep(0.05)
 
 
@@ -813,6 +1011,13 @@ def parsed(app: App, source: str) -> list[tuple[str, str, str]]:
 
 def by(app: App, source: str) -> list[str]:
     return [message for _, _, message in parsed(app, source)]
+
+
+def dropped(app: App, story: int | None, what: str, reason: str) -> bool:
+    """Whether the orchestrator wrote that it dropped the story's jobs for
+    `reason` — however many: a review may wait beside the pass."""
+    line = re.compile(rf"drops \d+ {re.escape(what)} \(story {story}\): {re.escape(reason)}")
+    return any(line.fullmatch(message) for message in by(app, "orchestrator"))
 
 
 def said(app: App, source: str, start: str) -> bool:

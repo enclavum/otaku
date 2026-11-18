@@ -26,6 +26,7 @@ from pathlib import Path
 from typing import Any, ClassVar, Self
 
 from otaku.agents.supervisor.job import SupervisorMode
+from otaku.agents.supervisor.state import StoryStateConfig, scope_prompt, section_title, sections
 from otaku.backend.app.core.services import App
 from otaku.backend.app.models import services as domain_models
 from otaku.backend.app.models.services import CompletionType, ModelFacts
@@ -44,6 +45,7 @@ from otaku.prompts import Prompts
 from otaku.prompts import load as load_prompts
 from otaku.providers import templates
 from otaku.store import Store
+from otaku.store.schema import Message
 from otaku.store.story import StoryMode, StorySettingDB
 from otaku.templating import render
 
@@ -59,6 +61,10 @@ _REMINDER_POSITIONS: tuple[InjectionPosition, ...] = tuple(
     InjectionPosition(depth) for depth in range(1, _DEEPEST_POSITION + 1)
 )
 _TOOL_POSITIONS: tuple[InjectionPosition, ...] = (InjectionPosition(), *_REMINDER_POSITIONS)
+# How many replies back the supervisor's state may stand to be injected:
+# the one the reader's newest line answers, else the one before it, else
+# the one before that, and no older.
+_MAX_STATE_LOOK_BACK = 3
 
 
 # ---------- the layout ----------
@@ -106,23 +112,30 @@ class Layout(Enum):
 @dataclass(frozen=True)
 class Value:
     """One value a setting takes beside its switch, declared by the
-    setting's class: the name the story stores it under, what it is one
-    of where it is a choice (`choices`, as a frontend offers them), and
-    — a subclass — what the column's word reads as (`read`), what a
-    write is held to (`write`) and how the column holds it (`stored`)."""
+    setting's class: the name the story stores it under, what both
+    frontends call it (`label`; a supervisor tracker's list of items, by
+    its section's title), what it is one of where it is a choice, or the
+    flags it holds (`choices`, as a frontend offers them), what a story
+    that says nothing has (`default`, narrowed by each kind), and — a
+    subclass — what the column's word reads as (`read`), what a write is
+    held to (`write`) and how the column holds it (`stored`)."""
 
     name: str
+    label: str = field(kw_only=True)
     choices: tuple[Any, ...] = field(default=(), kw_only=True)
+    default: Any = field(default=None, kw_only=True)
 
     def read(self, word: object) -> Any:
         """The column's word as the value — what a story that says
         nothing has, for no word or one that makes no sense."""
         raise NotImplementedError
 
-    def write(self, given: object, label: str) -> Any:
-        """`given` as the value, for the setting labelled `label`. Raises
-        TypeError for a thing of the wrong shape — the caller's mistake —
-        and Invalid for a value the setting does not take."""
+    def write(self, given: object, label: str, held: Any) -> Any:
+        """`given` as the value, for the setting labelled `label`, written
+        over `held`, the value as it stands — which a kind written in part
+        keeps the rest of. Raises TypeError for a thing of the wrong shape
+        — the caller's mistake — and Invalid for a value the setting does
+        not take."""
         raise NotImplementedError
 
     def stored(self, value: Any) -> object:
@@ -133,15 +146,14 @@ class Value:
 
 @dataclass(frozen=True)
 class Flag(Value):
-    """On or off; `on_by_default` says which a story that says nothing
-    has."""
+    """On or off; `default` says which a story that says nothing has."""
 
-    on_by_default: bool = False
+    default: bool = field(default=False, kw_only=True)
 
     def read(self, word: object) -> bool:
-        return word if isinstance(word, bool) else self.on_by_default
+        return word if isinstance(word, bool) else self.default
 
-    def write(self, given: object, label: str) -> bool:
+    def write(self, given: object, label: str, held: Any) -> bool:
         if not isinstance(given, bool):
             raise TypeError(f"{self.name} is not true or false")
         return given
@@ -151,10 +163,12 @@ class Flag(Value):
 class Text(Value):
     """A text of the reader's own; empty for a story that says nothing."""
 
-    def read(self, word: object) -> str:
-        return word if isinstance(word, str) else ""
+    default: str = field(default="", kw_only=True)
 
-    def write(self, given: object, label: str) -> str:
+    def read(self, word: object) -> str:
+        return word if isinstance(word, str) else self.default
+
+    def write(self, given: object, label: str, held: Any) -> str:
         if not isinstance(given, str):
             raise TypeError(f"{self.name} is not a text")
         return given
@@ -168,13 +182,11 @@ class Choice(Value):
     whose word is off the list. A write takes a choice or its plain
     form."""
 
-    default: Any = None
-
     def read(self, word: object) -> Any:
         found = type(self.default).from_value(word)
         return found if found in self.choices else self.default
 
-    def write(self, given: object, label: str) -> Any:
+    def write(self, given: object, label: str, held: Any) -> Any:
         of_type = type(self.default)
         found = given if isinstance(given, of_type) else of_type.from_value(given)
         allowed = ", ".join(str(choice.value) for choice in self.choices)
@@ -188,10 +200,32 @@ class Choice(Value):
         return value.value
 
 
+@dataclass(frozen=True)
+class Flags(Value):
+    """Flags held together, `choices` (each a `Flag`), the column holding
+    them as one object by name, each read as its flag reads its word. A
+    write names the flags it changes, the rest kept."""
+
+    def read(self, word: object) -> dict[str, bool]:
+        stored = word if isinstance(word, dict) else {}
+        return {flag.name: flag.read(stored.get(flag.name)) for flag in self.choices}
+
+    def write(self, given: object, label: str, held: Any) -> dict[str, bool]:
+        if not isinstance(given, dict):
+            raise TypeError(f"{self.name} is not an object")
+        flags = {flag.name: flag for flag in self.choices}
+        written: dict[str, bool] = {}
+        for name, on in given.items():
+            if name not in flags:
+                raise KeyError(name)
+            written[name] = flags[name].write(on, label, held[name])
+        return {**held, **written}
+
+
 def _position(default: InjectionPosition, allowed: tuple[InjectionPosition, ...]) -> Choice:
     """Where an injecting setting's text rides: one of the places a
     frontend offers for it, `default` until the story says otherwise."""
-    return Choice("position", choices=allowed, default=default)
+    return Choice("position", label="Depth", choices=allowed, default=default)
 
 
 # ---------- the settings ----------
@@ -214,12 +248,15 @@ class StorySetting:
     # its own; "" where it has one.
     switch_refusal: ClassVar[str] = ""
 
-    enabled: bool
+    # Its switch as it stands; the class's own value, a story's that says
+    # nothing.
+    enabled: bool = False
 
     def __init__(self, from_db: StorySettingDB | None = None) -> None:
         words = from_db.values if from_db is not None else {}
         self._held = {value.name: value.read(words.get(value.name)) for value in self.values}
-        self.enabled = self._enabled_of(self._held, from_db is not None and from_db.enabled)
+        switched_on = from_db.enabled if from_db is not None else type(self).enabled
+        self.enabled = self._enabled_of(self._held, switched_on)
 
     def value(self, name: str) -> Any:
         """The value it stores under `name`, as it stands. KeyError for
@@ -244,7 +281,7 @@ class StorySetting:
             declared = next((value for value in self.values if value.name == name), None)
             if declared is None:
                 raise KeyError(name)
-            after[name] = declared.write(given, self.label)
+            after[name] = declared.write(given, self.label, after[name])
             row[name] = declared.stored(after[name])
         switched_on = self.enabled if enabled is None else enabled
         return StorySettingDB(self.name, enabled=self._enabled_of(after, switched_on), values=row)
@@ -358,7 +395,7 @@ class StorySettingNotes(ToolSetting):
 
     label = "Allow assistant notes"
     tool = ToolNote
-    values = (Flag("display_notes", on_by_default=True), *ToolSetting.values)
+    values = (Flag("display_notes", label="Display notes", default=True), *ToolSetting.values)
 
     @property
     def display_notes(self) -> bool:
@@ -393,7 +430,10 @@ class StorySettingReminder(InjectingSetting):
     injection_label = "story reminder"
     # Deeper than a tool's prompt — before the reader's previous message: a
     # reminder is to be kept in mind, not obeyed at once.
-    values = (Text("reminder_text"), _position(InjectionPosition(2), _REMINDER_POSITIONS))
+    values = (
+        Text("reminder_text", label="Reminder text"),
+        _position(InjectionPosition(2), _REMINDER_POSITIONS),
+    )
 
     @property
     def reminder_text(self) -> str:
@@ -475,7 +515,7 @@ class StorySettingLayout(StorySetting):
     name = "layout"
     label = "Layout"
     default_layout: ClassVar[Layout] = Layout.MANUSCRIPT
-    values = (Choice("layout", choices=tuple(Layout), default=default_layout),)
+    values = (Choice("layout", label="Layout", choices=tuple(Layout), default=default_layout),)
     switch_refusal = "{label} has no switch: a story is always read in one."
 
     @property
@@ -493,20 +533,53 @@ class StorySettingLayout(StorySetting):
         return True  # always in force: there is no reading in no layout
 
 
+class StorySettingExtractor(StorySetting):
+    """Whether the extractor agent keeps the story's lore as it is played,
+    on until the story says otherwise: an automatic pass needs it on, as
+    it needs `[lore_extraction].enabled`; a forced one runs whatever it
+    says (`backend.story.agents`)."""
+
+    name = "extractor"
+    label = "Extractor agent"
+    enabled = True
+
+
+class StorySettingWarmUp(StorySetting):
+    """Whether the warm-up agent prefills the KV cache for the story's next
+    turn, on until the story says otherwise: off, nothing warms it up
+    (`backend.story.agents`)."""
+
+    name = "warm_up"
+    label = "Warm-up agent"
+    enabled = True
+
+
 class StorySettingSupervisor(StorySetting):
     """Whether the supervisor tracks the story's state after each reply,
-    and what it reads to do so — a value, not a switch: its mode, OFF
-    until the story says otherwise, the whole story as the play sends it
-    (FULL), or its last messages (TAIL) (`agents.supervisor.SupervisorMode`).
-    On while it reads either. Beside it, what the author asks it to keep
-    track of as well, in the author's own words (`task`, "" for nothing).
-    Off the Tools tabs: no caption there names it."""
+    and what it reads to do so — a value, not a switch: its mode, the
+    whole story as the play sends it (FULL) until the story says
+    otherwise, its last messages (TAIL), or nothing — OFF
+    (`agents.supervisor.SupervisorMode`). On while it reads either.
+    Beside it, the author's items for the two trackers, one a line
+    (`story_trackers`, `character_trackers`, "" for none), and a flag for
+    every other section of the state it may follow, all in one value
+    (`sections`, `agents.supervisor.state.sections`), every one on until
+    the story says otherwise — the lists and the flags named by their
+    sections' titles (`section_title`)."""
 
     name = "supervisor"
-    label = "Supervisor"
+    label = "Supervisor agent"
     values = (
-        Choice("mode", choices=tuple(SupervisorMode), default=SupervisorMode.OFF),
-        Text("task"),
+        Choice("mode", label="Mode", choices=tuple(SupervisorMode), default=SupervisorMode.FULL),
+        Text("story_trackers", label=section_title("story_trackers")),
+        Text("character_trackers", label=section_title("character_trackers")),
+        Flags(
+            "sections",
+            label="Sections",
+            choices=tuple(
+                Flag(section, label=section_title(section), default=True) for section in sections()
+            ),
+        ),
     )
     switch_refusal = "{label} has no switch: it is off, or reads full or tail."
 
@@ -517,10 +590,38 @@ class StorySettingSupervisor(StorySetting):
         return mode
 
     @property
-    def task(self) -> str:
-        """What the author asks the supervisor to keep track of as well."""
-        task: str = self.value("task")
-        return task
+    def config(self) -> StoryStateConfig:
+        """What of the story's state the supervisor follows: every section
+        it switches on or off, and whether it is on, and the author's
+        items for the two trackers."""
+        return StoryStateConfig(
+            sections=self.value("sections"),
+            story_trackers=self._items(self.value("story_trackers")),
+            character_trackers=self._items(self.value("character_trackers")),
+        )
+
+    def injection(self, store: Store, template: str, chain: Sequence[Message]) -> Injection | None:
+        """The state the supervisor tracked, as a request over `chain`
+        carries it: right after the reply it tracked and before the
+        reader's line that answered it — the reply the reader's newest line
+        answers where it has a state, else the reply before, up to
+        `_MAX_STATE_LOOK_BACK` replies; none where none of them has one. Only
+        while the story has a supervisor, and only what of the record rides
+        the request (`scope_prompt`): none where nothing does, and an empty
+        `template` sends nothing."""
+        if self.supervisor_mode is SupervisorMode.OFF:
+            return None
+        config = self.config
+        lines = [at for at, row in enumerate(chain) if row.role == "user"]
+        for depth, at in enumerate(reversed(lines[-_MAX_STATE_LOOK_BACK:]), 1):
+            state = store.states.get(chain[at - 1].id) if at else None
+            if state is not None:
+                told = scope_prompt(state.record, config)
+                if not told:
+                    return None
+                text = render(template, state=told, tracked=config.tracked)
+                return Injection(self.label, text, InjectionPosition(depth))
+        return None
 
     def standing(self) -> str:
         # a caption, as the layout's is
@@ -528,6 +629,12 @@ class StorySettingSupervisor(StorySetting):
 
     def _enabled_of(self, values: Mapping[str, Any], switched_on: bool) -> bool:
         return values["mode"] is not SupervisorMode.OFF
+
+    @staticmethod
+    def _items(text: str) -> list[str]:
+        """The author's items in a tracker's text: one a line, trimmed, an
+        empty line and a second mention of one left out."""
+        return list(dict.fromkeys(line.strip() for line in text.splitlines() if line.strip()))
 
 
 class StorySettings:
@@ -570,7 +677,9 @@ class StorySettings:
                 completion_type=layout.layout.completion_type(can_complete_text),
             ),
             layout,
+            StorySettingExtractor(by_name.get(StorySettingExtractor.name)),
             StorySettingSupervisor(by_name.get(StorySettingSupervisor.name)),
+            StorySettingWarmUp(by_name.get(StorySettingWarmUp.name)),
         ]
         self._by_name = {setting.name: setting for setting in settings}
 
@@ -590,9 +699,25 @@ class StorySettings:
         return setting.layout
 
     @property
+    def extractor(self) -> StorySettingExtractor:
+        """Whether the story's lore is extracted as it is played — the
+        setting's (`StorySettingExtractor`)."""
+        setting = self._by_name[StorySettingExtractor.name]
+        assert isinstance(setting, StorySettingExtractor)  # every story has one
+        return setting
+
+    @property
+    def warm_up(self) -> StorySettingWarmUp:
+        """Whether the story's next turn is warmed up — the setting's
+        (`StorySettingWarmUp`)."""
+        setting = self._by_name[StorySettingWarmUp.name]
+        assert isinstance(setting, StorySettingWarmUp)  # every story has one
+        return setting
+
+    @property
     def supervisor(self) -> StorySettingSupervisor:
-        """What the supervisor reads of the story, and what the author asks
-        it to keep track of — the setting's (`StorySettingSupervisor`)."""
+        """What the supervisor reads of the story, and what of its state it
+        follows — the setting's (`StorySettingSupervisor`)."""
         setting = self._by_name[StorySettingSupervisor.name]
         assert isinstance(setting, StorySettingSupervisor)  # every story has one
         return setting

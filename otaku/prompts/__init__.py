@@ -17,7 +17,7 @@ inside the app (`set_prompt`).
 
 The built-in texts are files in `templates/`, one per key, read once at
 import (`DEFAULTS`), each named for its key with the type first
-(`file_of`): `card_framing` is `framing_card.txt`. A template is its
+(`file_of`): `card_framing` is `framing_card.hbs`. A template is its
 file's text but for the one final newline an editor leaves, so one that
 ends in a newline of its own ends its file with a blank line.
 `migrations` carries a changed built-in to the files still holding the
@@ -72,7 +72,7 @@ def template(key: str, *required: str, optional: tuple[str, ...] | None = ()) ->
     do without, and those it may read besides — None for any, a card's
     fields being the card's own (`context.cards`) — for `load`; the key
     itself beside them."""
-    built_in = read_template(files(__name__) / "templates" / f"{file_of(key)}.txt")
+    built_in = read_template(files(__name__) / "templates" / f"{file_of(key)}.hbs")
     placeholders = None if optional is None else frozenset((*required, *optional))
     metadata = {"key": key, "required": required, "placeholders": placeholders}
     return field(default=built_in, metadata=metadata)
@@ -124,10 +124,24 @@ class Prompts:
     supervisor_full_prompt: str = template(
         "supervisor_full_prompt", "current_state", "new_messages", "rules"
     )
-    # The rules: what to report of the story's state, and in what shape — one
-    # text, whatever the model is shown to judge by — with the author's answers
-    # so far (`question`, `answer`) and task.
-    supervisor_rules_prompt: str = template("supervisor_rules_prompt", "clarifications", "task")
+    # The rules: what to report of the story's state — one text, whatever the
+    # model is shown to judge by — with the response's shape (`response_json`),
+    # the author's answers so far (`question`, `answer`), the author's items per
+    # tracker (`story_trackers`, `character_trackers`), the sections the story
+    # follows (`tracked.<section>`, each true or false), and the names to
+    # choose from (`cast`).
+    supervisor_rules_prompt: str = template(
+        "supervisor_rules_prompt",
+        "clarifications",
+        "response_json",
+        optional=("story_trackers", "character_trackers", "tracked", "cast"),
+    )
+    # The state the supervisor tracked, sent after the reply it tracked:
+    # `{{state}}` what of its record the narrator is told, `{{tracked}}` as the
+    # rules have it; empty, it is not sent.
+    supervisor_injection_prompt: str = template(
+        "supervisor_injection_prompt", optional=("state", "tracked")
+    )
     # A library card written from its pictures, every one riding the request;
     # `{{name}}` the card's name, empty while it has none of its own yet, and
     # not required: a template may leave the naming to the model; nor is

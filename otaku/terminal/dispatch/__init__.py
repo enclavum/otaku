@@ -192,7 +192,6 @@ HANDLERS: dict[str, Handler] = {
     "/revert": stories.revert,
     # a story's settings (`backend.story.settings`)
     "/set mode": settings.set_mode,
-    "/set supervisor": settings.set_supervisor,
     # its messages (`backend.story.messages`)
     "/last": messages.last,
     # its lore (`backend.story.lore`)

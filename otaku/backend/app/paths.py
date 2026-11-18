@@ -4,19 +4,18 @@ derived here; nothing else knows the tree.
 
 Layout: configs/ holds what the user edits and what the app remembers,
 database/ the story store, its backups and its files folder, logs/ the append-only logs.
-Where the home folder is, `Paths.resolve` decides.
+Where the home folder is, the package root decides (`otaku.home_folder`);
+where its logs are, `logging.logs_dir` — so `otaku logs` reads them
+without the backend.
 """
 
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Self
 
+from otaku import home_folder
+from otaku.logging import logs_dir
 from otaku.settings import SettingsFiles
-from otaku.update import checkout_folder
-
-# otaku's home folder in the reader's own, and a git checkout's, beside its code.
-_DEFAULT_HOME_FOLDER = "~/.otaku"
-_CHECKOUT_HOME_FOLDER = "data"
 
 
 @dataclass(frozen=True)
@@ -25,25 +24,9 @@ class Paths:
 
     @classmethod
     def resolve(cls, root: str | Path | None = None) -> Self:
-        """The home folder: the first of the rules below that holds."""
-        default_home_folder = Path(_DEFAULT_HOME_FOLDER).expanduser()
-        checkout = checkout_folder()
-        checkout_home_folder = checkout / _CHECKOUT_HOME_FOLDER if checkout is not None else None
-        # 1. the one cli names (`OTAKU_HOME` and its kin, entry-point business)
-        if root:
-            return cls(root=Path(root).expanduser())
-        # 2. a git checkout's own, once it has one
-        if checkout_home_folder is not None and checkout_home_folder.is_dir():
-            return cls(root=checkout_home_folder)
-        # 3. ~/.otaku where it exists: every install's, and a checkout's
-        #    from before checkouts kept their own
-        if default_home_folder.exists():
-            return cls(root=default_home_folder)
-        # 4. a git checkout's own, made there
-        if checkout_home_folder is not None:
-            return cls(root=checkout_home_folder)
-        # 5. ~/.otaku
-        return cls(root=default_home_folder)
+        """The layout of the home folder `root` names, or of the default
+        one (`otaku.home_folder`)."""
+        return cls(root=home_folder(root))
 
     def ensure_tree(self) -> None:
         """Create the home folder layout."""
@@ -150,7 +133,7 @@ class Paths:
 
     @property
     def logs_dir(self) -> Path:
-        return self.root / "logs"
+        return logs_dir(self.root)
 
     @property
     def keychain_service(self) -> str:

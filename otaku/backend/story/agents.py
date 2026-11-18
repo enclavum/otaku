@@ -2,6 +2,8 @@
 which agents act on each of a story's events, the jobs it builds for
 them, and what follows each job's end."""
 
+import threading
+import time
 from collections.abc import Sequence
 from concurrent.futures import Future
 from dataclasses import dataclass, replace
@@ -25,6 +27,7 @@ from otaku.agents.supervisor.job import (
 from otaku.agents.warmup.job import WarmUpJob
 from otaku.backend.app.core.services import App
 from otaku.backend.app.models.services import CompletionType
+from otaku.backend.library.cards import services as library_cards
 from otaku.backend.story.request import assemble
 from otaku.backend.story.settings.services import StorySettings, settings_of
 from otaku.context import assembler
@@ -35,8 +38,10 @@ from otaku.store.schema import Message
 
 # The orchestrator's own column in the agents log.
 _SOURCE = "orchestrator"
-# Where a job's end that failed to be followed is filed in the error log.
+# Where a job's end that failed to be followed is filed in the error log,
+# and a user's idle that failed to be acted on.
 _FOLLOW_UP = "agents follow-up"
+_USER_IDLE = "user idle"
 # The reader's longest lines the next turn's layout is weighed against
 # (`_is_next_prompt_different`): a line about as long as the longest of these.
 _RECENT_LINES = 20
@@ -48,32 +53,56 @@ class AgentOrchestrator:
     is asked for, every decision written to the agents log under the
     orchestrator's name: ids, counts and reasons, never story text.
 
+    A hook is called from a point in the code once something has happened
+    there, and is named for what happened (`on_…`): the orchestrator
+    decides what follows, and the caller waits for nothing. A direct
+    agent call is a service asking an agent to act now: it answers the
+    job's future, for the reader to watch.
+
+    Story hooks:
+
     - A turn begins — a line, a continue, a regenerate: every warm-up
       not ended is cancelled (`on_turn_started`).
     - A turn ends (`on_turn_ended`): clean, the supervisor where the
       story has one, and the warm-up where the next prompt differs from
-      this one before its end; with a reply landed, the extractor, once
-      the reader goes quiet.
-    - The reader forces a pass: the extractor, at once (`on_pass_forced`).
-    - The author answers the supervisor's question: the supervisor again,
-      with the answers (`on_question_answered`).
+      this one before its end and the story's warm-up is on; with a reply
+      landed, the extractor where extraction and the story's extractor
+      are on, deferred until the user is idle.
+    - The user goes idle — quiet for `[lore_extraction] idle_seconds`,
+      its own clock says (`_UserIdle`): every deferred job is released
+      (`on_user_idle`).
     - The story moves back — an undo, a revert: its waiting jobs are
       dropped (`on_story_moved_back`).
     - The story is deleted: its jobs are dropped, waiting or running
       (`on_story_deleted`).
-    - A job ends, its end handed to the app's thread, never waited on by
-      the agents': a pass that closed a scene, or asked a model other
-      than the turns', is followed by the warm-up, cut to the window the
-      last turn ran at; a supervisor call that stored a track has its job
-      kept for the author's answer.
 
-    What it remembers this launch the app holds for it (`_Memory`,
-    `App._state`), so it is made where it is used, over the app."""
+    Direct agent calls:
+
+    - The reader forces an extraction pass: the extractor, at once,
+      whatever its switches say (`force_extraction`).
+    - The reader forces a review at a message: the supervisor there, at
+      once (`force_review`).
+    - The author answers a review's question: the review again, with the
+      answers (`answer_review_question`).
+
+    Agent hooks — a job's end, handed to the app's thread, never waited
+    on by the agents':
+
+    - A pass that closed a scene, or asked a model other than the turns',
+      is followed by the warm-up where the story's is on, cut to the
+      window the last turn ran at (`_on_extractor_ended`).
+    - A review that stored a state has its job kept for the author's
+      answer (`_on_supervisor_ended`).
+
+    It keeps nothing itself, so it is made where it is used, over the
+    app; what must outlast a call this launch — the review that last
+    stored each story's state, the window each model's last turn was cut
+    to — the app holds for it (`_OrchestratorMemory`, `App._slot`)."""
 
     def __init__(self, app: App) -> None:
         self._app = app
 
-    # ---------- a story's events ----------
+    # ---------- story hooks ----------
 
     def on_turn_started(self, story_id: int) -> None:
         """A turn is submitted: every warm-up not ended is cancelled,
@@ -100,11 +129,14 @@ class AgentOrchestrator:
         of them runs first is the runner's. On a clean end, the
         supervisor's, over the request the turn ended on (`sent`) and the
         story's rows as they stand — a reply cut or failed is covered by
-        the next turn's call — and the warm-up's where the next prompt
-        differs from this one before its end (`_is_next_prompt_different`).
-        Wherever a reply landed, the extractor's: what landed is story.
-        The window the turn was cut to is kept for a warm-up after a pass."""
+        the next turn's call — and, where the story's warm-up is on, the
+        warm-up's where the next prompt differs from this one before its
+        end (`_is_next_prompt_different`). Wherever a reply landed, the
+        extractor's, where extraction and the story's extractor are on:
+        what landed is story. The window the turn was cut to is kept for a
+        warm-up after a pass."""
         app = self._app
+        settings = settings_of(app, story_id)
         self._memory.turn_windows[model] = context_window
         if clean:
             supervisor_job = self._build_supervisor_job(
@@ -112,32 +144,25 @@ class AgentOrchestrator:
             )
             if supervisor_job is not None:
                 self._submit(supervisor_job, reason="a turn ended clean")
-            if self._is_next_prompt_different(story_id, sent, chain):
+            if settings.warm_up.enabled and self._is_next_prompt_different(story_id, sent, chain):
                 warm_up = self._build_warm_up_job(story_id, context_window, chain)
                 if warm_up is not None:
                     self._submit(
                         warm_up,
                         reason="the next request summarizes a scene the last one sent verbatim",
                     )
-        if landed and app._config().lore_enabled:
-            self._submit(self._build_extractor_job(story_id), reason="a reply landed")
+        if landed and app._config().lore_enabled and settings.extractor.enabled:
+            self._submit(
+                self._build_extractor_job(story_id), reason="a reply landed", deferred=True
+            )
 
-    def on_pass_forced(self, story_id: int) -> AgentJobFuture:
-        """The reader forces a pass: the extractor, at once, its gate and
-        settle margin dropped — its future answered."""
-        job = self._build_extractor_job(story_id, force=True)
-        return self._submit(job, reason="the reader forced a pass", now=True)
-
-    def on_question_answered(
-        self, job: SupervisorJob, clarification: SupervisorClarification
-    ) -> AgentJobFuture:
-        """The author answers the supervisor's question: the supervisor
-        asked again over `job`'s input, the answer beside the ones before
-        — its future answered."""
-        pairs = (*job.clarifications, clarification)
-        return self._submit(
-            replace(job, clarifications=pairs), reason="the author answered its question"
-        )
+    def on_user_idle(self) -> None:
+        """The user has been quiet for the idle time (`App.note_typing`,
+        `[lore_extraction] idle_seconds`): every job deferred until then
+        is released — a pass a landed reply asked for."""
+        released = self._app._agents.release()
+        if released:
+            self._record(f"releases {released} deferred job(s): the user is idle")
 
     def on_story_moved_back(self, story_id: int, *, reason: str) -> None:
         """The story moves back — `reason` says how: its waiting jobs are
@@ -153,22 +178,91 @@ class AgentOrchestrator:
         if dropped:
             self._record(f"drops {dropped} job(s) (story {story_id}): the story was deleted")
 
+    # ---------- direct agent calls ----------
+
+    def force_extraction(self, story_id: int) -> AgentJobFuture:
+        """The reader forces an extraction pass: the extractor, at once, its gate and
+        settle margin dropped, and whatever its switches say — its future
+        answered."""
+        job = self._build_extractor_job(story_id, force=True)
+        return self._submit(job, reason="the reader forced a pass")
+
+    def force_review(self, story_id: int, message_id: int) -> AgentJobFuture | None:
+        """The reader forces a review at a message on the story's chain: the
+        supervisor over the story up to there, at once, the state there
+        replaced — its future; None where the message is not on the chain,
+        the story has no supervisor, the turns no model, or the story up
+        to the message does not fit. The review goes on from the request
+        the story's last review went on from where the turns' model is
+        still its own and that request reaches the state this review
+        starts from: an engine still holding it reads only the question.
+        Otherwise the story up to the message is assembled again — in a
+        run over the messages one by one, every other review."""
+        app = self._app
+        chain = app._store.stories.get_messages(story_id)
+        at = next((i for i, row in enumerate(chain) if row.id == message_id), None)
+        writing = app._model(ModelRole.WRITING)
+        if at is None or writing is None:
+            return None
+        up_to = chain[: at + 1]
+        window = self._memory.turn_windows.get(writing)
+        last = self.last_supervisor_job(story_id)
+        sent: AssembledPrompt | None = None
+        if last is not None and (last.provider, last.model) == (writing.provider, writing.name):
+            # Its request is gone on from where it stood at or before the
+            # message and sends the story as far as the state this review
+            # starts from: a message between the two would be in neither the
+            # request nor the question.
+            position = {row.id: i for i, row in enumerate(up_to)}
+            state = app._store.states.get_latest(story_id, [row.id for row in up_to[:-1]])
+            told = {piece.metadata.message_id for piece in last.past_prompt.pieces}
+            reach = max((i for i, row in enumerate(up_to) if row.id in told), default=-1)
+            if (
+                last.messages[-1].id in position
+                and state is not None
+                and position[state.message_id] <= reach
+            ):
+                sent = last.past_prompt
+        if sent is not None:
+            reason = "the reader asked for it, on from the last call's request"
+        else:
+            try:
+                sent = assemble(app, story_id, window, up_to)
+            except assembler.ContextOverflowError:
+                return None
+            reason = "the reader asked for it, the story assembled again"
+        job = self._build_supervisor_job(story_id, writing, sent, up_to, window)
+        return None if job is None else self._submit(job, reason=reason)
+
+    def answer_review_question(
+        self, job: SupervisorJob, clarification: SupervisorClarification
+    ) -> AgentJobFuture:
+        """The author answers a review's question: the review asked again
+        over `job`'s input, the answer beside the ones before — its future
+        answered."""
+        pairs = (*job.clarifications, clarification)
+        return self._submit(
+            replace(job, clarifications=pairs), reason="the author answered its question"
+        )
+
     # ---------- what it remembers ----------
 
     def last_supervisor_job(self, story_id: int) -> SupervisorJob | None:
-        """The supervisor job that last stored the story's track this
+        """The supervisor job that last stored the story's state this
         launch — the input an answer asks again with; None for none."""
         return self._memory.supervisor_jobs.get(story_id)
 
     # ---------- a job's end ----------
 
-    def _submit(self, job: AgentJob, *, reason: str, now: bool = False) -> AgentJobFuture:
-        """`job` handed to the runner — due at once with `now`, else as its
-        agent's policy says — `reason` written beside it, and its end
-        followed on the app's thread."""
+    def _submit(self, job: AgentJob, *, reason: str, deferred: bool = False) -> AgentJobFuture:
+        """`job` handed to the runner — due at once, or, `deferred`, until
+        the user is idle (`on_user_idle`) — `reason` written beside it,
+        and its end followed on the app's thread."""
         runner = self._app._agents
         self._record(f"submits {runner.name_of(job)} ({job.label}): {reason}")
-        future = runner.submit(job, now=now)
+        if deferred:
+            self._user_idle()  # the runner starts it as it defers the job
+        future = runner.submit(job, deferred=deferred)
         future.add_done_callback(self._ended)
         return future
 
@@ -202,7 +296,11 @@ class AgentOrchestrator:
         future = runner.submit(following)
         future.add_done_callback(self._ended)
 
-    def _on_extractor_ended(self, job: ExtractorJob, result: ExtractorResult) -> "_Decision | None":
+    # ---------- agent hooks ----------
+
+    def _on_extractor_ended(
+        self, job: ExtractorJob, result: ExtractorResult
+    ) -> "_OrchestratorDecision | None":
         """The warm-up of the story as it stands now, cut to the window the
         turns last ran at, where the pass left the next turn's prompt
         stale — it closed a scene — or may have pushed the turns' model
@@ -218,28 +316,36 @@ class AgentOrchestrator:
             return None
         writing = app._model(ModelRole.WRITING)
         if writing is None:
-            return _Decision(None, "the turns have no model")
+            return _OrchestratorDecision(None, "the turns have no model")
         if not closed and (job.provider, job.model) == (writing.provider, writing.name):
-            return _Decision(None, "the pass closed no scene and asked the turns' model")
+            return _OrchestratorDecision(
+                None, "the pass closed no scene and asked the turns' model"
+            )
         if not app._store.stories.exists(job.story_id):
-            return _Decision(None, "the story is gone")
+            return _OrchestratorDecision(None, "the story is gone")
+        if not settings_of(app, job.story_id).warm_up.enabled:
+            return _OrchestratorDecision(None, "the story's warm-up is off")
         windows = self._memory.turn_windows
         if writing not in windows:
-            return _Decision(None, "the turns' window is unknown: no turn was played on it")
+            return _OrchestratorDecision(
+                None, "the turns' window is unknown: no turn was played on it"
+            )
         warm_up = self._build_warm_up_job(job.story_id, windows[writing])
         if warm_up is None:
-            return _Decision(None, "the next request cannot be built")
+            return _OrchestratorDecision(None, "the next request cannot be built")
         reason = "the pass closed a scene" if closed else "the pass asked another model"
-        return _Decision(warm_up, reason)
+        return _OrchestratorDecision(warm_up, reason)
 
     def _on_supervisor_ended(
         self, job: SupervisorJob, result: SupervisorResult
-    ) -> "_Decision | None":
-        """A call that stored a track has its job kept as the story's last
+    ) -> "_OrchestratorDecision | None":
+        """A review that stored a state has its job kept as the story's last
         — the input an answer asks again with; nothing follows it yet."""
         if result.status is SupervisorStatus.STORED:
             self._memory.supervisor_jobs[job.story_id] = job
         return None
+
+    # ---------- the jobs it builds ----------
 
     def _is_next_prompt_different(
         self, story_id: int, sent: AssembledPrompt, chain: Sequence[Message]
@@ -267,8 +373,6 @@ class AgentOrchestrator:
         lines = [row.body for row in chain[-_RECENT_LINES:] if row.role == "user"]
         needed = estimate_tokens(chain[-1].body) + max(map(estimate_tokens, lines), default=0)
         return sent.limit - sent.total_tokens >= needed
-
-    # ---------- the jobs it builds ----------
 
     def _build_extractor_job(self, story_id: int, *, force: bool = False) -> ExtractorJob:
         """The extractor agent's job for a story as it stands: the story,
@@ -354,11 +458,24 @@ class AgentOrchestrator:
             story_id=story_id,
             messages=tuple(chain),
             past_prompt=sent,
+            known_names=self._known_names(story_id, chain),
             context_in_force=(
                 assembler.context_in_force(context_window, limit) if context_window else None
             ),
             settings=self._supervisor_settings(settings),
         )
+
+    def _known_names(self, story_id: int, chain: Sequence[Message]) -> tuple[str, ...]:
+        """The names a story knows by the end of `chain`, for a review to
+        choose from: each card's character brought in on it, and
+        the player the card was brought in for."""
+        brought = {row.speaker_id for row in chain if row.kind == "card"}
+        names: list[str] = []
+        for character in self._app._store.characters.list(story_id):
+            if character.id in brought:
+                profile = library_cards.story_profile(character)
+                names += [character.name, profile.user if profile is not None else ""]
+        return tuple(dict.fromkeys(name for name in names if name))
 
     def _supervisor_settings(self, settings: StorySettings) -> SupervisorSettings:
         """What the supervisor's call runs under for a story: what the story
@@ -366,15 +483,26 @@ class AgentOrchestrator:
         prompts = self._app._prompts()
         return SupervisorSettings(
             mode=settings.supervisor_mode,
-            task=settings.supervisor.task,
+            config=settings.supervisor.config,
             full_template=prompts.supervisor_full_prompt,
             rules_template=prompts.supervisor_rules_prompt,
         )
 
     @property
-    def _memory(self) -> "_Memory":
+    def _memory(self) -> "_OrchestratorMemory":
         """What the orchestrator remembers this launch."""
-        return self._app._state(_Memory)
+        return self._app._slot(_OrchestratorMemory)
+
+    def _user_idle(self) -> "_UserIdle":
+        """The clock that says when the user goes idle, made at the first
+        job deferred until then; the runner starts it whenever it defers
+        one (`on_deferred`) — at its submission, or put back after a user
+        call."""
+        memory = self._memory
+        if memory.user_idle is None:
+            memory.user_idle = _UserIdle(self._app)
+            self._app._agents.on_deferred = memory.user_idle.start
+        return memory.user_idle
 
     def _record(self, message: str) -> None:
         """One line of the agents log under the orchestrator's name."""
@@ -382,7 +510,7 @@ class AgentOrchestrator:
 
 
 @dataclass(frozen=True)
-class _Decision:
+class _OrchestratorDecision:
     """What a job's agent's rule decides at its end: the job to submit
     next — None where nothing follows — and why, as the agents log says
     it."""
@@ -391,13 +519,63 @@ class _Decision:
     reason: str
 
 
-class _Memory:
-    """What the orchestrator remembers this launch (`App._state`): by story
-    id, the supervisor job that last stored the story's track — the input
+class _OrchestratorMemory:
+    """What the orchestrator remembers this launch (`App._slot`): by story
+    id, the supervisor job that last stored the story's state — the input
     an answer asks again with; and by the turns' model, the window its
     last turn was cut to (None where the engine stated none) — what a
-    warm-up after a pass is cut to, the model perhaps unloaded by then."""
+    warm-up after a pass is cut to, the model perhaps unloaded by then;
+    and the clock that says when the user goes idle, once a job waits for
+    it (`_UserIdle`)."""
 
     def __init__(self) -> None:
         self.supervisor_jobs: dict[int, SupervisorJob] = {}
         self.turn_windows: dict[ModelRef, int | None] = {}
+        self.user_idle: _UserIdle | None = None
+
+
+class _UserIdle:
+    """When the user goes idle, timed for the orchestrator: `start` — a job
+    deferred until then — counts from now, and once the idle time has
+    passed since the later of that and the user's last keystroke
+    (`App.note_typing`), the story hook `on_user_idle` runs on the app's
+    thread, once until the next start. A timer counts while it waits,
+    never a thread standing beside the app."""
+
+    def __init__(self, app: App) -> None:
+        self._app = app
+        # Read once, on the app's thread: `start` also comes from the
+        # runner's, where the app's files are not read.
+        self._seconds = app._config().idle_seconds
+        self._lock = threading.Lock()
+        self._started_at: float | None = None  # None: nothing waits
+        self._timer: threading.Timer | None = None
+
+    def start(self) -> None:
+        """A job waits for the user to go idle: count from now. Any
+        thread."""
+        with self._lock:
+            self._started_at = time.monotonic()
+            if self._timer is None:
+                self._count(self._seconds)
+
+    def _count(self, seconds: float) -> None:
+        """Look again in `seconds`. Under the lock."""
+        self._timer = threading.Timer(seconds, self._looked)
+        self._timer.daemon = True
+        self._timer.start()
+
+    def _looked(self) -> None:
+        """On the timer's thread: the user idle — the hook posted to the
+        app's thread — or, typed meanwhile, counted on for what is left."""
+        with self._lock:
+            self._timer = None
+            if self._started_at is None:
+                return
+            quiet_since = max(self._started_at, self._app._typed_at)
+            left = quiet_since + self._seconds - time.monotonic()
+            if left > 0:
+                self._count(left)
+                return
+            self._started_at = None
+        self._app._run_nowait(AgentOrchestrator(self._app).on_user_idle, _USER_IDLE)

@@ -63,8 +63,13 @@ def _setting(setting: DomainStorySetting) -> StorySetting:
         enabled=setting.enabled,
         injection_label=injecting.injection_label if injecting is not None else None,
         prompt_name=injecting.prompt_name if injecting is not None else None,
-        values={
-            value.name: StorySettingValue(value=setting.value(value.name), choices=value.choices)
+        values=tuple(
+            StorySettingValue(
+                name=value.name,
+                label=value.label,
+                value=setting.value(value.name),
+                choices=value.choices,
+            )
             for value in setting.values
-        },
+        ),
     )

@@ -1,0 +1,63 @@
+# Vocabulary (WIP)
+
+The architecture in short phrases, each part in its settled word. Code,
+comments and docs use these words; a change that adds or renames a term
+updates this file in the same commit.
+
+## The app
+
+- otaku is an app with two frontends, the terminal and the page. Each
+  reaches it through its own door (`terminal.api`, `web.api`) over one
+  interface (`backend.api`).
+- A frontend calls resources and nothing else. A resource answers with a
+  representation (a schema); the rules are its services'.
+- The app holds no story. Each frontend holds the story it plays, and
+  names the head it last saw on every write that moves it.
+
+## The story
+
+- A story's messages form a tree; its chain runs from the first message
+  to its head.
+- A regenerate makes the standing reply a sibling; a fork copies the
+  story, from its head or one of its messages, into a new story.
+- A story has settings. A setting has a switch and values; a value has a
+  name and a label.
+
+## The agents
+
+- The orchestrator decides which agents act on a story's event, and
+  submits a job for each to the runner. The runner gives each job to its
+  agent, one at a time.
+- An agent runs a job and returns a result. Every job's life goes to the
+  agents log.
+- A user call comes first: the runner gives way, stopping an agent's job
+  on its engine and putting it back.
+- The orchestrator's hooks are called once something has happened — a
+  story hook for the story (a turn ended, the user idle), an agent hook
+  for a job's end; its direct agent calls are a service asking an agent
+  to act now.
+- A job may be deferred: it waits until the orchestrator releases it. A
+  pass a landed reply asks for is deferred until the user is idle.
+- The extractor agent extracts the story's lore; one act of extraction is
+  a pass.
+- The supervisor agent tracks the story's state; one act of tracking is a
+  review.
+- The warm-up agent warms the engine's cache for the story's next
+  request; one act of it is a warm-up.
+
+## The state
+
+- The story's state is a record per message, made of sections: the
+  schema's top-level objects.
+- A review sends the record as it stood and the messages since. The
+  model answers with an update, and the update applied gives the new
+  record.
+- A review may ask the author one question; the author's answer asks for
+  the review again.
+
+## The context
+
+- The context keeps the opening and the recent tail verbatim, with scene
+  summaries in between.
+- An injection is text the context carries besides the story. A tool
+  call is an `otk-` block the model writes in its reply.

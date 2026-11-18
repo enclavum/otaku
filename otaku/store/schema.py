@@ -6,7 +6,7 @@ layout derives (`store.story`).
 Always the CURRENT shape: a fresh database is created from it directly,
 and `store.migrations` brings old databases to it. The semantics ride in
 from the old module unchanged with the DDL text: cards the library, which
-no story owns, stories/messages source, tracks/scenes/characters/journals
+no story owns, stories/messages source, states/scenes/characters/journals
 derivatives, sibling trees via parent_id, the two-level rollup pattern,
 per-field sealing (`attachments` and `pictures` plain on purpose: the
 app's facts about files the folder beside the database holds sealed;
@@ -92,12 +92,12 @@ CREATE TABLE messages (
 -- the card's file for an imported character. An edit or a later rollup
 -- never changes them; NULL where no pass made the row, or before v9.
 
-CREATE TABLE tracks (
+CREATE TABLE states (
     id         INTEGER PRIMARY KEY AUTOINCREMENT,
     story_id   INTEGER NOT NULL REFERENCES stories(id) ON DELETE CASCADE,
     message_id INTEGER NOT NULL UNIQUE,  -- the message the state stands at
-    answer     BLOB,                     -- what the model answered about the message, as JSON, sealed; NULL where no model did
-    state      BLOB NOT NULL,            -- the story's state at the message, as JSON, sealed
+    "update"   BLOB,                     -- what the model reported about the message, as JSON, sealed; NULL where no model did
+    record     BLOB NOT NULL,            -- the story's state at the message, as JSON, sealed
     provider   TEXT,                     -- who made the row
     model      TEXT,
     created_at TEXT NOT NULL,
@@ -187,7 +187,7 @@ CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);   -- schema_versi
 CREATE INDEX idx_messages_story    ON messages (story_id);
 CREATE INDEX idx_messages_parent   ON messages (parent_id);
 CREATE INDEX idx_messages_speaker  ON messages (speaker_id);
-CREATE INDEX idx_tracks_story      ON tracks (story_id);
+CREATE INDEX idx_states_story      ON states (story_id);
 CREATE INDEX idx_scenes_story      ON scenes (story_id);
 CREATE INDEX idx_scenes_end        ON scenes (end_message_id);
 CREATE INDEX idx_characters_story  ON characters (story_id);
@@ -272,16 +272,16 @@ class Message:
 
 
 @dataclass(frozen=True)
-class Track:
-    """What the supervisor tracked at one message: what the model
-    answered about it — None where no model did — and the story's state
-    there, each a JSON object as stored. What either holds is the
-    supervisor's to say, never the store's."""
+class State:
+    """The story's state at one message, as the supervisor made it: the
+    update the model reported about it — None where no model did — and
+    the record of the state there, each a JSON object as stored. What
+    either holds is the supervisor's to say, never the store's."""
 
     id: int
     message_id: int
-    answer: Mapping[str, Any] | None
-    state: Mapping[str, Any]
+    update: Mapping[str, Any] | None
+    record: Mapping[str, Any]
     provider: str | None = None  # who made the row (see the DDL)
     model: str | None = None
     updated_at: str = ""  # audit column, surfaced for display alone

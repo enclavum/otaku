@@ -63,9 +63,9 @@ release — a format change lands inside one of them, never beside them:
 - **Settings** (`otaku/settings/migrations`, prompts.toml's in
   `otaku/prompts/migrations`) — convergent, rerun at every launch,
   self-healing. A change to a built-in template
-  (`otaku/prompts/templates/framing_card.txt`) lands with the text it
+  (`otaku/prompts/templates/framing_card.hbs`) lands with the text it
   replaces, frozen from the last release tag beside the migrations under
-  the same name, the version appended
+  the same name, the version appended, as plain text
   (`otaku/prompts/migrations/framing_card-0.7.0.txt`): the refresh that
   carries it to the prompts.toml files still holding the old text is
   built from that folder, and a template changed without it stays old in

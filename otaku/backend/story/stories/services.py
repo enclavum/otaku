@@ -90,7 +90,7 @@ def list_stories(app: App, query: str = "") -> list[StoryListing]:
     needle = query.strip().lower()
     if not needle:
         return rows
-    index = app._state(SearchIndex)
+    index = app._slot(SearchIndex)
     if index.texts is None:
         try:
             index.texts = app._store.stories.get_texts()
@@ -315,7 +315,7 @@ def revert_discard(app: App, story_id: int, *, expected_head: int | None) -> str
     except StaleHeadError as e:
         raise HeadMoved(e.head) from e
     forget_search_index(app)
-    app._state(Discards).by_story[story_id].pop()
+    app._slot(Discards).by_story[story_id].pop()
     AgentOrchestrator(app).on_story_moved_back(story_id, reason="a revert")
     after = app._store.stories.get_messages_ids(story_id)
     shared = next(
@@ -329,7 +329,7 @@ def revert_discard(app: App, story_id: int, *, expected_head: int | None) -> str
 def _newest_discard(app: App, story_id: int, head: int | None) -> Discard | None:
     """A story's newest discard while it is current — the story standing
     where it landed — None otherwise."""
-    discards = app._state(Discards).by_story.get(story_id)
+    discards = app._slot(Discards).by_story.get(story_id)
     return discards[-1] if discards and discards[-1].head_after == head else None
 
 

@@ -1,8 +1,10 @@
-"""The tools tab: the story's settings, one row each — a checkbox and the
-name; Space checks and unchecks it — with the setting's fields in the
-panel beside: the notes' display, a reminder's text, a setting's
-instructions (its prompt), the web search key, and last where its text
-rides. Every change is written at once, through the door."""
+"""The Agents & Tools tab: the story's settings, one row each — a
+checkbox and the name; Space checks and unchecks it — the agents first,
+then the reminders, then the tools, with the setting's fields in the
+panel beside: the notes' display, the supervisor's sections and its two
+lists of items, a reminder's text, a setting's instructions (its
+prompt), the web search key, and last where its text rides. Every
+change is written at once, through the door."""
 
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -10,32 +12,50 @@ from typing import Literal
 
 from prompt_toolkit.formatted_text import StyleAndTextTuples
 
-from otaku.terminal.api import UNCHANGED, InjectionPosition, Refused, StorySetting
+from otaku.terminal.api import (
+    SUPERVISOR_SETTING,
+    UNCHANGED,
+    InjectionPosition,
+    Refused,
+    StorySetting,
+    StorySettingValue,
+    SupervisorMode,
+)
 from otaku.terminal.api import prompts as api_prompts
 from otaku.terminal.screens.base import (
     wrap_text,
 )
 from otaku.terminal.screens.dossier.base import DossierBase
 
-ToolFieldKind = Literal["display", "reminder", "prompt", "key", "position"]
+ToolFieldKind = Literal["display", "flag", "reminder", "text", "prompt", "key", "position"]
 
-# The kinds that are a text to edit: a reminder where it is read, a
-# prompt over the whole panel, the web search key typed over its standing.
-TEXT_KINDS: frozenset[ToolFieldKind] = frozenset({"reminder", "prompt", "key"})
+# The kinds that are a text to edit: a reminder or a list of items where
+# it is read, a prompt over the whole panel, the web search key typed
+# over its standing.
+TEXT_KINDS: frozenset[ToolFieldKind] = frozenset({"reminder", "text", "prompt", "key"})
+
+# The kinds a text is read and edited in place in the panel: the panel
+# keeps one editor, at the text the cursor is on (`ToolsTab._tool_parts`).
+_IN_PLACE: frozenset[ToolFieldKind] = frozenset({"reminder", "text", "key"})
 
 
 @dataclass(frozen=True)
 class _ToolField:
     """One field of a setting, as the panel walks them: the notes'
-    display, a reminder's text, a setting's instructions (its prompt), the
-    web search key, where its text rides. `text` is the field as read;
-    a reminder edits in place, the key is typed in place over where it
-    stands (never shown), the instructions open the prompt over the
-    whole panel — the rest toggle or choose."""
+    display, a section's checkbox, a reminder's text, a list of items, a
+    setting's instructions (its prompt), the web search key, where its
+    text rides. `text` is the field as read, `value` the name a checkbox
+    or a list of items is written under, and `group` the value a
+    section's checkbox is one flag of; a reminder and a list edit in
+    place, the key is typed in place over where it stands (never shown),
+    the instructions open the prompt over the whole panel — the rest
+    toggle or choose."""
 
     kind: ToolFieldKind
     label: str
     text: str
+    value: str = ""
+    group: str = ""
 
 
 # What each story setting does, in the order the tab draws them. A
@@ -44,6 +64,22 @@ class _ToolField:
 # the same table (`web/static/js/screens/tools.js`). A setting without a caption
 # is not drawn: nothing here could say what it is for.
 _ABOUT: dict[str, str] = {
+    "extractor": (
+        "Reads the story and creates two-level summaries — per scene and rollup. Finds "
+        "story characters and writes their first-view journals per scene."
+    ),
+    "supervisor": "Follows the story's state after each reply and tracks:",
+    "warm_up": (
+        "Speeds up the model's next reply by refreshing its cache when it goes stale. "
+        "Local models only.\n"
+        "\n"
+        "It runs:\n"
+        "- after the extractor agent finishes;\n"
+        "- after a reply, when the next request is going to replace older messages with more "
+        "scene summaries."
+    ),
+    "story_reminder": "Injected into this story with every reply.",
+    "shared_reminder": "Injected into the story with every reply, common across stories.",
     "questions": (
         "The narrator may ask you something directly and wait for an answer before going on."
     ),
@@ -52,12 +88,19 @@ _ABOUT: dict[str, str] = {
     "notes": (
         "The narrator may keep a short note to itself between turns, never played into the story."
     ),
-    "story_reminder": "Injected into this story with every reply.",
-    "shared_reminder": "Injected into the story with every reply, common across stories.",
     "emulate_text_completion": (
         "Only in the story mode. The narrator is told to continue the text from where it "
         "ends, as a text completion would, instead of answering it."
     ),
+}
+
+# What an agent does, over its caption: the first line of its own
+# docstring (`agents.extractor`, `agents.supervisor`, `agents.warmup`),
+# "the agent" for its name, which the title above gives.
+_INTRO: dict[str, str] = {
+    "extractor": "The agent distils lore into memory.",
+    "supervisor": "The agent tracks the story's state.",
+    "warm_up": "The agent prefills the KV cache for the next user turn.",
 }
 
 # A caption's bold opening, where it has one: the words the caption
@@ -65,9 +108,10 @@ _ABOUT: dict[str, str] = {
 _LEAD: dict[str, str] = {"emulate_text_completion": "Only in the story mode."}
 
 # The settings that open a group: the list draws a blank row before
-# each, after the first row — the tools, then the reminders, then the
-# canvas's own.
-_OPENS_GROUP = frozenset({"story_reminder", "emulate_text_completion"})
+# each, after the first row — the agents, then the reminders, then the
+# tools, then the canvas's own.
+_OPENS_GROUP = frozenset({"questions", "story_reminder", "emulate_text_completion"})
+
 
 # The one setting whose text is not the story's: every story is sent the
 # same reminder, read and written through its own operations.
@@ -103,31 +147,50 @@ class ToolsTab(DossierBase):
 
     def _tool_fields(self, setting: StorySetting) -> list[_ToolField]:
         """A setting's fields as the panel walks them: the notes' display,
-        for the one with something to display; the reminder's text, for
-        the story's own and the shared one; the instructions of one that
-        sends a prompt, a row that opens it; and last, for one that injects, where
-        its text rides — each reading as the setting stands now."""
+        for the one with something to display; a supervisor section's
+        checkbox, then its lists of items; the reminder's text, for the
+        story's own and the shared one; the instructions of one that sends
+        a prompt, a row that opens it; and last, for one that injects,
+        where its text rides — each reading as the setting stands now, a
+        value under the label the backend gives it. The panel's own
+        fields read lowercase, as its instructions and key do; a section
+        keeps its title as it comes."""
         rows: list[_ToolField] = []
-        values = setting.values
+        values = _values(setting)
         if "display_notes" in values:
-            box = _checkbox(values["display_notes"].value)
-            rows.append(_ToolField("display", "display notes", box))
+            display = values["display_notes"]
+            rows.append(_ToolField("display", display.label.lower(), _checkbox(display.value)))
+        # the flags of a value holding one per section, each under its
+        # section's title; every text but the reminder's is a tracker's list
+        rows += [
+            _ToolField("flag", flag.label, _checkbox(held.value[flag.name]), flag.name, held.name)
+            for held in setting.values
+            if isinstance(held.value, dict)
+            for flag in held.choices
+        ]
+        rows += [
+            _ToolField("text", held.label, held.value, held.name)
+            for held in setting.values
+            if isinstance(held.value, str) and held.name != "reminder_text"
+        ]
         if setting.name == SHARED_REMINDER:
             rows.append(_ToolField("reminder", "shared text", self.shared_text))
         elif "reminder_text" in values:
-            rows.append(_ToolField("reminder", "reminder text", values["reminder_text"].value))
+            reminder = values["reminder_text"]
+            rows.append(_ToolField("reminder", reminder.label.lower(), reminder.value))
         if setting.name in self.prompts:
             rows.append(_ToolField("prompt", "instructions", self.prompts[setting.name]))
         if setting.name == _WEB_SEARCH:
             rows.append(_ToolField("key", "web search key", self._key_text()))
         if "position" in values:
-            rows.append(_ToolField("position", "depth", values["position"].value.text))
+            position = values["position"]
+            rows.append(_ToolField("position", position.label.lower(), position.value.text))
         return rows
 
     def _places(self) -> tuple[InjectionPosition, ...]:
         """The places the text of the setting under the cursor may ride,
         as its depth offers them; none where it rides nowhere."""
-        position = self.settings[self.cursor].values.get("position")
+        position = _values(self.settings[self.cursor]).get("position")
         return position.choices if position is not None else ()
 
     def _key_text(self) -> str:
@@ -166,14 +229,18 @@ class ToolsTab(DossierBase):
         return frozenset(i for i, s in enumerate(self.settings) if i and s.name in _OPENS_GROUP)
 
     def _tool_parts(self) -> tuple[list[_ToolField], list[_ToolField], _ToolField | None]:
-        """The setting's fields around its text — a reminder's, or the
-        web search key's standing: those above it, those below, and the
-        text itself — None for a setting with none, whose fields are all
-        above."""
+        """The setting's fields around the text the panel's one editor
+        stands at — the one under the cursor, else the first: a
+        reminder's, a list of items, or the web search key's standing —
+        those above it, those below, and the text itself; None for a
+        setting with none, whose fields are all above. Any other text is
+        read where it stands, among the fields."""
         fields = self._tool_fields(self.settings[self.cursor]) if self.settings else []
-        text = next((f for f in fields if f.kind in ("reminder", "key")), None)
-        if text is None:
+        texts = [f for f in fields if f.kind in _IN_PLACE]
+        if not texts:
             return fields, [], None
+        focused = self._tool_field() if self.in_panel else None
+        text = focused if focused in texts else texts[0]
         at = fields.index(text)
         return fields[:at], fields[at + 1 :], text
 
@@ -190,10 +257,12 @@ class ToolsTab(DossierBase):
         trailing newline: the three windows join their lines themselves,
         and a trailing one would render as a blank row between two."""
         style = "class:row.selected" if self._tool_focused(f) else "class:preview.body"
-        if f.kind == "display":
+        if f.kind in ("display", "flag"):
             return [(style, f"{f.text} {f.label}")]
         if f.kind == "prompt":
             return [(style, f"[ {f.label} ]")]  # a row to press: its text is shown only to edit
+        if f.kind == "text":
+            return [(style, f"{f.label} (one per line):")]  # a list of items, one a line
         if f.kind != "position":
             return [(style, f"{f.label}:")]
         if not self.choosing:
@@ -217,10 +286,20 @@ class ToolsTab(DossierBase):
             return [("class:preview.muted", "nothing to preview")]
         setting = self.settings[self.cursor]
         width = max(10, self._preview_inner_width())
-        out = _caption(_ABOUT[setting.name], _LEAD.get(setting.name, ""), width)
+        out: StyleAndTextTuples = []
+        intro = _INTRO.get(setting.name)
+        if intro is not None:
+            # the agent's own line under the title's blank row, and a blank
+            # line before the caption
+            out += [*_caption(intro, "", width), ("class:preview.body", "\n\n")]
+        out += _caption(_ABOUT[setting.name], _LEAD.get(setting.name, ""), width)
         above, _, text = self._tool_parts()
-        for f in [*above, *([text] if text is not None else [])]:
-            out += [("class:preview.body", "\n\n"), *_joined(self._tool_lines(f))]
+        before: _ToolField | None = None
+        for f in above:
+            out += [("class:preview.body", _gap(before, f)), *_joined(self._tool_read(f))]
+            before = f
+        if text is not None:
+            out += [("class:preview.body", _gap(before, text)), *_joined(self._tool_lines(text))]
         return out
 
     def _tool_text(self) -> StyleAndTextTuples:
@@ -238,9 +317,23 @@ class ToolsTab(DossierBase):
         blank line."""
         _, below, _ = self._tool_parts()
         lines: list[tuple[str, str]] = []
+        before: _ToolField | None = None
         for f in below:
-            lines += [("class:preview.body", ""), *self._tool_lines(f)]
+            if _gap(before, f) == "\n\n":
+                lines.append(("class:preview.body", ""))
+            lines += self._tool_read(f)
+            before = f
         return _joined(lines)
+
+    def _tool_read(self, f: _ToolField) -> list[tuple[str, str]]:
+        """A field among the others: a text other than the editor's is its
+        label and its text, read where it stands; any other field, its
+        line."""
+        if f.kind not in _IN_PLACE:
+            return self._tool_lines(f)
+        width = max(10, self._preview_inner_width())
+        body = wrap_text(f.text or "(nothing yet)", width)
+        return [*self._tool_lines(f), *(("class:preview.body", line) for line in body)]
 
     def _tool_has_text(self) -> bool:
         return self.tab == "tools" and self._tool_parts()[2] is not None
@@ -260,15 +353,33 @@ class ToolsTab(DossierBase):
             return
         setting = self.settings[self.cursor]
         if not self.in_panel:
-            self._write_setting(setting, enabled=not setting.enabled)
+            self._switch(setting)
             return
         f = self._tool_field()
         if f is not None and f.kind == "display":
             self._toggle_display(setting)
+        elif f is not None and f.kind == "flag":
+            self._toggle_flag(setting, f)
+
+    def _switch(self, setting: StorySetting) -> None:
+        """A setting's checkbox turned over: its switch — the supervisor's
+        a reading of the whole story or none, its mode (`SupervisorMode`):
+        it has no switch of its own."""
+        if setting.name == SUPERVISOR_SETTING:
+            mode = SupervisorMode.OFF if setting.enabled else SupervisorMode.FULL
+            self._write_setting(setting, values={"mode": mode})
+        else:
+            self._write_setting(setting, enabled=not setting.enabled)
+
+    def _toggle_flag(self, setting: StorySetting, f: _ToolField) -> None:
+        """A section's checkbox, turned over: its one flag, written into the
+        value that holds it."""
+        on = _values(setting)[f.group].value[f.value]
+        self._write_setting(setting, values={f.group: {f.value: not on}})
 
     def _toggle_display(self, setting: StorySetting) -> None:
         """The notes' display switch, turned over."""
-        shown = setting.values["display_notes"].value
+        shown = _values(setting)["display_notes"].value
         self._write_setting(setting, values={"display_notes": not shown})
 
     def _forget_key(self) -> None:
@@ -300,9 +411,11 @@ class ToolsTab(DossierBase):
         setting = self.settings[self.cursor]
         if f.kind == "display":
             self._toggle_display(setting)
+        elif f.kind == "flag":
+            self._toggle_flag(setting, f)
         elif f.kind == "position":
             places = self._places()
-            at = setting.values["position"].value
+            at = _values(setting)["position"].value
             self.choice = places.index(at) if at in places else 0
             self.choosing = True
         else:
@@ -343,6 +456,18 @@ class ToolsTab(DossierBase):
 
 def _checkbox(on: bool) -> str:
     return _CHECKED if on else _UNCHECKED
+
+
+def _values(setting: StorySetting) -> dict[str, StorySettingValue]:
+    """A setting's values by the name each is stored under."""
+    return {held.name: held for held in setting.values}
+
+
+def _gap(before: _ToolField | None, f: _ToolField) -> str:
+    """What stands between a field and the one before it — `before`, None
+    for what the field follows: a blank line, but none between the
+    sections' checkboxes."""
+    return "\n" if f.kind == "flag" and before is not None and before.kind == "flag" else "\n\n"
 
 
 def _caption(text: str, lead: str, width: int) -> StyleAndTextTuples:

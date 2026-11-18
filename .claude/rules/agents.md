@@ -14,9 +14,9 @@ in one sentence a line: keep it true when a part changes.
 
 The runner (`agents.runner.AgentRunner`) names no agent. An agent is a
 class (`agents.base.agent.Agent`) declaring its name, the job it takes and how
-the runner treats its jobs (`AgentPolicy`: its priority, how long a
-pending job waits for the reader to go quiet, whether a user call stops
-it, and whether a stopped one is put back or goes — the warm-up goes);
+the runner treats its jobs (`AgentPolicy`: its priority, whether a user
+call stops it, and whether a stopped one is put back or goes — the
+warm-up goes);
 it runs a job with what the runner hands it (`AgentRunContext`),
 returns a result (`AgentJobResult`), which also stands for a crash and a
 dropped job. No agent names another's job. A job says what a newer one
@@ -31,13 +31,15 @@ a time.
 The app holds the runner (`App._agents`), and nothing in the backend
 touches an agent itself. What the agents do is decided in ONE place, the
 story's orchestrator (`backend.story.agents.AgentOrchestrator`), whose
-docstring is the decision table: which agents act on a story's event —
-play, the forced pass, the author's answer, undo or revert and a
-deletion call its `on_…` methods — and what follows a job's end, one agent triggering
-another, as a pass triggers the warm-up. Every job it submits has its
+docstring is the decision table: its story hooks (`on_…`), called once
+something has happened — a turn begun or ended, an undo or a revert, a
+deletion; its direct agent calls, a service asking an agent to act now
+— a forced extraction pass, a forced review, the author's answer to a
+review's question; and its agent hooks, what follows a job's end, one
+agent triggering another, as a pass triggers the warm-up. Every job it submits has its
 end posted to the app's thread, never waited on by the agents', and
 what follows is built from the story as it stands then. What it
-remembers this launch the app keeps for it (`App._state`), so it is
+remembers this launch the app keeps for it (`App._slot`), so it is
 made where it is used, over the app.
 
 The user's own calls come first: the reader's turn, a card from
@@ -47,8 +49,8 @@ the job put back. A new user call takes the same scope.
 
 Every job's life goes to the agents log (`logging.AgentsLog`, read with
 `otaku logs agents`), written by the runner alike for every agent —
-submitted, replaced, started, preempted, put back, finished with the
-result's `summary`, crashed — and an agent's own
+submitted, replaced, released, started, preempted, put back, finished
+with the result's `summary`, crashed — and an agent's own
 details beside it through `AgentRunContext.log`, the runner writing the
 agent's name in its own column: an agent never writes its own start or
 end. Beside them, under its own name, the orchestrator writes what it

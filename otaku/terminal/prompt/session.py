@@ -93,6 +93,7 @@ def build_prompt(
     story: Callable[[], int | None],
     can_attach: Callable[[], bool],
     shortcuts: Mapping[str, tuple[str, str]],
+    full_screen: frozenset[str],
     status_line: StatusLine,
 ) -> tuple[PromptSession[str], AnswerMenu, Dictation]:
     """The assembled prompt session, the answer menu it draws above its
@@ -103,8 +104,10 @@ def build_prompt(
     whether a picture may ride the line off `can_attach()`, both the
     caller's to know;
     `shortcuts` maps a command token to its key in both spellings, the
-    binding form and the menu caption (`commands.SHORTCUTS` passed
-    as data, not an import: the prompt sits below the commands).
+    binding form and the menu caption, and `full_screen` names the
+    commands that open a screen of their own (`commands.SHORTCUTS`,
+    `commands.FULL_SCREEN`, passed as data, not an import: the prompt
+    sits below the commands).
 
     Typing `/` opens the menu with every command (+ its help line as the
     meta column) and each keystroke filters it. prompt_toolkit gates the
@@ -136,7 +139,13 @@ def build_prompt(
         completer=completer,
         lexer=_CommandLexer(),
         key_bindings=make_bindings(
-            carry, menu_line, shortcuts, answers, api.history.list, dictation
+            carry,
+            menu_line,
+            shortcuts,
+            full_screen,
+            answers,
+            api.history.list,
+            dictation,
         ),
         # The menu's rows are kept free under a command line being typed,
         # never under one the history recalled, which opens no menu.

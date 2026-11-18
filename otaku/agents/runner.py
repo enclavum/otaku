@@ -8,8 +8,9 @@ machine serves one request at a time. Each agent declares its policy
 - a job waits as pending under its agent and its `key`, a newer job of
   the same key replacing it — its future finished as dropped, what its
   agent keeps of it kept (`Agent.merged`), and due at once where it was;
-- a pending job is due at once, or once the reader has been quiet for
-  its agent's idle time, which typing pushes back (`touch`);
+- a pending job is due at once, or deferred until `release` — whoever
+  defers it decides when, and is told whenever one is deferred
+  (`on_deferred`), at its submission or put back after a user call;
 - of the jobs due, the highest priority runs first, and an agent's own
   in the order of their keys;
 - the user's own calls — the reader's turn, a card from pictures,
@@ -29,9 +30,9 @@ out when the status is read — cosmetic, never holding up a model call.
 A crash is logged and becomes the agent's error and a failed result,
 never a traceback under the live prompt. Every job's life goes to the
 agents log (`logging.AgentsLog`), written here alike for every agent —
-submitted, replaced, started, preempted, put back, finished with its
-result's summary, crashed — and each agent's own details beside, under
-its name.
+submitted, replaced, released, started, preempted, put back, finished
+with its result's summary, crashed — and each agent's own details
+beside, under its name.
 """
 
 from __future__ import annotations
@@ -92,6 +93,9 @@ class AgentRunner:
         self._min_dwell = min_dwell
         self._agents = {agent.name: agent for agent in agents}
         self.on_status: Callable[[], None] | None = None
+        # Told whenever a job is deferred: whoever releases deferred jobs
+        # (`release`) starts waiting.
+        self.on_deferred: Callable[[], None] | None = None
         self._cond = threading.Condition()
         # The newest future of each agent's jobs, by the agent's name and the
         # job's story id; the pending jobs, by the agent's name and the job's
@@ -114,35 +118,36 @@ class AgentRunner:
             self._thread = threading.Thread(target=self._loop, name="otaku-agents", daemon=True)
             self._thread.start()
 
-    def submit(self, job: AgentJob, *, now: bool = False) -> AgentJobFuture:
-        """Hold `job` as pending under its agent and its key, due once the
-        reader has been quiet for the agent's idle time — or at once with
-        `now`, or for an agent that never waits — and answer its future.
-        A job replacing a pending one keeps what its agent keeps of it
+    def submit(self, job: AgentJob, *, deferred: bool = False) -> AgentJobFuture:
+        """Hold `job` as pending under its agent and its key — due at once,
+        or, `deferred`, until `release` — and answer its future. A job
+        replacing a pending one keeps what its agent keeps of it
         (`Agent.merged`), and is due at once where that one was. Never
         preempts a job in flight. Raises TypeError for a job no agent
         takes."""
         agent = self._agent_of(job)
-        wait = 0.0 if now else agent.policy.idle_seconds
         with self._cond:
             how = "dropped" if self._stopped else "replaced"
             if self._stopped:
                 future = AgentJobFuture(job, self._cancel)
                 dropped = [future]
+                deferred = False
             else:
                 key = (agent.name, job.key)
                 replaced = self._pending.get(key)
                 dropped = [replaced.future] if replaced is not None else []
                 if replaced is not None:
                     job = agent.merged(replaced.future.job, job)
-                    wait = wait if replaced.debounced else 0.0
+                    deferred = deferred and replaced.deferred
                 future = AgentJobFuture(job, self._cancel)
                 self._futures[(agent.name, job.story_id)] = future
-                self._pending[key] = _Pending(future, time.monotonic() + wait, wait > 0)
+                self._pending[key] = _Pending(future, deferred, due=not deferred)
                 self._cond.notify_all()
-        due = f"due in {wait:.0f}s" if wait else "due at once"
+        due = "deferred" if deferred else "due at once"
         self._record(agent.name, f"submitted ({job.label}): {due}")
         self._finish_dropped(dropped, how)
+        if deferred:
+            self._deferred()
         return future
 
     def future(self, agent: str, story_id: int) -> AgentJobFuture | None:
@@ -163,15 +168,18 @@ class AgentRunner:
                 if name == agent and not future.done()
             ]
 
-    def touch(self) -> None:
-        """The reader is typing: every pending job waiting for them to go
-        quiet is due a full idle time from now. Called on every buffer
-        change, so it must stay this cheap."""
+    def release(self) -> int:
+        """Make every deferred job due; how many there were."""
         with self._cond:
-            now = time.monotonic()
-            for (name, _), pending in self._pending.items():
-                if pending.debounced:
-                    pending.due = now + self._agents[name].policy.idle_seconds
+            waiting = [(name, p) for (name, _), p in self._pending.items() if not p.due]
+            for _, pending in waiting:
+                pending.due = True
+            released = [(name, pending.future.job) for name, pending in waiting]
+            if released:
+                self._cond.notify_all()
+        for name, job in released:
+            self._record(name, f"released ({job.label})")
+        return len(released)
 
     @contextlib.contextmanager
     def give_way(
@@ -300,23 +308,22 @@ class AgentRunner:
                     return None
                 now = time.monotonic()
                 if not self._clear_held(now):
-                    ready = self._ready(now)
+                    ready = self._ready()
                     if ready is not None:
                         return self._claim(ready)
-                    waits = [p.due - now for p in self._pending.values() if p.due > now]
-                    waits += [line.shown_at + self._min_dwell - now for line in self._held()]
+                    waits = [line.shown_at + self._min_dwell - now for line in self._held()]
                     self._cond.wait(timeout=min(waits) if waits else None)
                     continue
             self._repaint()
 
-    def _ready(self, now: float) -> tuple[str, tuple[Hashable, ...]] | None:
+    def _ready(self) -> tuple[str, tuple[Hashable, ...]] | None:
         """The pending job to run now: due, on an engine no user call
         holds, the highest priority first and an agent's own by their
         keys. Under the lock."""
         due = [
             (key, pending)
             for key, pending in self._pending.items()
-            if pending.due <= now and not self._held_by_user(pending.future.job)
+            if pending.due and not self._held_by_user(pending.future.job)
         ]
         if not due:
             return None
@@ -328,7 +335,7 @@ class AgentRunner:
         fresh and its agent's line cleared. Under the lock."""
         agent = self._agents[key[0]]
         pending = self._pending.pop(key)
-        self._flight = _Flight(agent.name, pending.future, debounced=pending.debounced)
+        self._flight = _Flight(agent.name, pending.future, deferred=pending.deferred)
         self._lines[agent.name] = _Line()  # a new run supersedes a failure
         return agent, pending.future
 
@@ -372,6 +379,8 @@ class AgentRunner:
             took = format_duration(time.monotonic() - started)
             if put_back:
                 self._record(name, f"put back ({job.label}) ({took})")
+                if flight.deferred:
+                    self._deferred()
             else:
                 self._record(
                     name, f"finished ({job.label}): {result.summary} ({took})", result.level
@@ -386,8 +395,8 @@ class AgentRunner:
             self._repaint()
 
     def _put_back(self, agent: Agent, flight: _Flight) -> bool:
-        """Hold the preempted job in flight as pending again, due as it was
-        submitted — at once, or once the reader has been quiet — unless a
+        """Hold the preempted job in flight as pending again, as it was
+        submitted — due at once, or deferred until `release` — unless a
         newer job of its key is waiting, which covers it, keeping what its
         agent keeps of the one in flight as `submit` does. Under the lock."""
         key = (agent.name, flight.future.job.key)
@@ -395,11 +404,10 @@ class AgentRunner:
         if waiting is not None:
             # Not running yet, so its job may still change.
             waiting.future.job = agent.merged(flight.future.job, waiting.future.job)
-            if not flight.debounced:
-                waiting.due, waiting.debounced = min(waiting.due, time.monotonic()), False
+            if not flight.deferred:
+                waiting.deferred, waiting.due = False, True
             return False
-        wait = agent.policy.idle_seconds if flight.debounced else 0.0
-        self._pending[key] = _Pending(flight.future, time.monotonic() + wait, flight.debounced)
+        self._pending[key] = _Pending(flight.future, flight.deferred, due=not flight.deferred)
         return True
 
     def _wait_ended(self, flight: _Flight, on_idle: Callable[[], bool | None] | None) -> None:
@@ -520,6 +528,15 @@ class AgentRunner:
             self._lines[agent].error = error
         self._repaint()
 
+    def _deferred(self) -> None:
+        """Tell whoever releases deferred jobs that one is deferred now
+        (`on_deferred`)."""
+        callback = self.on_deferred
+        if callback is not None:
+            # A failure there must never take down the caller.
+            with contextlib.suppress(Exception):
+                callback()
+
     def _repaint(self) -> None:
         """Have the frontend draw again where what the agents do shows."""
         callback = self.on_status
@@ -550,24 +567,24 @@ class AgentStatus:
 
 @dataclass
 class _Pending:
-    """A pending job: its future, when it is due, and whether it waits for
-    the reader to go quiet (`touch` pushes it back)."""
+    """A pending job: its future, whether it was deferred — what a put-back
+    keeps — and whether it may run now: at once, or once released."""
 
     future: AgentJobFuture
-    due: float
-    debounced: bool
+    deferred: bool
+    due: bool
 
 
 @dataclass
 class _Flight:
-    """The job in flight: its agent's name, its future, whether it waited
-    for the reader to go quiet, its stop, whether a user call preempted
+    """The job in flight: its agent's name, its future, whether it was
+    deferred until `release`, its stop, whether a user call preempted
     it, whether its run still writes, and `ended`, set once it no longer
     holds the engine."""
 
     agent: str
     future: AgentJobFuture
-    debounced: bool
+    deferred: bool
     cancelled: threading.Event = field(default_factory=threading.Event)
     ended: threading.Event = field(default_factory=threading.Event)
     preempted: bool = False

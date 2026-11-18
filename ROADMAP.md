@@ -17,12 +17,13 @@ Past releases:
 | 0.8 | characters library, adding and removing characters outside stories, inviting characters into a story | 2026-10-17 |
 | 0.9 | chapters, pinned messages, structured context preview | 2026-10-31 |
 | 0.10 | dictation, card import from sites, card generation from pictures | 2026-11-11 |
+| 0.11 | story supervisor | ... |
 
 Planned releases:
 
 | Version | Features |
 |:---:|:---|
-| 0.11 | story supervisor and illustrator |
-| 0.12 | lorebooks in addition to automatic lore extraction |
-| 0.13 | import of SillyTavern and some other tools' lorebooks |
-| 0.14 | multi-character chats and per-character context |
+| 0.12 | story illustrator |
+| 0.13 | lorebooks in addition to automatic lore extraction |
+| 0.14 | import of SillyTavern and some other tools' lorebooks |
+| 0.15 | multi-character chats and per-character context |

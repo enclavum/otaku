@@ -159,7 +159,9 @@ function depthButton(setting, openPlacement) {
   const button = element("button", "otk-depth");
   button.type = "button";
   button.title = "Click to change where it goes";
-  button.append(span("otk-depth__head", "depth"), span("otk-depth__value"));
+  // the head reads lowercase, as a small head over its figure
+  const head = setting.labels.position.toLowerCase();
+  button.append(span("otk-depth__head", head), span("otk-depth__value"));
   showDepth(button, setting.position);
   button.onclick = guard(openPlacement);
   return button;
@@ -296,7 +298,7 @@ function shownSwitch(view, setting) {
      switch on the row, its own label beside it. The transcript is read
      again when it moves, since what it draws just changed. */
   const box = element("span", "otk-feature__shown");
-  const toggle = switchButton("Display notes", setting.display_notes);
+  const toggle = switchButton(setting.labels.display_notes, setting.display_notes);
   toggle.onclick = guard(async () => {
     const wanted = toggle.getAttribute("aria-checked") !== "true";
     const answer = await saveSetting(view, setting, { display_notes: wanted });
@@ -304,7 +306,7 @@ function shownSwitch(view, setting) {
     toggle.setAttribute("aria-checked", String(wanted));
     if (view.inside) await landed("", { redraw: "always" });
   });
-  box.append(toggle, span("otk-feature__shown-label", "Display notes"));
+  box.append(toggle, span("otk-feature__shown-label", setting.labels.display_notes));
   return box;
 }
 
@@ -526,11 +528,13 @@ async function writeSetting(view, setting, fields) {
     text rides and the places it may take, each as its plain value —
     "system" or a count from 1 — as the tab compares and writes them
     (the names are `placeName`'s); whether the notes are shown; the
-    story reminder's text. */
+    story reminder's text; and what each value is called (`labels`). */
 function settingOf(row) {
-  const { position, display_notes: display, reminder_text: reminder } = row.values;
+  const byName = Object.fromEntries(row.values.map((held) => [held.name, held]));
+  const { position, display_notes: display, reminder_text: reminder } = byName;
   return {
     ...row,
+    labels: Object.fromEntries(row.values.map((held) => [held.name, held.label])),
     position: position?.value.value ?? null,
     allowed_positions: position?.choices.map((each) => each.value) ?? [],
     display_notes: display?.value ?? null,

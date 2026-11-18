@@ -76,9 +76,8 @@ _STALE_MODEL_PIN = {
 
 
 def open_app(root: str | Path | None = None, *, ask_secret: AskSecret | None = None) -> App:
-    """The launch over `root` (default the standard home folder — but the
-    env vars that move it are cli's business: a non-cli caller that
-    wants it must resolve it itself and pass the root in).
+    """The launch over `root` (default otaku's home folder,
+    `otaku.home_folder`, which the env vars move).
     `ask_secret` answers the passphrase provider — a frontend passes its
     own prompt; None refuses a passphrase-encrypted store rather than
     block headless. Order: config before cipher before store (the key
@@ -171,7 +170,7 @@ def open_app(root: str | Path | None = None, *, ask_secret: AskSecret | None = N
         lambda: Store.open(paths.database_file, cipher, backups_dir=paths.backups_dir),
         registry,
         agents_log,
-        (Supervisor(), WarmUp(), Extractor(idle_seconds=config.idle_seconds)),
+        (Supervisor(), WarmUp(), Extractor()),
         errors=errors,
     )
     try:
@@ -205,47 +204,46 @@ def open_app(root: str | Path | None = None, *, ask_secret: AskSecret | None = N
     return app
 
 
-def request_log(
-    root: str | Path | None = None, *, ask_secret: AskSecret | None = None
-) -> RequestLog:
-    """The request log, unlocked the way the app unlocks — cli's one door
-    to the sealed bodies. `ask_secret` answers the passphrase provider,
-    exactly as at launch: a sealed log stays readable to whoever can
-    open the store. Raises ConfigError/EncryptionError."""
-    paths = Paths.resolve(root)
-    config, _, _, _ = _load_config(paths)
-    return RequestLog(paths.logs_dir, _unlock_cipher(config, paths, ask_secret=ask_secret))
-
-
 def config_path(root: str | Path | None = None) -> Path:
     """config.toml, in the home folder `root` names or the one resolved."""
     return Paths.resolve(root).config_file
 
 
+def request_log(
+    root: str | Path | None = None, *, ask_secret: AskSecret | None = None
+) -> RequestLog:
+    """The request log, unlocked the way the app unlocks — cli's one door
+    to the sealed bodies, over config.toml as it stands: no first run, no
+    migration. `ask_secret` answers the passphrase provider, exactly as
+    at launch: a sealed log stays readable to whoever can open the store.
+    Raises ConfigError/EncryptionError."""
+    paths = Paths.resolve(root)
+    cipher = _unlock_cipher(_read_config(paths), paths, ask_secret=ask_secret)
+    return RequestLog(paths.logs_dir, cipher)
+
+
 def system_log(root: str | Path | None = None) -> SystemLog:
-    """The system log, which `otaku update` writes too: off by `[logs]
-    days` where config.toml can be read."""
+    """The system log for `otaku update` to write: off by `[logs] days`
+    where config.toml can be read."""
     paths = Paths.resolve(root)
     return SystemLog(paths.logs_dir, keep_days=_log_days(paths))
 
 
-def agents_log(root: str | Path | None = None) -> AgentsLog:
-    """The agents log, for reading: off by `[logs] days` where
-    config.toml can be read."""
-    paths = Paths.resolve(root)
-    return AgentsLog(paths.logs_dir, keep_days=_log_days(paths))
+def _read_config(paths: Paths) -> Config:
+    """config.toml as it stands, for what reads it outside a launch — the
+    defaults where there is none. Raises ConfigError when it does not
+    parse."""
+    if not paths.config_file.exists():
+        return Config()
+    return config_file.load(paths.config_file)
 
 
 def _log_days(paths: Paths) -> int | None:
     """`[logs] days` as config.toml says it; None where it cannot be read."""
     try:
-        return config_file.load(paths.config_file).log_days
+        return _read_config(paths).log_days
     except ConfigError:
         return None
-
-
-def error_log(root: str | Path | None = None) -> ErrorLog:
-    return ErrorLog(Paths.resolve(root).logs_dir)
 
 
 # ---------- launch internals ----------

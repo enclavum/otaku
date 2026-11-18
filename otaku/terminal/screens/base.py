@@ -18,12 +18,13 @@ shared style sheet, `bordered_box` for dialogs and preview panes,
 and the blank-line-preserving `wrap_text` the previews use.
 """
 
+import json
 import textwrap
 from collections.abc import Callable
 from typing import Any
 
 from prompt_toolkit.application import Application
-from prompt_toolkit.application.current import get_app
+from prompt_toolkit.application.current import get_app, get_app_session
 from prompt_toolkit.data_structures import Point
 from prompt_toolkit.filters import Condition, Filter, FilterOrBool
 from prompt_toolkit.formatted_text import ANSI, StyleAndTextTuples, to_formatted_text
@@ -41,8 +42,10 @@ from prompt_toolkit.layout.containers import (
 )
 from prompt_toolkit.layout.controls import FormattedTextControl, UIControl
 from prompt_toolkit.layout.dimension import AnyDimension, D
+from prompt_toolkit.output import DummyOutput
 from prompt_toolkit.styles import Style
 
+from otaku.terminal.tty.cursor import hold_caret, release_caret
 from otaku.terminal.tty.theme import theme
 
 _PREVIEW_OUTER_GAP = 3  # cols between items pane and preview border
@@ -375,21 +378,69 @@ class ListScreen:
         style: Style,
         floats: list[AnyContainer],
     ) -> Application[None]:
-        """The Application, floats mounted, with the snappy-Esc tuning every
-        picker wants (the 1.0s/0.5s defaults feel laggy)."""
+        """The Application, floats mounted, as every screen is built
+        (`screen_application`)."""
         content = FloatContainer(content=root, floats=[Float(content=f) for f in floats])
-        app: Application[None] = Application(
-            layout=Layout(content),
-            key_bindings=bindings,
-            style=style,
-            mouse_support=False,
-            full_screen=True,
-            enable_page_navigation_bindings=False,
-        )
-        app.timeoutlen = 0.05
-        app.ttimeoutlen = 0.05
+        app = screen_application(content, bindings, style)
         app.after_render += lambda _app: self._resync_rows()
         return app
+
+
+# ---------- running a screen ----------
+#
+# A screen is drawn on the terminal's other screen, which the terminal
+# swaps back when it closes; the caret stays hidden from the screen's
+# build to the next prompt's first frame, so it never stands anywhere
+# on the way (`tty.cursor.hold_caret`).
+
+
+def screen_application(
+    content: AnyContainer, bindings: KeyBindingsBase, style: Style
+) -> Application[None]:
+    """A screen, full screen, with the snappy Esc every screen wants (the
+    1.0s/0.5s defaults feel laggy). The caret is held hidden while it is
+    built — building resets its renderer, which shows the caret where the
+    cursor stands — and the screen's own frames show it from the first on,
+    an editor's caret among them; its end draws no last frame: drawn on the
+    screen's foot, that frame's line feed would scroll it a row as it goes
+    (`run_screen` leaves it)."""
+    output = get_app_session().output
+    hold_caret(output)
+    app: Application[None] = Application(
+        layout=Layout(content),
+        key_bindings=bindings,
+        style=style,
+        mouse_support=False,
+        full_screen=True,
+        enable_page_navigation_bindings=False,
+    )
+    app.timeoutlen = 0.05
+    app.ttimeoutlen = 0.05
+    release_caret(output)
+    end = app.exit
+
+    def exit_quietly(*args: Any, **kwargs: Any) -> Any:
+        app.renderer.output = DummyOutput()
+        return end(*args, **kwargs)
+
+    app.exit = exit_quietly  # type: ignore[method-assign]
+    return app
+
+
+def run_screen(app: Application[Any]) -> None:
+    """Run a screen `screen_application` built, and leave it as its end
+    would have — the other screen quit, bracketed paste off — but for its
+    last frame; the caret held hidden before the terminal gives the other
+    screen back, for the next prompt to show it."""
+    output = app.output
+    try:
+        app.run()
+    finally:
+        app.renderer.output = output
+        hold_caret(output)
+        output.quit_alternate_screen()
+        output.disable_bracketed_paste()
+        output.flush()
 
 
 def base_style() -> dict[str, str]:
@@ -442,6 +493,75 @@ def wrap_text(text: str, width: int) -> list[str]:
         wrapped = textwrap.wrap(line, width=width, break_long_words=True, break_on_hyphens=False)
         out.extend(wrapped or [""])
     return out
+
+
+def yaml_lines(value: object, width: int) -> list[str]:
+    """`value` — JSON's own shapes: objects, lists, texts, numbers, booleans,
+    nulls — as YAML, each line wrapped to `width`, its rest under its own
+    text's start."""
+    lines: list[str] = []
+    for line in _yaml(value, 0):
+        body = line.lstrip(" ")
+        indent = " " * (len(line) - len(body) + (2 if body.startswith("- ") else 0))
+        wrapped = textwrap.wrap(
+            line,
+            width=max(10, width),
+            subsequent_indent=indent + "  ",
+            break_long_words=True,
+            break_on_hyphens=False,
+            drop_whitespace=False,
+        )
+        lines.extend(row.rstrip() for row in wrapped or [line])
+    return lines
+
+
+def _yaml(value: object, depth: int) -> list[str]:
+    """`value` as YAML lines at `depth` — two spaces a level."""
+    pad = "  " * depth
+    if isinstance(value, dict):
+        if not value:
+            return [f"{pad}{{}}"]
+        out: list[str] = []
+        for key, item in value.items():
+            if isinstance(item, dict | list) and item:
+                out += [f"{pad}{_yaml_scalar(key)}:", *_yaml(item, depth + 1)]
+            else:
+                out.append(f"{pad}{_yaml_scalar(key)}: {_yaml_scalar(item)}")
+        return out
+    if isinstance(value, list):
+        if not value:
+            return [f"{pad}[]"]
+        out = []
+        for item in value:
+            if isinstance(item, dict | list) and item:
+                nested = _yaml(item, depth + 1)
+                out += [f"{pad}- {nested[0].lstrip()}", *nested[1:]]
+            else:
+                out.append(f"{pad}- {_yaml_scalar(item)}")
+        return out
+    return [pad + _yaml_scalar(value)]
+
+
+def _yaml_scalar(value: object) -> str:
+    """One value as YAML writes it: a text plain where it reads as itself,
+    quoted otherwise."""
+    if value is None:
+        return "null"
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if isinstance(value, dict | list):
+        return "{}" if isinstance(value, dict) else "[]"
+    if not isinstance(value, str):
+        return str(value)
+    plain = (
+        value
+        and value == value.strip()
+        and value[0] not in "-?:,[]{}#&*!|>'\"%@`"
+        and ": " not in value
+        and " #" not in value
+        and value.lower() not in ("true", "false", "null", "yes", "no", "~")
+    )
+    return value if plain else json.dumps(value, ensure_ascii=False)
 
 
 def ansi_fragments(text: str, style: str) -> StyleAndTextTuples:

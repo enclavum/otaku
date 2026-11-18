@@ -31,6 +31,7 @@ from otaku.backend.story.messages.resources import MessagesResource
 from otaku.backend.story.messages.schemas import PlayEvent, as_events
 from otaku.backend.story.settings import services as domain_settings
 from otaku.backend.story.settings.resources import StorySettingsResource
+from otaku.backend.story.state.resources import ReviewResource, StoryStateResource
 from otaku.backend.story.stories import services as domain_stories
 from otaku.backend.story.stories.schemas import Question, Story, StorySummary
 from otaku.backend.story.stories.services import (
@@ -60,6 +61,8 @@ class StoriesResource(Resource):
         self.cards = StoryCardsResource(app)
         self.export = ExportResource(app)
         self.context = ContextResource(app)
+        self.state = StoryStateResource(app)
+        self.review = ReviewResource(app)
 
     def list(self, *, query: str = "") -> list[StorySummary]:
         """Every story, most recently played first — or the ones `query`

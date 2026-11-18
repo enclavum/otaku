@@ -4,6 +4,8 @@ multiline convention — a line starting with `\"\"\"` opens a block that
 spans lines until a closing `\"\"\"` ends one, the text between the
 delimiters (newlines preserved) sent as a single message."""
 
+from prompt_toolkit.output import Output
+
 from otaku.terminal.tty.render import command_tokens
 
 _TRIPLE = '"""'
@@ -52,6 +54,11 @@ class Carry:
         # since: the menu does not open on its own there, so no rows are
         # kept free under the line for it (`session.build_prompt`)
         self.recalled = False
+        # The state's box's: the caret's row in the prompt it left, and the
+        # output the prompt's last frame was kept from, given back after
+        # the box (`keys.make_bindings`, `run`)
+        self.left_row = 0
+        self.left_output: Output | None = None
 
     def end_walk(self) -> None:
         """A line was sent, or dropped: the next walk starts from the

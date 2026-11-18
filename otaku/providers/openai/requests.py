@@ -92,16 +92,31 @@ def text_completion_body(model: str, prompt: str, params: dict[str, object]) -> 
 
 
 def response_format(name: str, schema: Mapping[str, object]) -> dict[str, object]:
-    """The `response_format` that holds an answer to `schema`, strictly:
-    the protocol's `json_schema` form, which every engine here compiles
-    into a grammar. `name` labels the schema, as the protocol demands —
-    letters, digits, `_` and `-`, anything else respelled `_`, and
-    "answer" for an empty one."""
+    """The `response_format` that holds an answer to `schema`: the
+    protocol's `json_schema` form, which every engine here compiles into
+    a grammar — strict where every key of the schema is required, as the
+    protocol's strict mode demands, an optional key refused under it.
+    `name` labels the schema, as the protocol demands — letters, digits,
+    `_` and `-`, anything else respelled `_`, and "answer" for an empty
+    one."""
     label = re.sub(r"[^A-Za-z0-9_-]", "_", name) or "answer"
     return {
         "type": "json_schema",
-        "json_schema": {"name": label, "strict": True, "schema": dict(schema)},
+        "json_schema": {"name": label, "strict": _is_closed(schema), "schema": dict(schema)},
     }
+
+
+def _is_closed(schema: Mapping[str, object]) -> bool:
+    """Whether every object in `schema` requires all of its keys — an
+    array's items and an object's keys looked into alike."""
+    properties = schema.get("properties")
+    if isinstance(properties, Mapping):
+        required = schema.get("required")
+        if not isinstance(required, list) or set(required) != set(properties):
+            return False
+        return all(_is_closed(node) for node in properties.values() if isinstance(node, Mapping))
+    items = schema.get("items")
+    return _is_closed(items) if isinstance(items, Mapping) else True
 
 
 def _mark_cache(wire: list[dict[str, object]], ttl: str, stable: int) -> None:

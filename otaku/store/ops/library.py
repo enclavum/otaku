@@ -233,7 +233,7 @@ class CardOps:
     # ---------- shaping ----------
 
     def _card(self, row: Any) -> Card:
-        card_id, name, aliases, tagline, profile, pictures, digests, original_file, updated = row
+        card_id, name, aliases, tagline, profile, pictures, digests, original_file, updated_at = row
         return Card(
             id=int(card_id),
             name=self._db.unseal(name),
@@ -243,7 +243,7 @@ class CardOps:
             pictures=CardPicture.from_json(pictures),
             digests=tuple(json.loads(digests)) if digests else (),
             original_file=str(original_file) if original_file is not None else None,
-            updated_at=str(updated),
+            updated_at=str(updated_at),
         )
 
     def _seal_aliases(self, aliases: Sequence[str]) -> bytes | None:

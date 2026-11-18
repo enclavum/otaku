@@ -52,6 +52,8 @@ _STATIC = _SRC / "web" / "static"
 # and schemas' modules, never a service — or `backend.launch`, the door
 # the app is opened through.
 _ALLOWED = {
+    # The package root, for the variables that move the home folder.
+    None: {"envvars"},
     # `python -m otaku`: the module entry, which only calls the real one.
     "__main__": {"cli"},
     "cli": {"terminal", "web", "backend.launch", "logging", "update", "envvars", "formatting"},
@@ -64,8 +66,6 @@ _ALLOWED = {
     # handed what it draws.
     "console": {"envvars", "formatting"},
     "agents": {"context", "providers", "store", "logging", "formatting", "templating"},
-    # `update` for the checkout otaku runs from, which the home folder's
-    # default goes by (`backend.app.paths`)
     "backend": {
         "agents",
         "context",
@@ -76,7 +76,6 @@ _ALLOWED = {
         "prompts",
         "encryption",
         "logging",
-        "update",
         "envvars",
         "formatting",
         "templating",
@@ -555,6 +554,7 @@ class TestInterface:
             "StatusResource.get",
             "ProvidersResource.list",
             "ExtractionResource.get",
+            "ReviewResource.get",
             "DictationResource.create",
             "CardGenerationResource.create",
             "CardGenerationResource.delete",
@@ -686,9 +686,6 @@ _ON_THE_PAGE = {
     # the layout switch in the contents rail writes the setting the
     # terminal's two modes store
     "/set mode": "PATCH /api/stories/{story}/settings/{setting}",
-    # A gap for now: the story setting's PATCH takes the supervisor's
-    # mode, but neither Tools tab names it yet.
-    "/set supervisor": "none:no screen offers the supervisor yet",
     # the Support request button in the Help docket's footer opens it
     "/support": "screen:/support",
     "/help": "screen:/help",

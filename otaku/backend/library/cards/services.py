@@ -836,7 +836,7 @@ class _Generation:
 
 class _Generations:
     """The cards being written from their pictures, by card: what a
-    cancel sets — remembered this launch (`App._state`)."""
+    cancel sets — remembered this launch (`App._slot`)."""
 
     def __init__(self) -> None:
         self.by_card: dict[int, threading.Event] = {}
@@ -865,7 +865,7 @@ def generate_card(app: App, card_id: int, *, language: str = DEFAULT_LANGUAGE) -
         with app._agents.give_way(asked.model.provider, on_idle=lambda: not asked.cancel.is_set()):
             text, stats = _generated(asked)
     finally:
-        app.run(lambda: app._state(_Generations).by_card.pop(card_id, None))
+        app.run(lambda: app._slot(_Generations).by_card.pop(card_id, None))
     return app.run(lambda: _write_generated_card(app, card_id, asked, text, stats))
 
 
@@ -874,7 +874,7 @@ def cancel_generation(app: App, card_id: int) -> str:
     written — and the sentence. Safe from any thread: it sets the run's
     flag alone. Raises Conflict where none is running: one can finish
     between the asking and this."""
-    cancel = app._state(_Generations).by_card.get(card_id)
+    cancel = app._slot(_Generations).by_card.get(card_id)
     if cancel is None:
         raise Conflict(_NO_GENERATION)
     cancel.set()
@@ -895,7 +895,7 @@ def _generation(app: App, card_id: int, language: str) -> _Generation:
     pictures = tuple(WirePicture(*file) for file in found if file is not None)
     if not pictures:
         raise Conflict(_NO_PICTURE)
-    generations = app._state(_Generations).by_card
+    generations = app._slot(_Generations).by_card
     if card_id in generations:
         raise Conflict(f"{card.name} is being written already.")
     # The name the reader gave stands, and the model writes the card

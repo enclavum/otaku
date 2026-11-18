@@ -70,6 +70,7 @@ from otaku.backend.story.settings.schemas import (
     LAYOUT_SETTING,
     SUPERVISOR_SETTING,
     StorySetting,
+    StorySettingValue,
 )
 from otaku.backend.story.transfer.schemas import EXPORT_SUFFIX, NOTHING_TO_EXPORT
 
@@ -118,6 +119,7 @@ __all__ = [
     "Refused",
     "StoryMode",
     "StorySetting",
+    "StorySettingValue",
     "SupervisorMode",
     "ToolMessage",
     "Unavailable",

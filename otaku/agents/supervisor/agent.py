@@ -1,8 +1,8 @@
 """The supervisor agent (`Supervisor`) takes a landing's job at once and
 runs it as one run (`SupervisorRun`), first of all the agents' due jobs:
-its call goes on from the prompt the engine holds right after the turn.
-A user call on its engine makes the call give way, and the job is put
-back.
+its review goes on from the prompt the engine holds right after the
+turn. A user call on its engine makes the review give way, and the job
+is put back.
 """
 
 from otaku.agents.base.agent import Agent, AgentPolicy
@@ -17,16 +17,16 @@ from otaku.providers import ProviderError
 
 
 class Supervisor(Agent):
-    """The supervisor agent: a landing's call at once, ahead of the other
-    agents' jobs. A call that failed, or found no room, leaves the agent's
-    error."""
+    """The supervisor agent: a landing's review at once, ahead of the other
+    agents' jobs. A review that failed, or found no room, leaves the
+    agent's error."""
 
     name = "supervisor"
     job_type = SupervisorJob
     policy = AgentPolicy(priority=1)
 
     def run(self, job: SupervisorJob, context: AgentRunContext) -> SupervisorResult:
-        """One call."""
+        """One review."""
         client = context.providers.get(job.provider)
         if client is None:
             raise ProviderError(f"Unknown provider {job.provider!r}.")

@@ -13,7 +13,7 @@ from prompt_toolkit.buffer import Buffer
 
 from otaku.terminal.api import Api, Locality, ModelKind, ModelRef, ModelRole, Refused
 from otaku.terminal.api.providers import ListedProvider, ProviderField
-from otaku.terminal.screens.base import ListScreen
+from otaku.terminal.screens.base import ListScreen, run_screen
 
 _ATTRS: tuple[ProviderField, ...] = ("url", "api_key")  # the panel's rows per provider, in order
 
@@ -121,7 +121,7 @@ class ModelPickerBase(ListScreen):
         # An empty screen still runs: the provider panel is the one door
         # to configuring a provider, so a machine with nothing reachable
         # must reach it — `pick` alone decides when opening is skipped.
-        self.application.run()
+        run_screen(self.application)
         if self._picked is not None:
             # Execute the settled choice (the screens' one ownership
             # rule), back on one thread — an "Already using" refusal is a

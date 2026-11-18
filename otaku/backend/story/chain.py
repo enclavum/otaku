@@ -29,7 +29,7 @@ class Discard:
 @dataclass
 class Discards:
     """Each story's discards since it last grew, newest last: what a
-    revert puts back — remembered this launch (`App._state`)."""
+    revert puts back — remembered this launch (`App._slot`)."""
 
     by_story: dict[int, list[Discard]] = field(default_factory=dict)
 
@@ -39,7 +39,7 @@ class SearchIndex:
     """The stories' content index behind the story list's search: each
     story's text by its id, built on the first search
     (`stories.services`), dropped by every write that changes a story's
-    text (`forget_search_index`) — remembered this launch (`App._state`)."""
+    text (`forget_search_index`) — remembered this launch (`App._slot`)."""
 
     texts: dict[int, str] | None = None
 
@@ -178,7 +178,7 @@ def record_discard(
     app: App, story_id: int, *, head_before: int | None, head_after: int | None
 ) -> None:
     """Note a discard on the story's history, newest last."""
-    app._state(Discards).by_story.setdefault(story_id, []).append(Discard(head_before, head_after))
+    app._slot(Discards).by_story.setdefault(story_id, []).append(Discard(head_before, head_after))
 
 
 def forget_discards(app: App, story_id: int) -> None:
@@ -186,7 +186,7 @@ def forget_discards(app: App, story_id: int) -> None:
     head — or an undo took a card's character with it, which no revert
     brings back — or the story is gone: nothing it discarded before is a
     revert away any more."""
-    app._state(Discards).by_story.pop(story_id, None)
+    app._slot(Discards).by_story.pop(story_id, None)
 
 
 # ---------- the search index ----------
@@ -195,4 +195,4 @@ def forget_discards(app: App, story_id: int) -> None:
 def forget_search_index(app: App) -> None:
     """A story's text changed: the index is built again at the next
     search."""
-    app._state(SearchIndex).texts = None
+    app._slot(SearchIndex).texts = None

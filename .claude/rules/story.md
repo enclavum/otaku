@@ -54,7 +54,13 @@ the layout's, its mode's or the wire's. The page draws the look off
 `data-transcript` (`play/shell.js`); the terminal draws it as one text
 (`render.flow`) or as blocks. The supervisor's setting is a value too:
 what it reads of the story (`SupervisorMode`: off, full, tail), beside
-what the author asks it to keep track of (`task`).
+the author's items for each tracker, one a line, and a flag for each
+other section of the state it follows, all in one value (`sections`,
+`agents.supervisor.state`). The
+extractor's and the warm-up's are switches, on until the story says
+otherwise (the class's own `enabled`), each gating its agent's
+automatic runs alone (`backend.story.agents`): a forced pass runs
+whatever the extractor's says.
 
 ## The canvas and the join rule
 
