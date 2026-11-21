@@ -83,6 +83,6 @@ def _all_injections(
             asked += card_injections(who.profile, char=who.name)
         except tomllib.TOMLDecodeError:
             continue
-    template = app._prompts().supervisor_injection_prompt
+    template = app._prompts().state_framing
     supervised = settings.supervisor.injection(app._store, template, chain)
     return settings.injections + tuple(asked) + ((supervised,) if supervised else ())

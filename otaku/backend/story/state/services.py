@@ -23,6 +23,7 @@ from otaku.agents.runner import SUPERVISOR
 from otaku.agents.supervisor.job import (
     SupervisorClarification,
     SupervisorJob,
+    SupervisorMode,
     SupervisorResult,
     SupervisorStatus,
 )
@@ -37,15 +38,15 @@ _ROUNDS = 3
 # What a call says once it ends, by how it ended: one asked again with the
 # author's answers, and any other.
 _ANSWERED_REPORTS = {
-    SupervisorStatus.STORED: "The story's state is tracked with your answer.",
-    SupervisorStatus.CURRENT: "Nothing was played since the state was last tracked.",
+    SupervisorStatus.DONE: "The story's state is tracked with your answer.",
+    SupervisorStatus.NOTHING_PLAYED: "Nothing was played since the state was last tracked.",
     SupervisorStatus.NO_ROOM: "The question no longer fits the context; nothing was stored.",
     SupervisorStatus.CANCELLED: "The supervisor gave way; nothing was stored.",
     SupervisorStatus.FAILED: "The supervisor's call failed; nothing was stored.",
 }
 _REPORTS = {
-    SupervisorStatus.STORED: "The story's state is stored.",
-    SupervisorStatus.CURRENT: "Nothing was played since the state was last tracked.",
+    SupervisorStatus.DONE: "The story's state is stored.",
+    SupervisorStatus.NOTHING_PLAYED: "Nothing was played since the state was last tracked.",
     SupervisorStatus.NO_ROOM: "The question does not fit the context; nothing was stored.",
     SupervisorStatus.CANCELLED: "Cancelled; nothing was stored.",
     SupervisorStatus.FAILED: "The supervisor's call failed; nothing was stored.",
@@ -115,23 +116,30 @@ def get_state(app: App, story_id: int, message_id: int | None = None) -> State |
     return app._store.states.get_latest(story_id, chain)
 
 
-def create_review(app: App, story_id: int, message_id: int) -> tuple[AgentJobStatus, str]:
+def create_review(
+    app: App, story_id: int, message_id: int, mode: SupervisorMode | None = None
+) -> tuple[AgentJobStatus, str]:
     """Run the supervisor at a message on the story's chain right now, its
-    state there replaced (`AgentOrchestrator.force_review`) — the
-    review as it stands, and the sentence. Raises NotFound for a story that
-    is not there and a message not on its chain, Conflict where the
-    supervisor is at work on the story already or cannot run there."""
+    state there replaced (`AgentOrchestrator.force_review`) — reading the
+    story as `mode` says, else as the story's reviews do — the review as
+    it stands, and the sentence, naming the message by its number along
+    the chain. Raises NotFound for a story that is not there and a message
+    not on its chain, Conflict where the supervisor is at work on the
+    story already or cannot run there."""
     if not app._store.stories.exists(story_id):
         raise NotFound(NO_SUCH_STORY)
     newest = app._agents.future(SUPERVISOR, story_id)
     if newest is not None and not newest.done():
         raise Conflict("The supervisor is already at work on this story.")
-    if message_id not in app._store.stories.get_messages_ids(story_id):
+    chain = app._store.stories.get_messages_ids(story_id)
+    if message_id not in chain:
         raise NotFound(NO_SUCH_MESSAGE)
-    future = AgentOrchestrator(app).force_review(story_id, message_id)
+    future = AgentOrchestrator(app).force_review(story_id, message_id, mode)
     if future is None:
         raise Conflict(_CANNOT_RUN)
-    return status_of(future, _review_report(future.job)), "The supervisor is in progress\u2026"
+    number = chain.index(message_id) + 1
+    said = f"The supervisor is in progress ({number})\u2026"
+    return status_of(future, _review_report(future.job)), said
 
 
 def get_review(app: App, story_id: int) -> AgentJobStatus:

@@ -5,16 +5,13 @@ from __future__ import annotations
 from typing import Any
 
 from otaku.backend.base import Schema
-from otaku.backend.story.settings.services import StorySettingLayout, StorySettingSupervisor
+from otaku.backend.story.settings.services import StorySettingLayout
 
 # The layout setting: the name a story stores it under, and the layout a
 # story is read in until it says otherwise — a story not made yet's too.
 LAYOUT_SETTING = StorySettingLayout.name
 
 DEFAULT_LAYOUT = StorySettingLayout.default_layout
-
-# The supervisor's setting: the name a story stores it under.
-SUPERVISOR_SETTING = StorySettingSupervisor.name
 
 
 class StorySettingValue(Schema):

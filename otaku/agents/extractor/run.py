@@ -332,7 +332,7 @@ class ExtractorRun:
             # accumulating every entry across a long backlog.
             self._refresh_scene_history(report)
             self._refresh_histories(report)
-        return ExtractorStatus.CLOSED
+        return ExtractorStatus.DONE
 
     def _close_scene(
         self, cast: _Cast, span: Sequence[Message], purpose: str, report: ExtractorReport

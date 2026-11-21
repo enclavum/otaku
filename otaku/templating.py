@@ -19,6 +19,14 @@ is written in (`prompts`) and a played turn's framing keeps
   list — its names read from the item first, a mapping's keys, `{{this}}`
   the item itself, then from the template's own values — and keeps its
   `{{else}}` part where the list is empty.
+- `{{> name}}` includes the partial named: `include` puts its text in
+  place, to be read with the template's own values — one level, a
+  partial's own partials left as written. One not included renders as
+  nothing, and alone on its line takes the line with it.
+- `{{*name}}` is a split mark: where the caller puts what `name` stands
+  for that is no text — `split` cuts the rendered template there, and
+  `render` renders it as nothing. Alone on its line it takes the line
+  with it; inside a block it stays or goes with the block's part.
 - `{{! … }}` and `{{!-- … --}}` are comments, left out.
 - `~` inside a tag's braces — `{{~name}}`, `{{name~}}` — takes the
   whitespace on that side of the tag out, newlines included.
@@ -37,8 +45,11 @@ the model as written. A name given no value renders as nothing. `check`
 says what is wrong with a malformed template — a tag never closed, a
 block never closed or closing none, a block otaku does not know — and
 `render` never raises: a malformed template renders as its own text, so
-a stored or imported one never breaks a request. `names` are the names a
-template reads, a dotted one by its first; `prefill` substitutes the names given and leaves every
+a stored or imported one never breaks a request; `split` renders it cut
+at its split marks. `names` are the names a template reads, a dotted
+one by its first, and its split marks' names; `partials` the partials
+it includes, and `split_marks` its split marks; `prefill` substitutes
+the names given, and `include` the partials given, each leaving every
 other tag as written — a `Template` still, where `render`'s is text.
 `migrate` reads a played turn's framing recorded in the single braces of
 before as this syntax.
@@ -50,7 +61,20 @@ import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 
-__all__ = ["Template", "TemplateError", "check", "migrate", "names", "prefill", "render"]
+__all__ = [
+    "SplitMark",
+    "Template",
+    "TemplateError",
+    "check",
+    "include",
+    "migrate",
+    "names",
+    "partials",
+    "prefill",
+    "render",
+    "split",
+    "split_marks",
+]
 
 # A text in this syntax, still to be rendered.
 Template = str
@@ -58,6 +82,8 @@ Template = str
 # The blocks a template may open, and the name a tag may read.
 _BLOCKS = ("if", "unless", "each")
 _NAME = re.compile(r"[A-Za-z_][\w-]*(?:\.[A-Za-z_][\w-]*)*")
+# The name a partial's tag includes it by, and a split mark's: no dots.
+_PLAIN_NAME = re.compile(r"[A-Za-z_][\w-]*")
 # One part of a test: a quoted text, `==`, `||`, or a name.
 _TEST_PART = re.compile(r"\s*(\"[^\"]*\"|'[^']*'|==|\|\||[A-Za-z_][\w-]*(?:\.[A-Za-z_][\w-]*)*)")
 # A long comment's close: it may hold `}}` itself.
@@ -66,6 +92,13 @@ _LONG_COMMENT_END = re.compile(r"--~?\}\}")
 
 class TemplateError(ValueError):
     """A template that is not well formed: what is wrong with it."""
+
+
+@dataclass(frozen=True)
+class SplitMark:
+    """A split mark (`{{*name}}`) as `split` gives it, by its name."""
+
+    name: str
 
 
 def check(template: Template) -> str | None:
@@ -85,13 +118,34 @@ def render(template: Template, **values: object) -> str:
         nodes = _parse(template)
     except TemplateError:
         return template
-    return _render(nodes, [values])
+    return "".join(part for part in _render(nodes, [values]) if isinstance(part, str))
+
+
+def split(template: Template, **values: object) -> list[str | SplitMark]:
+    """`template` rendered as `render` renders it, cut at its split marks:
+    its texts and its split marks in turn, a text first and last — ""
+    where nothing stands. A malformed template is its own text. Never
+    raises."""
+    try:
+        nodes = _parse(template)
+    except TemplateError:
+        return [template]
+    out: list[str | SplitMark] = []
+    text: list[str] = []
+    for part in _render(nodes, [values]):
+        if isinstance(part, SplitMark):
+            out += ["".join(text), part]
+            text = []
+        else:
+            text.append(part)
+    return [*out, "".join(text)]
 
 
 def names(template: Template) -> frozenset[str]:
     """The names `template` reads from its values — those it fills, tests
-    and repeats over, not those an `{{#each}}` reads from its items. None
-    for a malformed template, which is text."""
+    and repeats over, not those an `{{#each}}` reads from its items — and
+    those its split marks stand for. None for a malformed template, which is
+    text."""
     try:
         nodes = _parse(template)
     except TemplateError:
@@ -101,11 +155,74 @@ def names(template: Template) -> frozenset[str]:
     return frozenset(found)
 
 
+def _collect(nodes: Sequence[_Node], found: set[str]) -> None:
+    """The names `nodes` read from the template's own values, and their
+    split marks', into `found`: an `{{#each}}`'s part reads its item's, so
+    only its list."""
+    for node in nodes:
+        if isinstance(node, _Var):
+            found.add(_root(node.name))
+        elif isinstance(node, SplitMark):
+            found.add(node.name)
+        elif isinstance(node, _Line):
+            _collect(node.body, found)
+        elif isinstance(node, _Block):
+            if node.test is not None:
+                found |= node.test.names
+                _collect(node.body, found)
+            else:
+                found.add(_root(node.name))
+            _collect(node.otherwise, found)
+
+
+def _root(name: str) -> str:
+    """The value a dotted name is read from: its first part."""
+    return name.split(".", 1)[0]
+
+
+def partials(template: Template) -> frozenset[str]:
+    """The partials `template` includes, by name — none for a malformed
+    template, which is text."""
+    return _tagged(template, "partial")
+
+
+def split_marks(template: Template) -> frozenset[str]:
+    """The split marks `template` holds, by name — none for a malformed
+    template, which is text."""
+    return _tagged(template, "split mark")
+
+
+def _tagged(template: Template, kind: str) -> frozenset[str]:
+    """The names `template`'s tags of `kind` hold — none for a malformed
+    template."""
+    try:
+        _parse(template)
+        tokens = _scan(template)
+    except TemplateError:
+        return frozenset()
+    return frozenset(t.name for t in tokens if isinstance(t, _Tag) and t.kind == kind)
+
+
 def prefill(template: Template, **values: str) -> Template:
     """`template` with the plain tags of the names in `values` substituted
     and every other tag left as written, to be rendered later — a value
     decided once, as a roll's dice. A malformed template is returned as
     it is."""
+    return _substituted(template, "var", values)
+
+
+def include(template: Template, partials: Mapping[str, Template]) -> Template:
+    """`template` with the tag of each partial in `partials` replaced by
+    the partial's text as written — its tags read later with the
+    template's own values — and every other tag left as written: a
+    partial's own partials too, for one level. A malformed template is
+    returned as it is."""
+    return _substituted(template, "partial", partials)
+
+
+def _substituted(template: Template, kind: str, texts: Mapping[str, str]) -> Template:
+    """`template` with each tag of `kind` naming one of `texts` replaced by
+    that text, its `~` honoured, every other tag as written."""
     try:
         _parse(template)
         tokens = _scan(template)
@@ -119,10 +236,10 @@ def prefill(template: Template, **values: str) -> Template:
             out.append(text)
             strip_next = False
             continue
-        if token.kind == "var" and token.name in values:
+        if token.kind == kind and token.name in texts:
             if token.strip_before and out:
                 out[-1] = out[-1].rstrip()
-            out.append(values[token.name])
+            out.append(texts[token.name])
             strip_next = token.strip_after
             continue
         out.append(token.raw)
@@ -158,9 +275,10 @@ class _Text:
 
 @dataclass
 class _Tag:
-    """One tag: its kind — var, open, else, else if, close, comment — the
-    block it opens or closes, the name it reads, its `~` on either side,
-    and as written."""
+    """One tag: its kind — var, open, else, else if, close, partial, split
+    mark, comment — the block it opens or closes, the name it reads, the
+    partial it includes or the split mark's, its `~` on either side, and as
+    written."""
 
     kind: str
     block: str
@@ -169,23 +287,6 @@ class _Tag:
     strip_after: bool
     raw: str
     test: _Test | None = None  # an `{{#if}}`'s, an `{{#unless}}`'s, an `{{else if}}`'s
-
-
-@dataclass
-class _Var:
-    name: str
-
-
-@dataclass
-class _Block:
-    """A block: what it is, the list it repeats over or what it tests,
-    its part, and its `{{else}}` part."""
-
-    block: str
-    name: str
-    test: _Test | None = None
-    body: list[_Node] = field(default_factory=list)
-    otherwise: list[_Node] = field(default_factory=list)
 
 
 @dataclass(frozen=True)
@@ -208,6 +309,23 @@ class _Test:
         """The names the test reads."""
         sides = [side for pair in self.alternatives for side in pair if side is not None]
         return frozenset(_root(side.name) for side in sides if side.text is None)
+
+
+@dataclass
+class _Var:
+    name: str
+
+
+@dataclass
+class _Block:
+    """A block: what it is, the list it repeats over or what it tests,
+    its part, and its `{{else}}` part."""
+
+    block: str
+    name: str
+    test: _Test | None = None
+    body: list[_Node] = field(default_factory=list)
+    otherwise: list[_Node] = field(default_factory=list)
 
 
 @dataclass
@@ -235,7 +353,7 @@ class _Span:
     after: str = ""
 
 
-_Node = str | _Var | _Block | _Line
+_Node = str | SplitMark | _Var | _Block | _Line
 
 
 def _parse(template: str) -> list[_Node]:
@@ -264,6 +382,8 @@ def _parse(template: str) -> list[_Node]:
                 into.append(token.text)
         elif token.kind == "var":
             into.append(_Var(token.name))
+        elif token.kind == "split mark":
+            into.append(SplitMark(token.name))
         elif token.kind == "open":
             block = _Block(token.block, token.name, token.test)
             into.append(block)
@@ -272,7 +392,7 @@ def _parse(template: str) -> list[_Node]:
             top = stack[-1][0] if stack else None
             if not isinstance(top, _Block) or stack[-1][1] is top.otherwise:
                 raise TemplateError(
-                    f"an {{{{{token.kind}}}}} is outside any block, or follows its {{{{else}}}}"
+                    "an {{" + token.kind + "}} is outside any block, or follows its {{else}}"
                 )
             closed_by = stack[-1][2]
             if token.kind == "else":
@@ -283,12 +403,12 @@ def _parse(template: str) -> list[_Node]:
                 stack[-1] = (chained, chained.body, closed_by)
         elif token.kind == "close":
             if not stack or stack[-1][2] != token.block:
-                raise TemplateError(f"{{{{/{token.block}}}}} closes no {{{{#{token.block}}}}}")
+                raise TemplateError("{{/" + token.block + "}} closes no {{#" + token.block + "}}")
             stack.pop()
         if at in ends:
             stack.pop()
     if stack:
-        raise TemplateError(f"{{{{#{stack[-1][2]}}}}} is never closed")
+        raise TemplateError("{{#" + stack[-1][2] + "}} is never closed")
     return root
 
 
@@ -345,7 +465,7 @@ def _read_tag(raw: str) -> _Tag:
         block, _, rest = inner[1:].partition(" ")
         rest = rest.strip()
         if block not in _BLOCKS:
-            raise TemplateError(f"{{{{#{block}}}}} is no block otaku knows")
+            raise TemplateError("{{#" + block + "}} is no block otaku knows")
         if block != "each":
             test = _read_test(f"#{block}", rest)
             return _Tag("open", block, "", strip_before, strip_after, raw, test)
@@ -355,13 +475,23 @@ def _read_tag(raw: str) -> _Tag:
     if inner.startswith("/"):
         block = inner[1:].strip()
         if block not in _BLOCKS:
-            raise TemplateError(f"{{{{/{block}}}}} is no block otaku knows")
+            raise TemplateError("{{/" + block + "}} is no block otaku knows")
         return _Tag("close", block, "", strip_before, strip_after, raw)
     if inner == "else":
         return _Tag("else", "", "", strip_before, strip_after, raw)
     if inner == "else if" or inner.startswith("else if "):
         test = _read_test("else if", inner.removeprefix("else if").strip())
         return _Tag("else if", "", "", strip_before, strip_after, raw, test)
+    if inner.startswith(">"):
+        name = inner[1:].strip()
+        if not _PLAIN_NAME.fullmatch(name):
+            raise TemplateError(f"{raw} names no partial")
+        return _Tag("partial", "", name, strip_before, strip_after, raw)
+    if inner.startswith("*"):
+        name = inner[1:].strip()
+        if not _PLAIN_NAME.fullmatch(name):
+            raise TemplateError(f"{raw} names no split mark")
+        return _Tag("split mark", "", name, strip_before, strip_after, raw)
     if inner == "this" or _NAME.fullmatch(inner):
         return _Tag("var", "", inner, strip_before, strip_after, raw)
     raise TemplateError(f"{raw} is no tag otaku knows")
@@ -376,13 +506,13 @@ def _read_test(tag: str, source: str) -> _Test:
     while at < len(source):
         found = _TEST_PART.match(source, at)
         if found is None:
-            raise TemplateError(f"{{{{{tag} {source}}}}} is no test otaku knows")
+            raise TemplateError("{{" + tag + " " + source + "}} is no test otaku knows")
         parts.append(found.group(1))
         at = found.end()
         while at < len(source) and source[at].isspace():
             at += 1
     if not parts:
-        raise TemplateError(f"{{{{{tag}}}}} names nothing to read")
+        raise TemplateError("{{" + tag + "}} names nothing to read")
     alternatives: list[tuple[_Operand, _Operand | None]] = []
     groups: list[list[str]] = [[]]
     for part in parts:
@@ -396,7 +526,7 @@ def _read_test(tag: str, source: str) -> _Test:
         elif len(group) == 3 and group[1] == "==" and "==" not in (group[0], group[2]):
             alternatives.append((_operand(group[0]), _operand(group[2])))
         else:
-            raise TemplateError(f"{{{{{tag} {source}}}}} is no test otaku knows")
+            raise TemplateError("{{" + tag + " " + source + "}} is no test otaku knows")
     return _Test(tuple(alternatives))
 
 
@@ -534,31 +664,32 @@ def _strip_marked(tokens: list[_Text | _Tag]) -> None:
 # ---------- rendering ----------
 
 
-def _render(nodes: Sequence[_Node], scopes: list[Mapping[str, object]]) -> str:
-    """The nodes as text, each name read from the innermost scope that
-    has it."""
-    out: list[str] = []
+def _render(nodes: Sequence[_Node], scopes: list[Mapping[str, object]]) -> list[str | SplitMark]:
+    """The nodes as texts and the split marks among them, each name read from
+    the innermost scope that has it."""
+    out: list[str | SplitMark] = []
     for node in nodes:
-        if isinstance(node, str):
+        if isinstance(node, str | SplitMark):
             out.append(node)
         elif isinstance(node, _Var):
             out.append(_as_text(_lookup(node.name, scopes)))
         elif isinstance(node, _Line):
             inner = _render(node.body, scopes)
-            out.append(node.before + inner + node.after if inner.strip() else "")
+            if any(isinstance(part, SplitMark) or part.strip() for part in inner):
+                out += [node.before, *inner, node.after]
         elif node.block == "each":
             items = _lookup(node.name, scopes)
             listed = _items(items)
             if not listed:
-                out.append(_render(node.otherwise, scopes))
+                out += _render(node.otherwise, scopes)
             for item in listed:
                 scope = {**item, "this": item} if isinstance(item, Mapping) else {"this": item}
-                out.append(_render(node.body, [scope, *scopes]))
+                out += _render(node.body, [scope, *scopes])
         else:
             holds = node.test is not None and _holds(node.test, scopes)
             kept = node.body if holds is (node.block == "if") else node.otherwise
-            out.append(_render(kept, scopes))
-    return "".join(out)
+            out += _render(kept, scopes)
+    return out
 
 
 def _holds(test: _Test, scopes: list[Mapping[str, object]]) -> bool:
@@ -590,11 +721,6 @@ def _lookup(name: str, scopes: list[Mapping[str, object]]) -> object:
     return value
 
 
-def _root(name: str) -> str:
-    """The value a dotted name is read from: its first part."""
-    return name.split(".", 1)[0]
-
-
 def _as_text(value: object) -> str:
     """What a filled tag shows: a text as it is, a number as written, and
     nothing for anything else — no value, a list, a mapping."""
@@ -621,20 +747,3 @@ def _is_true(value: object) -> bool:
     if isinstance(value, Sequence | Mapping):
         return bool(value)
     return bool(value)
-
-
-def _collect(nodes: Sequence[_Node], found: set[str]) -> None:
-    """The names `nodes` read from the template's own values, into
-    `found`: an `{{#each}}`'s part reads its item's, so only its list."""
-    for node in nodes:
-        if isinstance(node, _Var):
-            found.add(_root(node.name))
-        elif isinstance(node, _Line):
-            _collect(node.body, found)
-        elif isinstance(node, _Block):
-            if node.test is not None:
-                found |= node.test.names
-                _collect(node.body, found)
-            else:
-                found.add(_root(node.name))
-            _collect(node.otherwise, found)

@@ -68,10 +68,10 @@ from otaku.backend.story.messages.schemas import (
 from otaku.backend.story.settings.schemas import (
     DEFAULT_LAYOUT,
     LAYOUT_SETTING,
-    SUPERVISOR_SETTING,
     StorySetting,
     StorySettingValue,
 )
+from otaku.backend.story.state.schemas import StoryState
 from otaku.backend.story.transfer.schemas import EXPORT_SUFFIX, NOTHING_TO_EXPORT
 
 __all__ = [
@@ -82,7 +82,6 @@ __all__ = [
     "NO_MODEL_HINT",
     "NO_STORY_HINT",
     "NO_SUCH_STORY",
-    "SUPERVISOR_SETTING",
     "UNCHANGED",
     "Actor",
     "AgentState",
@@ -120,6 +119,7 @@ __all__ = [
     "StoryMode",
     "StorySetting",
     "StorySettingValue",
+    "StoryState",
     "SupervisorMode",
     "ToolMessage",
     "Unavailable",

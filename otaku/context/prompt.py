@@ -295,35 +295,9 @@ class AssembledPrompt:
 
     def as_chat(self) -> list[WireTurn]:
         """The request as the CHAT wire sends it: the system message, then
-        the transcript's pieces, each run of one role merged into one
-        turn, pictures and all: storage granularity is otaku's
-        bookkeeping, the model sees one prompt per exchange. A turn opens
-        on its first piece's words, the seam before them its `join_type`.
-        A tool's result goes as the reader's — the chat wire has two
-        sides, and a tool's result is what the model is told. A turn is
-        volatile from the first injected piece on: it moves with the end,
-        so a prompt-cache mark belongs before it."""
-        out = [WireTurn(role="system", body=self.system)] if self.system else []
-        volatile = False
-        for piece in self.pieces:
-            if piece.role == "system":
-                continue
-            volatile = volatile or piece.metadata.provenance is Provenance.INJECTION
-            role = "user" if piece.role == "tool" else piece.role
-            if out and out[-1].role == role:
-                # a turn opened by a picture alone has no words to seam to
-                body = out[-1].body
-                out[-1] = WireTurn(
-                    role=role,
-                    body=join(body, piece.join_type, piece.text) if body else piece.text.lstrip(),
-                    images=out[-1].images + piece.images,
-                    volatile=volatile,
-                    join_type=out[-1].join_type,
-                )
-            else:
-                text = piece.text.lstrip()
-                out.append(WireTurn(role, text, piece.images, volatile, piece.join_type))
-        return out
+        the transcript's pieces as turns (`turns_of`)."""
+        system = [WireTurn(role="system", body=self.system)] if self.system else []
+        return [*system, *turns_of(self.pieces)]
 
     def as_text(self, template: TextTemplate, opener: str = "") -> str:
         """The request as the TEXT wire sends it: `text_completion_system`
@@ -355,6 +329,38 @@ class AssembledPrompt:
         own = [piece for piece in self.pieces if piece.role == "system"]
         story = [replace(piece, images=()) for piece in self.pieces if piece.role != "system"]
         return [*_cut(head, own), *_cut(self.as_story_text(), story)]
+
+
+def turns_of(pieces: Sequence[PromptPiece]) -> list[WireTurn]:
+    """`pieces` as the chat wire's turns, the system's left out: each run
+    of one role merged into one turn, pictures and all — storage
+    granularity is otaku's bookkeeping, the model sees one prompt per
+    exchange. A turn opens on its first piece's words, the seam before
+    them its `join_type`. A tool's result goes as the reader's — the chat
+    wire has two sides, and a tool's result is what the model is told. A
+    turn is volatile from the first injected piece on: it moves with the
+    end, so a prompt-cache mark belongs before it."""
+    out: list[WireTurn] = []
+    volatile = False
+    for piece in pieces:
+        if piece.role == "system":
+            continue
+        volatile = volatile or piece.metadata.provenance is Provenance.INJECTION
+        role = "user" if piece.role == "tool" else piece.role
+        if out and out[-1].role == role:
+            # a turn opened by a picture alone has no words to seam to
+            body = out[-1].body
+            out[-1] = WireTurn(
+                role=role,
+                body=join(body, piece.join_type, piece.text) if body else piece.text.lstrip(),
+                images=out[-1].images + piece.images,
+                volatile=volatile,
+                join_type=out[-1].join_type,
+            )
+        else:
+            text = piece.text.lstrip()
+            out.append(WireTurn(role, text, piece.images, volatile, piece.join_type))
+    return out
 
 
 def join(previous: str, join_type: JoinType, next: str) -> str:

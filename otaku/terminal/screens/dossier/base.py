@@ -6,9 +6,8 @@ front (`_TabState`), the field list of an open scene or character
 the keys, the editing, the wiring — is the assembled `Dossier`'s, and
 declared here as the hooks it fills."""
 
-from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import Any, Literal
+from typing import Literal
 
 from prompt_toolkit.application import Application
 from prompt_toolkit.application.current import get_app
@@ -22,8 +21,8 @@ from prompt_toolkit.layout.containers import (
     AnyContainer,
 )
 
-from otaku.formatting import flatten, truncate
-from otaku.terminal.api import Api, Message, StorySetting, WebSearch
+from otaku.formatting import flatten, printable, truncate
+from otaku.terminal.api import Api, Message, StorySetting, StoryState, WebSearch
 from otaku.terminal.api.lore import Lore
 from otaku.terminal.screens.base import (
     ListScreen,
@@ -31,16 +30,19 @@ from otaku.terminal.screens.base import (
     run_screen,
     wrap_text,
 )
+from otaku.terminal.tty import BOLD
 from otaku.terminal.tty.render import message as render_message
+from otaku.terminal.tty.render import pictures_note
 from otaku.terminal.tty.typography import highlight_toml
 
-Tab = Literal["premise", "messages", "scenes", "cast", "tools"]
+Tab = Literal["premise", "messages", "states", "scenes", "cast", "tools"]
 
-_TABS: tuple[Tab, ...] = ("premise", "messages", "scenes", "cast", "tools")
+_TABS: tuple[Tab, ...] = ("premise", "messages", "states", "scenes", "cast", "tools")
 
 _TAB_LABELS: dict[Tab, str] = {
     "premise": "Premise",
     "messages": "Messages",
+    "states": "States",
     "scenes": "Scenes",
     "cast": "Cast",
     "tools": "Agents & Tools",
@@ -52,6 +54,17 @@ _TAB_LABELS: dict[Tab, str] = {
 _TURN_SPLIT = (2, 1)
 
 _LENS_SPLIT = (1, 1)
+
+# A message row's widest role name, and what the row spends before the
+# message's line: prefix(4) + number(4) + " · "(3) + role + " · "(3).
+_ROLE_WIDTH = len("assistant")
+_ROW_FIXED = 4 + 4 + 3 + _ROLE_WIDTH + 3
+# A pinned message's mark, where a row draws the dots around its role —
+# the heavy asterisk, heavy in every font without a bold of its own — and
+# the role between them bold.
+_PIN_MARK = "✱"
+# Normal intensity back, after a bold run.
+_NORMAL = "\x1b[22m"
 
 # Every field a detail view shows, by the resource and field it is.
 # Hand-editable is what is written once and read from then on (titles,
@@ -125,6 +138,8 @@ class DossierBase(ListScreen):
         # Per-tab row indices (the filters narrow these); the open
         # detail's field list.
         self.turn_filtered: list[int] = []
+        # The states tab's rows: the chain's messages.
+        self.state_rows: list[int] = []
         self.scenes_f: list[int] = []
         self.cast_f: list[int] = []
         self.detail: tuple[str, int] | None = None
@@ -157,15 +172,19 @@ class DossierBase(ListScreen):
         self.resume_choice: int = 0
         # The delete confirm (Del on a cast row): up or not.
         self.confirming_cast_delete: bool = False
-        # The supervisor's dialog (`r` on a message): up or not, its
-        # highlighted button (OK, the default, first), the call it made
-        # still running and the spinner's frame meanwhile, and the
-        # backend's sentence it shows — the call's while it runs, why it
-        # could not run or how it failed after.
+        # The supervisor's dialog (`r` on a reply in the states tab): up or
+        # not, the row it is on (the methods, the checkbox, the buttons), the
+        # method highlighted on its row and the button on theirs (OK, the
+        # default, first), a run given up, the review it started still
+        # running, and the backend's sentence the help row shows — the
+        # review's while it runs, why it could not run or how it failed
+        # after, until the next key.
         self.confirming_trigger: bool = False
+        self.trigger_row: int = 0
+        self.trigger_option: int = 0
         self.trigger_choice: int = 0
+        self.trigger_stopped: bool = False
         self.supervisor_running: bool = False
-        self.spinner_frame: int = 0
         self.trigger_sentence: str = ""
 
         # A prompt open for editing: the tools panel is the editor alone
@@ -180,9 +199,9 @@ class DossierBase(ListScreen):
         # The story the landing settled in and its line (`_land_on`);
         # None until then.
         self.result: tuple[int, str] | None = None
-        # Each message's state by its id, read once the preview shows it —
-        # its record, or None for a message with none (`messages`).
-        self.states: dict[int, Mapping[str, Any] | None] = {}
+        # Each reply's state by its id, read once the states tab shows it —
+        # None for a reply with none (`state`).
+        self.states: dict[int, StoryState | None] = {}
         # Built last: the layout is callables over the state above, and a
         # subclass's hooks are already its own (nothing renders until run).
         self.application = self._build_application()
@@ -209,10 +228,13 @@ class DossierBase(ListScreen):
             self.numbers.append(None if m.discarded else played)
         self.view = self.api.stories.lore.get(story_id)
         self.turn_filtered = self._turns()
+        self.state_rows = [i for i, m in enumerate(self.msgs) if not m.discarded]
         self.scenes_f = list(range(len(self.view.scenes)))
         self.cast_f = list(range(len(self.view.characters)))
         self.tabs = {name: _TabState() for name in _TABS}
         self.tabs["messages"].cursor = max(0, len(self.turn_filtered) - 1)
+        replies = [at for at, i in enumerate(self.state_rows) if self.msgs[i].role == "assistant"]
+        self.tabs["states"].cursor = replies[-1] if replies else 0
         self.detail = None
         self.fields = []
         self._reload_settings()
@@ -244,8 +266,8 @@ class DossierBase(ListScreen):
         self._rebuild_fields()
 
     def _tabstrip_text(self) -> StyleAndTextTuples:
-        """The four tab names on one row — the dossier's whole header,
-        the active one bold in the text color, the rest dim."""
+        """The tab names on one row — the dossier's whole header, the
+        active one bold in the text color, the rest dim."""
         out: StyleAndTextTuples = [("", " ")]
         for name in _TABS:
             style = "class:tab.active" if name == self.tab else "class:tab"
@@ -278,6 +300,47 @@ class DossierBase(ListScreen):
 
     def _split(self) -> tuple[int, int]:
         return _TURN_SPLIT if self.tab == "messages" else _LENS_SPLIT
+
+    def _message_row_room(self) -> int:
+        """What a message row leaves for the message's line."""
+        return max(10, self._max_row_content_width() - _ROW_FIXED)
+
+    def _message_row(self, orig: int, avail: int) -> str:
+        """The message at `orig` as a list row: its number along the chain
+        — an asterisk for a discarded one — its role, and its line in
+        `avail` columns."""
+        m = self.msgs[orig]
+        # The list shows the line AS TYPED — the body is exactly that,
+        # syntax included, so nothing is composed here. Slice first: this
+        # renders per keystroke, and avail chars never need more than a
+        # slice of a huge message. A turn's pictures are noted after the
+        # line by `render`, the way the played block notes them; the
+        # note's width comes off the cut, so the row still fits.
+        pictures = len(m.attachments)
+        note_w = len(pictures_note(pictures)) + 1 if pictures else 0
+        head = truncate(flatten(m.body[: 4 * avail]), max(4, avail - note_w))
+        if not head and not pictures:
+            head = "(empty)"
+        # Styled AFTER the cut, so no escape can be sliced in half — and on
+        # every row, selected or not: what a line says it is does not
+        # depend on where the cursor happens to be. Then one line again: a
+        # reply's calls are drawn as blocks, on rows of their own, and a
+        # row has no rows. Never longer than the cut: the tags the drawing
+        # drops outweigh the bar it adds. A tool's turn is its result as
+        # stored — a search's is the internet's text, so made printable:
+        # the transcript draws the tool's label alone, but here the row is
+        # read for itself.
+        if m.role == "tool":
+            head = printable(head)
+        else:
+            head = flatten(self._render(head, m.role, pictures=pictures, shown=self.shown_tools))
+        # The message's number along the chain, so a filtered row still
+        # reads as its true position in the story.
+        mark, role = "·", m.role
+        if m.pinned:
+            mark, role = _PIN_MARK, f"{BOLD}{m.role}{_NORMAL}"
+        pad = " " * (_ROLE_WIDTH - len(m.role))
+        return f"{self.numbers[orig] or '*':>4} {mark} {role}{pad} {mark} {head}"
 
     def _move_cursor(self, delta: int) -> None:
         self.notice = ""

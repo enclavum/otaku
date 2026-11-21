@@ -13,13 +13,11 @@ from typing import Literal
 from prompt_toolkit.formatted_text import StyleAndTextTuples
 
 from otaku.terminal.api import (
-    SUPERVISOR_SETTING,
     UNCHANGED,
     InjectionPosition,
     Refused,
     StorySetting,
     StorySettingValue,
-    SupervisorMode,
 )
 from otaku.terminal.api import prompts as api_prompts
 from otaku.terminal.screens.base import (
@@ -161,7 +159,8 @@ class ToolsTab(DossierBase):
             display = values["display_notes"]
             rows.append(_ToolField("display", display.label.lower(), _checkbox(display.value)))
         # the flags of a value holding one per section, each under its
-        # section's title; every text but the reminder's is a tracker's list
+        # section's title; every text but the reminder's is the supervisor's
+        # — its model, a tracker's list
         rows += [
             _ToolField("flag", flag.label, _checkbox(held.value[flag.name]), flag.name, held.name)
             for held in setting.values
@@ -362,14 +361,8 @@ class ToolsTab(DossierBase):
             self._toggle_flag(setting, f)
 
     def _switch(self, setting: StorySetting) -> None:
-        """A setting's checkbox turned over: its switch — the supervisor's
-        a reading of the whole story or none, its mode (`SupervisorMode`):
-        it has no switch of its own."""
-        if setting.name == SUPERVISOR_SETTING:
-            mode = SupervisorMode.OFF if setting.enabled else SupervisorMode.FULL
-            self._write_setting(setting, values={"mode": mode})
-        else:
-            self._write_setting(setting, enabled=not setting.enabled)
+        """A setting's checkbox turned over: its switch."""
+        self._write_setting(setting, enabled=not setting.enabled)
 
     def _toggle_flag(self, setting: StorySetting, f: _ToolField) -> None:
         """A section's checkbox, turned over: its one flag, written into the

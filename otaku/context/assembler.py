@@ -240,6 +240,27 @@ def get_join_type(previous: Message | None, next: Message) -> JoinType:
     return JoinType.INLINE
 
 
+def wire_text(
+    message: Message, tool_set: tools.ToolSet, tool_framing: str, *, is_last: bool = False
+) -> str:
+    """One stored row's wire text, as a request sends it, composed per turn
+    (card rows included: their bodies arrive composed, and `to_wire`'s card
+    branch returns them untouched — card prose that happens to spell an
+    inliner is never split as syntax), its tool calls first put as
+    `tool_set` has them (`tools.to_wire`)."""
+    body = tools.to_wire(message.body, tool_set)
+    if message.role == "tool":
+        # A tool's result — a tool turn: not a typed line, and read out of
+        # character, the tool named as the model named it in the call — the
+        # row's `provider`.
+        return render(tool_framing, tool=message.provider or "tool", body=body)
+    if message.role == "assistant":
+        # The model's row is not a typed line — no direction to read off
+        # it — and goes as it stands.
+        return body
+    return syntax.to_wire(replace(message, body=body), is_last=is_last)
+
+
 def context_in_force(context_window: int | None, context_limit: int) -> int:
     """The context a prompt is cut to: the model's window (or the
     default where nobody states one), or the context limit where it is
@@ -531,7 +552,8 @@ class _Assembly:
         is not quoted, and no header opens nothing."""
         out = []
         for m in pinned:
-            body, pictures = self._wire_text(m).strip(), pictures_of.get(m, ())
+            body = wire_text(m, self.tool_set, self.tool_framing).strip()
+            pictures = pictures_of.get(m, ())
             if body or pictures:
                 metadata = PromptPieceMetadata(Provenance.PINNED_MESSAGE)
                 out.append(PromptPiece(role="user", text=body, images=pictures, metadata=metadata))
@@ -569,7 +591,9 @@ class _Assembly:
         rows = [
             row
             for row in rows
-            if not isinstance(row, Message) or self._wire_text(row) or pictures_of.get(row)
+            if not isinstance(row, Message)
+            or wire_text(row, self.tool_set, self.tool_framing)
+            or pictures_of.get(row)
         ]
         out: list[PromptPiece] = []
         for at, row in enumerate(rows):
@@ -593,7 +617,9 @@ class _Assembly:
                     # Newest = the LAST POSITION, never object identity: two
                     # rows can hold the same text, and only where a row sits
                     # decides whether its cue is still live.
-                    text=self._wire_text(row, is_last=at == len(rows) - 1),
+                    text=wire_text(
+                        row, self.tool_set, self.tool_framing, is_last=at == len(rows) - 1
+                    ),
                     images=pictures_of.get(row, ()),
                     # the recap's own pieces and an injection are written in
                     # no mode of the story's: a paragraph from them
@@ -606,35 +632,19 @@ class _Assembly:
         return _drop_blank(out)
 
     def _text_of(self, row: Message | PromptPiece | Injection) -> str:
-        """A row's wire text: a stored row's composed (`_wire_text`), the
+        """A row's wire text: a stored row's composed (`wire_text`), the
         recap's own and an injection's as they were made."""
-        return self._wire_text(row) if isinstance(row, Message) else row.text
-
-    def _wire_text(self, message: Message, *, is_last: bool = False) -> str:
-        """One stored row's wire text, composed per turn (card rows
-        included: their bodies arrive composed, and `to_wire`'s card branch
-        returns them untouched — card prose that happens to spell an
-        inliner is never split as syntax), its tool calls first put as the
-        tool set has them (`tools.to_wire`)."""
-        body = tools.to_wire(message.body, self.tool_set)
-        if message.role == "tool":
-            # A tool's result — a tool turn: not a typed line, and
-            # read out of character, the tool named as the model named
-            # it in the call — the row's `provider`.
-            name = message.provider or "tool"
-            return render(self.tool_framing, tool=name, body=body)
-        if message.role == "assistant":
-            # The model's row is not a typed line — no direction to read
-            # off it — and goes as it stands.
-            return body
-        return syntax.to_wire(replace(message, body=body), is_last=is_last)
+        if isinstance(row, Message):
+            return wire_text(row, self.tool_set, self.tool_framing)
+        return row.text
 
     def _wire_tokens(
         self, message: Message, pictures: tuple[WirePicture, ...], *, is_last: bool = False
     ) -> int:
         """Tokens one row costs on the wire: its text, and `IMAGE_TOKENS_ESTIMATE` for
         each picture to send with it."""
-        text_tokens = estimate_tokens(self._wire_text(message, is_last=is_last))
+        text = wire_text(message, self.tool_set, self.tool_framing, is_last=is_last)
+        text_tokens = estimate_tokens(text)
         return text_tokens + IMAGE_TOKENS_ESTIMATE * len(pictures)
 
 

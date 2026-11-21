@@ -53,7 +53,11 @@ picker's dictation view, `d`; the page's Dictation tab). Decisions have
 none until one is pinned either, through `api.app.update` alone: neither
 picker has a view for decision models. A role asks a
 kind of model (`providers.ModelKind`): a pin of the wrong kind is
-refused. A new purpose is a new role, never a field of its own.
+refused (`listed_model`). Every model but dictation's is moving into a
+story's settings, one model to a setting; the supervisor's is the first
+(`StorySettingSupervisor`'s `model`), held to what a pin is. A new
+purpose is a model of the story's setting, never a role or a field of
+its own.
 
 ## Migrations
 

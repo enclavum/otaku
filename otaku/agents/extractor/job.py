@@ -52,11 +52,11 @@ class ExtractionSettings:
 class ExtractorStatus(enum.Enum):
     """How an extractor run ended."""
 
+    DONE = "scene closed"
     NO_STORY = "nothing to extract from"
     TOO_SHORT = "not enough new play yet"
     CANCELLED = "cancelled"
     FAILED = "extraction failed"  # didn't parse, or the request errored
-    CLOSED = "scene closed"
 
 
 @dataclass
@@ -96,7 +96,7 @@ class ExtractorResult(AgentJobResult):
     def summary(self) -> str:
         """The status, a closed pass's counts, a crash's type."""
         report = self.report
-        if self.status is ExtractorStatus.CLOSED:
+        if self.status is ExtractorStatus.DONE:
             return (
                 f"{self.status.value} — {report.scenes} scene(s), {report.journals} journal "
                 f"entries, {report.histories} history rollup(s)"

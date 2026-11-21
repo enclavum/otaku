@@ -40,7 +40,7 @@ class WarmUpJob:
 class WarmUpStatus(enum.Enum):
     """How a warm-up run ended."""
 
-    WARMED = "warmed"
+    DONE = "warmed"
     SKIPPED = "skipped"  # not a local engine, or the model loaded with another window
     CANCELLED = "cancelled"
     FAILED = "warm-up failed"

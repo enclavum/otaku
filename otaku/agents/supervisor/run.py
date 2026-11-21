@@ -1,46 +1,44 @@
 """One supervisor run (`SupervisorRun`), one call to the model.
 
-Once a reply has landed the model is asked what the newest messages
-changed, in the shape the state's schema gives it (`state`), and its
-response, applied to the record of the story's newest state, is stored
-at the story's newest message (`store.states`): the update the model
-reported, and the record it makes.
+Once a reply has landed the model is asked what the messages since the
+story's newest state changed, in the shape the state's schema gives it
+(`state`); its update, applied to that state's record, is stored at the
+newest message (`store.states`), its empty values left out, with the
+record it makes.
 
-What the model is shown to judge by is the story's setting
-(`SupervisorMode`). FULL: the play's own request as it was sent, cut
-where the state stands — before the first message since it — and then
-the question, one message of its own (`supervisor_full_prompt`): the
-state, the messages since it quoted, each under who wrote it, and the
-rules (`supervisor_rules_prompt`), the response's shape, and the
-author's answers and items among them where there are any. The
-engine holds the cut request already, so the call costs the reading of
-the question and its answer — while every input of the chat template is
-the play's, its thinking level among them: another would be another
-text from the first token on.
+The prompt is a template cut at its split marks (`templating.split`):
+its texts go as the reader's injected turns, and at each split mark the
+messages it names, as turns of their own. How the story is read is the
+job's (`SupervisorMode`). FULL goes on from the play's own request, cut
+where the state stands, so an engine holding it reads only the rest —
+every input of the chat template the play's, its thinking level among
+them — the reply, which that request never sent, composed here. TAIL is
+a request of its
+own: the few messages before the state and those since, on a local
+engine only while the model is loaded — a review never loads one.
 
-Beside the state the model may ask the author one question. The answer
-asks it again over the same input, every answer so far quoted
+Beside the state the model may ask the author one question; the answer
+asks again over the same input, every answer so far quoted
 (`SupervisorJob.clarifications`), and its state replaces the one that
 asked.
 
-The call gives way to the reader (`cancel`), looked at as each piece of
-the answer arrives and never before the first: an engine reading a
-prompt does not hear a hang-up until the batch in hand is read, and a
-request sent to it meanwhile is served without the story's cache. A
-call that gave way stores nothing. `log` (the agents log) stays
-content-free: ids and counts, never prose.
+The call gives way to the reader (`cancel`) at each piece of the answer,
+never before the first: an engine reading a prompt does not hear a
+hang-up until its batch is read. A call that gave way stores nothing.
+`log` (the agents log) stays content-free: ids and counts, never prose.
 """
 
 import json
 import threading
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import asdict, replace
 
+from otaku import templating
 from otaku.agents.base.run import AgentLog, no_log
 from otaku.agents.supervisor.job import (
     SupervisorJob,
+    SupervisorMode,
     SupervisorResult,
-    SupervisorSettings,
     SupervisorStatus,
 )
 from otaku.agents.supervisor.state import (
@@ -49,23 +47,35 @@ from otaku.agents.supervisor.state import (
     Schema,
     apply_update,
     cast,
+    pruned,
     read_update,
     response_json,
     scope_in,
     scope_out,
 )
-from otaku.context import syntax, tools
+from otaku.context.assembler import wire_text
 from otaku.context.prompt import (
-    AssembledPrompt,
+    JoinType,
     PromptPiece,
     PromptPieceMetadata,
     Provenance,
+    WireTurn,
+    estimate_tokens,
+    turns_of,
 )
+from otaku.context.tools import ToolSet
 from otaku.logging import LogLevel
-from otaku.providers import OpenAIClient, ProviderError, Stats, Text, reasoning
+from otaku.providers import (
+    Locality,
+    ModelState,
+    OpenAIClient,
+    ProviderError,
+    Stats,
+    Text,
+    reasoning,
+)
 from otaku.store import Store
 from otaku.store.schema import Message
-from otaku.templating import render
 
 # The largest answer, with room to spare: what a call may write.
 _ANSWER_TOKENS = 1_024
@@ -73,11 +83,15 @@ _ANSWER_TOKENS = 1_024
 # What a call that thinks may spend before its answer, on top of it.
 _THINKING_TOKENS = 2_048
 
-# What each way of reading files its requests and its usage under, by
-# its `SupervisorMode`'s value.
-_PURPOSES = {"full": "supervisor-full", "tail": "supervisor-tail"}
+# The messages before the state a review of the story's last messages is
+# shown, as what the state holds already — from the first player's line
+# among them.
+_TAIL_MODE_CONTEXT = 6
 
-# Whose the question is, as a request names the owner of what it carries
+# What each way of reading files its requests and its usage under.
+_PURPOSES = {SupervisorMode.FULL: "supervisor-full", SupervisorMode.TAIL: "supervisor-tail"}
+
+# Whose the prompt is, as a request names the owner of what it carries
 # besides the story.
 _OWNER = "supervisor"
 
@@ -86,136 +100,182 @@ _NEVER_CANCELLED = threading.Event()
 
 
 class SupervisorRun:
-    """One story bound to the model asked, plus the channels a call
-    reports through. `run` is the whole of one call."""
+    """One review — the job's — plus the channels it reports through.
+    `run` is the whole of it."""
 
     def __init__(
         self,
         store: Store,
         client: OpenAIClient,
-        model: str,
-        story_id: int,
+        job: SupervisorJob,
         *,
-        settings: SupervisorSettings,
         cancel: threading.Event | None = None,
         log: AgentLog | None = None,
     ) -> None:
         self._store = store
         self._client = client
-        self._model = model
-        self._story_id = story_id
-        self._settings = settings
+        self._job = job
         self._cancel = cancel or _NEVER_CANCELLED
         self._log = log or no_log
 
-    def run(self, job: SupervisorJob) -> SupervisorResult:
-        """Run the supervisor over the story at the newest row of `job`'s chain: the record
-        is the newest state's on the chain before that row — the one a
-        first call is asked against, and a call asked again too, whose
-        own earlier answer the new one replaces — the question covers
-        every message after it — on a chain with none, the player's last
-        line and what followed — and the answer applied to the record is
-        stored at the newest row, with the answer as it came and the
-        author's answers it was given. Nothing is stored where nothing was
-        played since the record, the question does not fit the context,
-        the call gave way, or it failed."""
-        story, chain = self._story_id, [row for row in job.messages if row.id]
-        if not chain:
-            return SupervisorResult(SupervisorStatus.CURRENT)
-        head = chain[-1]
-        latest = self._store.states.get_latest(story, [row.id for row in chain[:-1]])
+    def run(self) -> SupervisorResult:
+        """The review at the newest row of the job's chain, against the
+        newest state on the chain before it — a review asked again
+        replaces its own earlier answer — over every message since. Its
+        answer, applied to that state's record, is stored at the newest
+        row with the author's answers it was given. Nothing is stored where
+        nothing was played since, the prompt does not fit, the model is not
+        loaded, the call gave way, or it failed."""
+        job, settings = self._job, self._job.settings
+        chain = [row for row in job.messages if row.id]
+        latest = self._store.states.get_latest(job.story_id, [row.id for row in chain[:-1]])
+        record: Record = latest.record if latest is not None else {}
         if latest is not None:
             at = next(i for i, row in enumerate(chain) if row.id == latest.message_id)
-            since = chain[at + 1 :]
+            new = chain[at + 1 :]
         else:
+            # on a chain with no state, the player's last line and what followed
             lines = [i for i, row in enumerate(chain) if row.role == "user"]
-            since = chain[lines[-1] :] if lines else chain
-        # The request is cut before the first of them it sends in its own
-        # place; one it summarizes, or carries in the recap, is part of the
-        # story so far, and not quoted.
-        sent = {piece.metadata.message_id for piece in job.past_prompt.pieces}
-        first = next((at for at, row in enumerate(since) if row.id in sent), 0)
-        since = since[first:]
-        continuation = _continuation(since)
-        if not continuation:
-            return SupervisorResult(SupervisorStatus.CURRENT)
-        record: Record = latest.record if latest is not None else {}
-        settings = self._settings
-        config = settings.config
-        schema = scope_out(record, config)
-        rules = render(
-            settings.rules_template,
-            clarifications=[asdict(pair) for pair in job.clarifications],
-            response_json=response_json(schema),
-            tracked=config.tracked,
-            story_trackers=config.story_trackers,
-            character_trackers=config.character_trackers,
-            cast=cast(record, job.known_names),
-        )
-        question = render(
-            settings.full_template,
-            current_state=json.dumps(scope_in(record, config), ensure_ascii=False),
-            new_messages=continuation,
-            rules=rules,
-        )
-        piece = PromptPiece(
-            role="user",
-            text=question,
-            metadata=PromptPieceMetadata(Provenance.INJECTION, injection_owner=_OWNER),
-        )
-        prompt = job.past_prompt.cut_at(since[0].id).append(piece)
-        max_tokens = _ANSWER_TOKENS + (_THINKING_TOKENS if _thinks(job.thinking_level) else 0)
-        in_force = job.context_in_force
-        if in_force is not None and prompt.total_tokens + max_tokens > in_force:
-            self._log(
-                f"no room (story {story}): {prompt.total_tokens} tokens and the answer "
-                f"do not fit {in_force}",
-                LogLevel.WARNING,
-            )
-            return SupervisorResult(SupervisorStatus.NO_ROOM)
-        self._log(
-            f"asking (story {story}, message {head.id}): "
-            f"{len(since)} message(s) since the record, "
-            f"{len(job.clarifications)} answer(s) of the author's"
-        )
+            new = chain[lines[-1] :] if lines else chain
+        schema = scope_out(record, settings.config)
+        values = {
+            "current_state": json.dumps(scope_in(record, settings.config), ensure_ascii=False),
+            "clarifications": [asdict(pair) for pair in job.clarifications],
+            "response_json": response_json(schema),
+            "tracked": settings.config.tracked,
+            "story_trackers": settings.config.story_trackers,
+            "character_trackers": settings.config.character_trackers,
+            "cast": cast(record, job.known_names),
+        }
+        head = chain[-1]
         try:
-            raw = self._ask(prompt, job.thinking_level, max_tokens, schema)
+            request = (
+                self._full_mode_request(new, values)
+                if settings.mode is SupervisorMode.FULL
+                else self._tail_mode_request(chain, new, values)
+            )
+            if isinstance(request, SupervisorStatus):
+                return SupervisorResult(request)
+            self._log(
+                f"asking (story {job.story_id}, message {head.id}, {settings.mode.value}): "
+                f"{len(new)} message(s) since the record, "
+                f"{len(job.clarifications)} answer(s) of the author's"
+            )
+            purpose = _PURPOSES[settings.mode]
+            raw = self._ask(request, _max_tokens(job.thinking_level), schema, purpose)
             if raw is None:
                 return SupervisorResult(SupervisorStatus.CANCELLED)
             update = read_update(raw, schema)
         except (ProviderError, ValueError) as e:
-            self._log(f"call failed (story {story}): {type(e).__name__}", LogLevel.ERROR)
+            self._log(f"call failed (story {job.story_id}): {type(e).__name__}", LogLevel.ERROR)
             return SupervisorResult(SupervisorStatus.FAILED, error=str(e) or type(e).__name__)
-        stored = dict(update)
+        stored = pruned(update)
         if job.clarifications:
             stored["clarifications"] = [asdict(pair) for pair in job.clarifications]
         self._store.states.set(
-            story,
+            job.story_id,
             head.id,
             update=stored,
-            record=apply_update(record, update, config),
+            record=apply_update(record, update, settings.config),
             provider=self._client.id,
-            model=self._model,
+            model=job.model,
         )
-        return SupervisorResult(SupervisorStatus.STORED, update[QUESTION])
+        return SupervisorResult(SupervisorStatus.DONE, update[QUESTION])
+
+    def _full_mode_request(
+        self, new: Sequence[Message], values: Mapping[str, object]
+    ) -> list[WireTurn] | SupervisorStatus:
+        """The request reading the whole story: the play's request, cut
+        where the state stands, then the prompt with the messages since it
+        (`new`) — those the request carried as it carried them, and the
+        reply it was answered with, which it never sent, composed as the
+        tail's are (`_composed`). Else how the review ends before its call:
+        nothing played, or no room."""
+        job = self._job
+        past_prompt = job.past_prompt
+        assert past_prompt is not None  # a review of the whole story goes on from one
+        sent_ids = {piece.metadata.message_id for piece in past_prompt.pieces}
+        carried = [at for at, row in enumerate(new) if row.id in sent_ids]
+        # Before the first it carries, one it summarizes is the story so far;
+        # after the last, the reply.
+        start, end = (carried[0], carried[-1] + 1) if carried else (0, 0)
+        ids = {row.id for row in new[start:end]}
+        messages = [piece for piece in past_prompt.pieces if piece.metadata.message_id in ids]
+        messages += _composed(new[end:])
+        if not any(piece.text.strip() for piece in messages):
+            return SupervisorStatus.NOTHING_PLAYED
+        pieces = _prompt_pieces(job.settings.full_template, values, new_messages=messages)
+        prompt = past_prompt.cut_at(new[start].id).append(*pieces)
+        if not self._fits(prompt.total_tokens):
+            return SupervisorStatus.NO_ROOM
+        return prompt.as_chat()
+
+    def _tail_mode_request(
+        self, chain: Sequence[Message], new: Sequence[Message], values: Mapping[str, object]
+    ) -> list[WireTurn] | SupervisorStatus:
+        """The request reading the story's last messages, one of its own:
+        the prompt with the few messages before the state and those since
+        it (`new`). Else how the review ends before its call: nothing
+        played, no room, or a local engine not running the model."""
+        job = self._job
+        messages = _composed(new)
+        if not any(piece.text.strip() for piece in messages):
+            return SupervisorStatus.NOTHING_PLAYED
+        window = _composed(chain[: len(chain) - len(new)][-_TAIL_MODE_CONTEXT:])
+        # from a player's line: a reply without the line it answers is half
+        # an exchange
+        line = next((at for at, piece in enumerate(window) if piece.role == "user"), None)
+        earlier = window[line:] if line is not None else []
+        pieces = _prompt_pieces(
+            job.settings.tail_template, values, earlier_messages=earlier, new_messages=messages
+        )
+        if not self._fits(sum(estimate_tokens(piece.text) for piece in pieces)):
+            return SupervisorStatus.NO_ROOM
+        if self._is_unloaded():
+            self._log(f"skipped (story {job.story_id}): the model is not loaded", LogLevel.WARNING)
+            return SupervisorStatus.NOT_LOADED
+        return turns_of(pieces)
+
+    def _fits(self, tokens: int) -> bool:
+        """Whether a prompt of `tokens` and its answer fit the context the
+        job must fit; said in the log where not."""
+        in_force = self._job.context_in_force
+        if in_force is None or tokens + _max_tokens(self._job.thinking_level) <= in_force:
+            return True
+        self._log(
+            f"no room (story {self._job.story_id}): {tokens} tokens and the answer "
+            f"do not fit {in_force}",
+            LogLevel.WARNING,
+        )
+        return False
+
+    def _is_unloaded(self) -> bool:
+        """Whether the model asked is a local engine's that it is not
+        running, nor could run without loading it."""
+        client, model = self._client, self._job.model
+        if client.locality_of(model) is not Locality.LOCAL or not client.models.can_manage:
+            return False
+        found = client.models.get(model)
+        return found is not None and found.state in (ModelState.UNLOADED, ModelState.LOADING)
 
     def _ask(
         self,
-        prompt: AssembledPrompt,
-        thinking_level: str | None,
+        messages: Sequence[WireTurn],
         max_tokens: int,
         schema: Schema,
+        purpose: str,
     ) -> str | None:
-        """The one completion: the answer accumulated silently, its usage
-        recorded against the story. None where the call gave way — at a
-        piece of the answer, never in the wait for the first — and then
+        """One completion at the job's thinking level, filed under
+        `purpose`: the answer accumulated silently, held to `schema`, its
+        usage recorded against the story. None where the call gave way — at
+        a piece of the answer, never in the wait for the first — and then
         nothing is recorded."""
-        purpose = _PURPOSES[self._settings.mode.value]
+        job = self._job
         stream = self._client.completion.chat(
-            self._model,
-            prompt.as_chat(),
+            job.model,
+            messages,
             {"temperature": 0, "max_tokens": max_tokens},
-            level=thinking_level,
+            level=job.thinking_level,
             schema=schema,
             purpose=purpose,
             watched=False,  # accumulated into a string; nobody watches it
@@ -237,9 +297,9 @@ class SupervisorRun:
         if final is not None:
             self._store.usage.record(
                 self._client.config.name,
-                self._model,
+                job.model,
                 purpose,
-                story_id=self._story_id,
+                story_id=job.story_id,
                 prompt_tokens=final.prompt_tokens,
                 completion_tokens=final.completion_tokens,
                 cached_tokens=final.cached_tokens,
@@ -248,38 +308,51 @@ class SupervisorRun:
         return "".join(text)
 
 
-# Who wrote a message, as the question quotes it: the player's lines and
-# the narrator's replies. A tool's result is no message of the story's.
-_WRITERS = {"user": "Player", "assistant": "Narrator"}
-
-
-def _continuation(rows: Sequence[Message]) -> str:
-    """The messages since the state, as the question quotes them: each
-    one's text as the model was sent it, its tool calls left out — what
-    was played, not how a tool was asked — under who wrote it, the
-    character it is spoken as beside; a blank line between. A tool's
-    result is left out with its call, and a row left with no words."""
-    quoted: list[str] = []
-    for row in rows:
-        writer = _WRITERS.get(row.role)
-        body = tools.strip(row.body)
-        # A cue steers one reply; it is not something that happened.
-        text = (
-            body
-            if row.role == "assistant"
-            else syntax.to_wire(replace(row, body=body), is_last=False)
-        )
-        if writer is None or not text.strip():
+def _prompt_pieces(
+    template: str, values: Mapping[str, object], **messages: Sequence[PromptPiece]
+) -> list[PromptPiece]:
+    """The prompt `template` as pieces, cut at its split marks
+    (`templating.split`): each text between them injected as the
+    reader's, and at each split mark the pieces of the messages it names
+    (`messages`, read by the template's tests too), as turns of their own."""
+    out: list[PromptPiece] = []
+    before = ""  # the prompt's text before a split mark
+    for part in templating.split(template, **values, **messages):
+        if isinstance(part, str):
+            if part.strip():
+                metadata = PromptPieceMetadata(Provenance.INJECTION, injection_owner=_OWNER)
+                out.append(PromptPiece(role="user", text=part.strip(), metadata=metadata))
+            before = part
             continue
-        who = f"{writer} ({row.speaker})" if row.speaker else writer
-        quoted.append(f"{who}: {text.strip()}")
-    return "\n\n".join(quoted)
+        placed = list(messages.get(part.name, ()))
+        if placed and before.strip():
+            # Its seam was to the message before it; after the prompt's text
+            # a message opens a paragraph.
+            placed[0] = replace(placed[0], join_type=JoinType.PARAGRAPH)
+        out += placed
+    return out
 
 
-def _thinks(thinking_level: str | None) -> bool:
-    """Whether a call sent at `thinking_level` thinks before it answers: a
-    rung, the switch's on, a budget above 0 — not off, and not no level at
-    all, which sends nothing."""
-    if thinking_level is None or thinking_level in ("none", "off"):
-        return False
-    return reasoning.budget_of(thinking_level) != 0
+def _composed(rows: Sequence[Message]) -> list[PromptPiece]:
+    """`rows` composed as a request composes them (`assembler.wire_text`),
+    every tool call left out and a tool's result with it: the story, not
+    how a tool was asked. A card's row is left out too: its body is the
+    line that brought the card in, and its character is in the cast."""
+    return [
+        PromptPiece(
+            role=row.role,
+            text=wire_text(row, ToolSet(), ""),
+            metadata=PromptPieceMetadata(Provenance.MESSAGE, message_id=row.id),
+        )
+        for row in rows
+        if row.role != "tool" and row.kind != "card"
+    ]
+
+
+def _max_tokens(thinking_level: str | None) -> int:
+    """What a call at `thinking_level` may write: the largest answer, and
+    the thinking before it where it thinks — at a rung, the switch's on, a
+    budget above 0; not off, and not at no level, which sends nothing."""
+    if thinking_level in (None, "none", "off") or reasoning.budget_of(thinking_level) == 0:
+        return _ANSWER_TOKENS
+    return _ANSWER_TOKENS + _THINKING_TOKENS

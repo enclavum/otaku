@@ -78,7 +78,7 @@ class WarmUpRun:
                 cached_tokens=final.cached_tokens,
                 duration_seconds=final.total_seconds,
             )
-        return WarmUpResult(WarmUpStatus.WARMED)
+        return WarmUpResult(WarmUpStatus.DONE)
 
     def _prefill(self, wire: Sequence[WireMessage]) -> Stats | None:
         """The one-token completion: what the engine read is the point, not

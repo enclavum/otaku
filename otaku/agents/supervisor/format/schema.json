@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$comment": "The supervisor's state at a message, the whole of it, as the states table stores it. A section's `title` is what a frontend calls it, never sent to an engine. Two keywords are otaku's own. `scope`: `in`, included in the current state for the supervisor run; `out`, requested in the supervisor's output; `prompt`, the output is additionally included in the play context. `request`: for a field we request (`out`, `prompt`), whether we request the change or the full state (`change`, `full`). A key without them takes its section's. The code makes a key requested in full required and one requesting the change optional, left out where nothing changed, no other key allowed, and adds the trackers' properties each call: story_trackers' one per item the author listed, character_trackers' one per character on stage, each holding the author's character items; stage.renamed's one per character on stage, the name they turn out to have. On an empty stage it asks for stage.characters in full instead of who left, joined or was renamed. example_in.json and example_out.json beside this file show both shapes and change with it.",
+  "$comment": "The supervisor's state at a message, the whole of it, as the states table stores it. A section's `title` is what a frontend calls it, never sent to an engine. Two keywords are otaku's own. `scope`: `in`, included in the current state for the supervisor run; `out`, requested in the supervisor's output; `prompt`, the output is additionally included in the play context. `request`: for a field we request (`out`, `prompt`), whether we request the delta against what stands or the full state (`delta`, `full`). A key without them takes its section's. The code makes a key requested in full required and one requesting the delta optional, left out where nothing changed, no other key allowed, and adds the trackers' properties each call: story_trackers' one per item the author listed, character_trackers' one per character on stage, each holding the author's character items; One not named yet is `unknown`, never tracked nor renamed: a label would change from one review to the next, and neither a number nor a rename tells two of them apart for the next review; one named at last joins by name. On an empty stage it asks for stage.characters in full instead of who left or joined. The four examples beside this file show the shapes, each key with its description in a comment — example_in.jsonc a record as current_state shows it, example_out.jsonc a response, example_full.jsonc the record it makes, example_prompt.jsonc what the play is told of it — and change with it.",
   "type": "object",
   "properties": {
     "setting": {
@@ -8,7 +8,7 @@
       "title": "Place and time",
       "description": "what has changed in the scene overall, in a few words; leave out what did not change",
       "scope": ["in", "out", "prompt"],
-      "request": "change",
+      "request": "delta",
       "properties": {
         "place": {
           "type": "string",
@@ -20,7 +20,7 @@
         },
         "time": {
           "type": "string",
-          "description": "the day and the time of day in the story, if they changed, e.g. \"Day 3, late evening\" or \"The next morning, before dawn\""
+          "description": "the day and the time of day in the story — with the date, or just the season, where the story has given one — if they changed, e.g. \"Day 3, late evening\" or \"12 March 1891, just after noon\""
         }
       }
     },
@@ -32,29 +32,22 @@
         "characters": {
           "type": "array",
           "items": {"type": "string"},
-          "description": "who is in the scene, each by name — or, for one not named yet, by a label of one to three words",
+          "description": "who is in the scene, each by name — or \"unknown\" for anyone not named yet",
           "scope": ["in", "prompt"]
         },
         "left": {
           "type": "array",
           "items": {"type": "string"},
-          "description": "who has left",
+          "description": "who has left — \"unknown\" too, once everyone on stage has a name",
           "scope": ["out"],
-          "request": "change"
+          "request": "delta"
         },
         "joined": {
           "type": "array",
           "items": {"type": "string"},
-          "description": "who has joined, each by name — or, for one not named yet, by a label of one to three words",
+          "description": "who has joined, each by name — or \"unknown\" for anyone not named yet; one named at last joins by name",
           "scope": ["out"],
-          "request": "change"
-        },
-        "renamed": {
-          "type": "object",
-          "description": "a character on stage whose name has come out: their name, under the label they had",
-          "scope": ["out"],
-          "request": "change",
-          "properties": {}
+          "request": "delta"
         }
       }
     },
@@ -63,43 +56,39 @@
       "title": "Story trackers",
       "description": "how each item stands now, in a few words; leave out the items that did not change",
       "scope": ["in", "out", "prompt"],
-      "request": "change",
+      "request": "delta",
       "properties": {}
     },
     "character_trackers": {
       "type": "object",
       "title": "Character trackers",
-      "description": "how each item stands now for each character on stage, in a few words; leave out what did not change",
+      "description": "how each item stands now for each character on stage, never \"unknown\", in a few words; leave out what did not change",
       "scope": ["in", "out", "prompt"],
-      "request": "change",
+      "request": "delta",
       "properties": {}
     },
     "conversation": {
       "type": "object",
       "title": "Conversation flow",
-      "description": "in the new messages; any list may be empty",
+      "description": "in the new messages, each a character as the stage names them; any field may be empty",
       "scope": ["out"],
       "request": "full",
       "properties": {
         "spoke": {
-          "type": "array",
-          "items": {"type": "string"},
-          "description": "who spoke, in the order they spoke"
+          "type": "string",
+          "description": "who spoke last"
         },
         "addressed": {
-          "type": "array",
-          "items": {"type": "string"},
-          "description": "who was addressed"
+          "type": "string",
+          "description": "who was addressed last"
         },
         "next": {
-          "type": "array",
-          "items": {"type": "string"},
-          "description": "who speaks next, in the order of likelihood"
+          "type": "string",
+          "description": "the one character most likely to speak next"
         },
         "intervene": {
-          "type": "array",
-          "items": {"type": "string"},
-          "description": "who may intervene"
+          "type": "string",
+          "description": "the one character most likely to intervene, if anyone"
         }
       }
     },

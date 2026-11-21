@@ -25,11 +25,11 @@ from enum import Enum
 from pathlib import Path
 from typing import Any, ClassVar, Self
 
-from otaku.agents.supervisor.job import SupervisorMode
 from otaku.agents.supervisor.state import StoryStateConfig, scope_prompt, section_title, sections
 from otaku.backend.app.core.services import App
 from otaku.backend.app.models import services as domain_models
 from otaku.backend.app.models.services import CompletionType, ModelFacts
+from otaku.backend.app.providers.services import listed_model
 from otaku.backend.errors import NO_SUCH_STORY, Invalid, NotFound
 from otaku.backend.story.tools import (
     Tool,
@@ -43,7 +43,8 @@ from otaku.context.syntax import OOC_FRAME
 from otaku.context.tools import ToolSet
 from otaku.prompts import Prompts
 from otaku.prompts import load as load_prompts
-from otaku.providers import templates
+from otaku.providers import ModelKind, templates
+from otaku.settings.state import ModelRef
 from otaku.store import Store
 from otaku.store.schema import Message
 from otaku.store.story import StoryMode, StorySettingDB
@@ -285,6 +286,11 @@ class StorySetting:
             row[name] = declared.stored(after[name])
         switched_on = self.enabled if enabled is None else enabled
         return StorySettingDB(self.name, enabled=self._enabled_of(after, switched_on), values=row)
+
+    def checked(self, app: App, values: Mapping[str, object]) -> Mapping[str, object]:
+        """The values a write gives, held to what the app has where one
+        names something of it — as given here."""
+        return values
 
     def standing(self) -> str:
         """Where the setting stands, in words — the confirmation a write
@@ -556,21 +562,21 @@ class StorySettingWarmUp(StorySetting):
 
 class StorySettingSupervisor(StorySetting):
     """Whether the supervisor tracks the story's state after each reply,
-    and what it reads to do so — a value, not a switch: its mode, the
-    whole story as the play sends it (FULL) until the story says
-    otherwise, its last messages (TAIL), or nothing — OFF
-    (`agents.supervisor.SupervisorMode`). On while it reads either.
-    Beside it, the author's items for the two trackers, one a line
-    (`story_trackers`, `character_trackers`, "" for none), and a flag for
-    every other section of the state it may follow, all in one value
-    (`sections`, `agents.supervisor.state.sections`), every one on until
-    the story says otherwise — the lists and the flags named by their
-    sections' titles (`section_title`)."""
+    on until the story says otherwise; the model it asks, the story's own
+    (`model`, a spec, "" for the one that wrote the reply), which has it
+    read the story's last messages (`backend.story.agents`); the author's
+    items for the two trackers, one a line (`story_trackers`,
+    `character_trackers`, "" for none); and a flag for every other
+    section of the state it may follow, all in one value (`sections`,
+    `agents.supervisor.state.sections`), every one on until the story
+    says otherwise — the lists and the flags named by their sections'
+    titles (`section_title`)."""
 
     name = "supervisor"
     label = "Supervisor agent"
+    enabled = True
     values = (
-        Choice("mode", label="Mode", choices=tuple(SupervisorMode), default=SupervisorMode.FULL),
+        Text("model", label="Model"),
         Text("story_trackers", label=section_title("story_trackers")),
         Text("character_trackers", label=section_title("character_trackers")),
         Flags(
@@ -581,13 +587,12 @@ class StorySettingSupervisor(StorySetting):
             ),
         ),
     )
-    switch_refusal = "{label} has no switch: it is off, or reads full or tail."
 
     @property
-    def supervisor_mode(self) -> SupervisorMode:
-        """What the supervisor reads of the story, as the story has it."""
-        mode: SupervisorMode = self.value("mode")
-        return mode
+    def model(self) -> ModelRef | None:
+        """The model the story has the supervisor ask; None for the one
+        that wrote the reply."""
+        return ModelRef.parse(self.value("model"))
 
     @property
     def config(self) -> StoryStateConfig:
@@ -609,7 +614,7 @@ class StorySettingSupervisor(StorySetting):
         while the story has a supervisor, and only what of the record rides
         the request (`scope_prompt`): none where nothing does, and an empty
         `template` sends nothing."""
-        if self.supervisor_mode is SupervisorMode.OFF:
+        if not self.enabled:
             return None
         config = self.config
         lines = [at for at, row in enumerate(chain) if row.role == "user"]
@@ -623,12 +628,18 @@ class StorySettingSupervisor(StorySetting):
                 return Injection(self.label, text, InjectionPosition(depth))
         return None
 
-    def standing(self) -> str:
-        # a caption, as the layout's is
-        return f"{self.label}: {self.supervisor_mode.value}"
-
-    def _enabled_of(self, values: Mapping[str, Any], switched_on: bool) -> bool:
-        return values["mode"] is not SupervisorMode.OFF
+    def checked(self, app: App, values: Mapping[str, object]) -> Mapping[str, object]:
+        """A model written as its provider lists it, held to what a pin is
+        (`listed_model`): a chat model of a provider configured. Raises
+        Invalid for a spec half written, and as the check does."""
+        given = values.get("model")
+        if not isinstance(given, str) or not given.strip():
+            return values
+        model = ModelRef.parse(given.strip())
+        if model is None:
+            raise Invalid(f"{given.strip()} is not a model: name it as provider/model.")
+        checked = listed_model(app, model.provider, model.name, ModelKind.COMPLETION)
+        return {**values, "model": checked.spec}
 
     @staticmethod
     def _items(text: str) -> list[str]:
@@ -721,12 +732,6 @@ class StorySettings:
         setting = self._by_name[StorySettingSupervisor.name]
         assert isinstance(setting, StorySettingSupervisor)  # every story has one
         return setting
-
-    @property
-    def supervisor_mode(self) -> SupervisorMode:
-        """What the supervisor reads of the story — the setting's, OFF
-        until the story says otherwise (`StorySettingSupervisor`)."""
-        return self.supervisor.supervisor_mode
 
     @property
     def tool_set(self) -> ToolSet:
@@ -827,9 +832,11 @@ def update_setting(
     name, each an option or a plain value as a frontend holds it; what
     is not given stays. Answers the setting's own confirmation
     (`StorySetting.standing`). Raises NotFound for a story or a setting
-    that is not there, and what a write is held to (`StorySetting.to_db`):
-    Invalid for what the setting does not take, KeyError for a value it
-    does not declare, TypeError for one of the wrong shape."""
+    that is not there, and what a write is held to (`StorySetting.checked`,
+    `to_db`): Invalid for what the setting does not take, NotFound for
+    what it names that the app has not, KeyError for a value it does not
+    declare, TypeError for one of the wrong shape."""
     found = get_setting(app, story_id, name)
-    app._store.stories.set_setting(story_id, found.to_db(enabled=enabled, values=values))
+    checked = found.checked(app, values or {})
+    app._store.stories.set_setting(story_id, found.to_db(enabled=enabled, values=checked))
     return get_setting(app, story_id, name).standing()

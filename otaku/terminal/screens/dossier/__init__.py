@@ -1,6 +1,6 @@
-"""Inside one story: the dossier — premise, messages, scenes, cast and
-tools as five tabs of one full-screen surface, for ANY story, editing
-included.
+"""Inside one story: the dossier — premise, messages, state, scenes,
+cast and tools as six tabs of one full-screen surface, for ANY story,
+editing included.
 
 ←/→ cycle the tabs (wrapping) from anywhere outside an edit; each tab
 keeps its cursor and its filter, while an open detail closes with the switch, so coming back
@@ -11,7 +11,10 @@ is the story browser's message view: Enter on the last message resumes,
 an earlier one asks what resuming there means (fork — the default —
 truncate, or cancel), a discarded one, shown by `h`, likewise (resume —
 the default — fork, or cancel), and `e` corrects a message where it is
-read.
+read. The states tab is the supervisor's at work, reply by reply: the
+messages on top, ↑/↓ stepping between replies, and below the record a
+review there started from, the update it reported and the record it
+made, aligned key by key (`state`).
 Scenes and cast are the two lenses over the memory: Enter opens an item
 as a FIELD LIST — one row per text (`scene_fields` / `char_fields`,
 this screen's own reading of the story's `Lore`) — and Enter on a
@@ -47,10 +50,11 @@ model. `/lore` and `/cast` open the dossier directly on the OPEN story
 on any story, with its list waiting underneath.
 
 Each tab's own rows, preview and actions are its module's (`premise`,
-`messages`, `scenes`, `cast`, `tools`), over the skeleton they share
+`messages`, `state`, `scenes`, `cast`, `tools`), over the skeleton they share
 (`base`); the `Dossier` assembled here routes the panes, the keys and
 the editing by tab, and wires the application."""
 
+from functools import partial
 from typing import Any
 
 from prompt_toolkit.application import Application
@@ -76,16 +80,23 @@ from otaku.terminal.api import prompts as api_prompts
 from otaku.terminal.screens.base import base_style, bordered_box, page_step, text_line
 from otaku.terminal.screens.dossier.base import Field, Tab
 from otaku.terminal.screens.dossier.cast import CastTab, char_fields
-from otaku.terminal.screens.dossier.messages import TRIGGER_WIDTH, MessagesTab
+from otaku.terminal.screens.dossier.messages import MessagesTab
 from otaku.terminal.screens.dossier.premise import PremiseTab
 from otaku.terminal.screens.dossier.scenes import ScenesTab, scene_fields
+from otaku.terminal.screens.dossier.states import (
+    LEFT_MARGIN,
+    LIST_ROWS,
+    RULE_WIDTH,
+    TRIGGER_WIDTH,
+    StatesTab,
+)
 from otaku.terminal.screens.dossier.tools import SHARED_REMINDER, TEXT_KINDS, ToolsTab
 from otaku.terminal.tty import latin_key
 from otaku.terminal.tty.theme import theme
 
 
-class Dossier(PremiseTab, MessagesTab, ScenesTab, CastTab, ToolsTab):
-    """The five tabs over one story. Standalone it IS the whole screen
+class Dossier(PremiseTab, MessagesTab, StatesTab, ScenesTab, CastTab, ToolsTab):
+    """The six tabs over one story. Standalone it IS the whole screen
     (`browse` — Esc quits); the story browser subclasses it and puts its
     list level in front (`_leave_dossier` is the seam, with the `_extra_*`
     hooks for the list's own keys and dialogs)."""
@@ -113,6 +124,8 @@ class Dossier(PremiseTab, MessagesTab, ScenesTab, CastTab, ToolsTab):
             return self._premise_text()
         if self.tab == "messages":
             return self._turn_rows()
+        if self.tab == "states":
+            return self._state_rows_text()
         if self.tab == "tools":
             return self._tool_rows()
         if self.detail is not None:
@@ -195,6 +208,16 @@ class Dossier(PremiseTab, MessagesTab, ScenesTab, CastTab, ToolsTab):
             ]
         if self.tab == "premise":
             return [("class:help", f" enter edit · ←/→ switch tab · esc {back}")]
+        if self.tab == "states" and self.trigger_sentence:
+            # a run's sentence, the backend's, in the help's place
+            return [("class:help", f" {self.trigger_sentence}")]
+        if self.tab == "states":
+            return [
+                (
+                    "class:help",
+                    f" ↑/↓ navigate · r regenerate · ←/→ tabs · esc {back}",
+                )
+            ]
         if self.tab == "messages":
             return [
                 (
@@ -230,6 +253,8 @@ class Dossier(PremiseTab, MessagesTab, ScenesTab, CastTab, ToolsTab):
             return self._premise_rows
         if self.tab == "messages":
             return len(self.turn_filtered)
+        if self.tab == "states":
+            return len(self.state_rows)
         if self.tab == "tools":
             return len(self.settings)
         if self.detail is not None:
@@ -274,8 +299,8 @@ class Dossier(PremiseTab, MessagesTab, ScenesTab, CastTab, ToolsTab):
     def _filterable(self) -> bool:
         """Where `/` opens the filter: the three list tabs, at their top
         level — a detail has nothing to filter, and neither does one
-        text or a handful of settings."""
-        return self.tab not in ("premise", "tools") and self.detail is None
+        text, the replies a state stands at or a handful of settings."""
+        return self.tab not in ("premise", "states", "tools") and self.detail is None
 
     def _type(self, data: str) -> None:
         if self.in_filter:
@@ -294,7 +319,7 @@ class Dossier(PremiseTab, MessagesTab, ScenesTab, CastTab, ToolsTab):
             self._start_edit()
         elif key == "h" and self.dossier_on and self.tab == "messages":
             self._toggle_discarded()
-        elif key == "r" and self.dossier_on and self.tab == "messages":
+        elif key == "r" and self.dossier_on and self.tab == "states":
             self._request_trigger()
         elif key == "o" and self.dossier_on and self.detail is not None:
             self._pivot()
@@ -321,6 +346,8 @@ class Dossier(PremiseTab, MessagesTab, ScenesTab, CastTab, ToolsTab):
     def _on_enter(self) -> None:
         if self.tab == "premise":
             self._start_edit()
+            return
+        if self.tab == "states":
             return
         if self.tab == "messages":
             if not self.turn_filtered:
@@ -615,24 +642,36 @@ class Dossier(PremiseTab, MessagesTab, ScenesTab, CastTab, ToolsTab):
             elif key == "n":
                 self.confirming_cast_delete = False
 
-        # The supervisor's dialog: ←/→ (and ↑/↓, Tab) walk OK and Cancel,
-        # Enter acts, Esc closes. While its call runs, Esc gives it up and
-        # nothing else is heard; after it failed, any key dismisses it.
-        triggering = Condition(lambda: self.confirming_trigger)
+        # The supervisor's dialog: ↑/↓ walk its rows — the methods, the
+        # checkbox, the buttons — ←/→ walk the methods or the buttons, Space
+        # chooses a method or ticks the checkbox, Enter acts, Esc closes.
+        # While a run goes on, Esc gives it up — the dossier stays — and
+        # nothing else is heard: the run moves the cursor; after one
+        # failed, any key brings the help back.
+        asking = Condition(lambda: self.confirming_trigger)
         running = Condition(lambda: self.supervisor_running)
-        asking = triggering & ~running & Condition(lambda: not self.trigger_sentence)
+        stopped_said = ~running & Condition(lambda: bool(self.trigger_sentence))
 
         @kb.add("escape", eager=True, filter=asking)
         def _trigger_esc(event: Any) -> None:
             self.confirming_trigger = False
 
+        @kb.add("up", filter=asking)
+        def _trigger_up(event: Any) -> None:
+            self._move_trigger_row(-1)
+
+        @kb.add("down", filter=asking)
+        def _trigger_down(event: Any) -> None:
+            self._move_trigger_row(1)
+
         @kb.add("left", filter=asking)
         @kb.add("right", filter=asking)
-        @kb.add("up", filter=asking)
-        @kb.add("down", filter=asking)
-        @kb.add("tab", filter=asking)
-        def _trigger_switch(event: Any) -> None:
-            self.trigger_choice = 1 - self.trigger_choice
+        def _trigger_pick(event: Any) -> None:
+            self._pick_in_trigger_row()
+
+        @kb.add("space", filter=asking)
+        def _trigger_toggle(event: Any) -> None:
+            self._toggle_in_trigger_row()
 
         @kb.add("enter", filter=asking)
         def _trigger_enter(event: Any) -> None:
@@ -642,10 +681,13 @@ class Dossier(PremiseTab, MessagesTab, ScenesTab, CastTab, ToolsTab):
         def _trigger_give_up(event: Any) -> None:
             self._give_up_trigger()
 
-        @kb.add(Keys.Any, eager=True, filter=triggering & ~asking)
-        def _trigger_any(event: Any) -> None:
-            if not self.supervisor_running:
-                self.confirming_trigger = False
+        @kb.add(Keys.Any, eager=True, filter=running)
+        def _trigger_unheard(event: Any) -> None:
+            pass
+
+        @kb.add(Keys.Any, eager=True, filter=stopped_said)
+        def _trigger_said(event: Any) -> None:
+            self.trigger_sentence = ""
 
         # In the tools panel the arrows walk the setting's fields, not the
         # list; Enter, Space and Esc are the standard keys' and read
@@ -660,7 +702,8 @@ class Dossier(PremiseTab, MessagesTab, ScenesTab, CastTab, ToolsTab):
         def _field_down(event: Any) -> None:
             self._move_field(1)
 
-        idle = ~resuming & ~choosing & ~deleting & ~triggering & self._extra_idle()
+        idle = ~resuming & ~choosing & ~deleting & ~asking & ~running & ~stopped_said
+        idle &= self._extra_idle()
         self._standard_keys(kb, when=idle & ~in_panel)
 
         # What the panel keeps of the standard keys: Enter acts on the
@@ -691,6 +734,35 @@ class Dossier(PremiseTab, MessagesTab, ScenesTab, CastTab, ToolsTab):
         @kb.add("left", filter=idle & in_dossier)
         def _stab_key(event: Any) -> None:
             self._switch_tab(-1)
+
+        # On the states tab ↑/↓ step between replies, Home/End go to the
+        # first and the last, and the pages scroll the columns — after the
+        # standard keys, so they outrank them.
+        on_state = Condition(lambda: self.dossier_on and self.tab == "states")
+
+        @kb.add("up", filter=idle & on_state)
+        def _state_up(event: Any) -> None:
+            self._step_reply(-1)
+
+        @kb.add("down", filter=idle & on_state)
+        def _state_down(event: Any) -> None:
+            self._step_reply(1)
+
+        @kb.add("home", filter=idle & on_state)
+        def _state_home(event: Any) -> None:
+            self._edge_reply(last=False)
+
+        @kb.add("end", filter=idle & on_state)
+        def _state_end(event: Any) -> None:
+            self._edge_reply(last=True)
+
+        @kb.add("pageup", filter=idle & on_state)
+        def _state_pgup(event: Any) -> None:
+            self._page_reply(-1)
+
+        @kb.add("pagedown", filter=idle & on_state)
+        def _state_pgdn(event: Any) -> None:
+            self._page_reply(1)
 
         # Tab on the tools list moves into the panel as Enter does; the
         # way back is Esc alone.
@@ -767,6 +839,9 @@ class Dossier(PremiseTab, MessagesTab, ScenesTab, CastTab, ToolsTab):
         )
         self._items_window = Window(
             content=self._items_control,
+            # the states tab's few rows over its columns; every other tab's
+            # list takes the pane
+            height=lambda: D.exact(LIST_ROWS) if self.tab == "states" else D(),
             wrap_lines=False,
             always_hide_cursor=True,
             style="class:row",
@@ -865,10 +940,47 @@ class Dossier(PremiseTab, MessagesTab, ScenesTab, CastTab, ToolsTab):
                 self._premise_edit_window,
             ]
         )
+        # The states tab's three columns under its rows, a rule between the
+        # two: side by side after a margin, a rule between two, each its
+        # title and a blank row over its lines.
+        state_shown = Condition(lambda: self.dossier_on and self.tab == "states")
+        state_windows = [
+            Window(
+                FormattedTextControl(text=partial(self._state_column, i), show_cursor=False),
+                wrap_lines=False,
+                always_hide_cursor=True,
+                style="class:preview.body",
+            )
+            for i in range(3)
+        ]
+        state_columns: list[AnyContainer] = [
+            Window(width=LEFT_MARGIN, char=" ", always_hide_cursor=True)
+        ]
+        for i, body in enumerate(state_windows):
+            if i:
+                state_columns += [
+                    Window(width=1, char=" ", always_hide_cursor=True),
+                    Window(width=1, char="│", always_hide_cursor=True, style="class:preview.muted"),
+                    Window(width=RULE_WIDTH - 2, char=" ", always_hide_cursor=True),
+                ]
+            title = text_line(partial(self._state_title, i), style="class:preview.body")
+            # exactly the width its lines are wrapped to: a window's own
+            # preference is its longest line, which would move the columns
+            under = Window(height=1, char=" ", always_hide_cursor=True)
+            state_columns.append(
+                HSplit([title, under, body], width=lambda: D.exact(self._state_column_width()))
+            )
+        state_body = HSplit(
+            [
+                Window(height=1, char="─", always_hide_cursor=True, style="class:preview.muted"),
+                VSplit(state_columns),
+            ]
+        )
         center = HSplit(
             [
                 ConditionalContainer(self._items_window, filter=~premise_editing),
                 ConditionalContainer(premise_editor, filter=premise_editing),
+                ConditionalContainer(state_body, filter=state_shown),
             ]
         )
 
@@ -902,8 +1014,9 @@ class Dossier(PremiseTab, MessagesTab, ScenesTab, CastTab, ToolsTab):
         # The premise is one text at full measure — no list beside it, so
         # no preview either; the pane folds away and the text takes the
         # width.
+        # The states tab's columns take the width too.
         preview_side = ConditionalContainer(
-            VSplit([self._preview_gap(), preview_pane]), filter=~premise_shown
+            VSplit([self._preview_gap(), preview_pane]), filter=~premise_shown & ~state_shown
         )
 
         resume_dialog = ConditionalContainer(
@@ -934,7 +1047,7 @@ class Dossier(PremiseTab, MessagesTab, ScenesTab, CastTab, ToolsTab):
                 style="class:dialog.body",
                 border_style="class:dialog.border",
             ),
-            filter=triggering,
+            filter=asking,
         )
 
         root = VSplit([left_pane, preview_side])

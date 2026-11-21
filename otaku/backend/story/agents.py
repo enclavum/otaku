@@ -33,6 +33,7 @@ from otaku.backend.story.settings.services import StorySettings, settings_of
 from otaku.context import assembler
 from otaku.context.assembler import summarized_scenes
 from otaku.context.prompt import AssembledPrompt, Provenance, estimate_tokens
+from otaku.providers import Locality
 from otaku.settings.state import ModelRef, ModelRole
 from otaku.store.schema import Message
 
@@ -64,7 +65,8 @@ class AgentOrchestrator:
     - A turn begins — a line, a continue, a regenerate: every warm-up
       not ended is cancelled (`on_turn_started`).
     - A turn ends (`on_turn_ended`): clean, the supervisor where the
-      story has one, and the warm-up where the next prompt differs from
+      story has one, reading the whole story or its last messages
+      (`_supervisor_mode`), and the warm-up where the next prompt differs from
       this one before its end and the story's warm-up is on; with a reply
       landed, the extractor where extraction and the story's extractor
       are on, deferred until the user is idle.
@@ -187,17 +189,17 @@ class AgentOrchestrator:
         job = self._build_extractor_job(story_id, force=True)
         return self._submit(job, reason="the reader forced a pass")
 
-    def force_review(self, story_id: int, message_id: int) -> AgentJobFuture | None:
+    def force_review(
+        self, story_id: int, message_id: int, mode: SupervisorMode | None = None
+    ) -> AgentJobFuture | None:
         """The reader forces a review at a message on the story's chain: the
         supervisor over the story up to there, at once, the state there
         replaced — its future; None where the message is not on the chain,
-        the story has no supervisor, the turns no model, or the story up
-        to the message does not fit. The review goes on from the request
-        the story's last review went on from where the turns' model is
-        still its own and that request reaches the state this review
-        starts from: an engine still holding it reads only the question.
-        Otherwise the story up to the message is assembled again — in a
-        run over the messages one by one, every other review."""
+        the story has no supervisor, the turns no model, or the play's
+        request there does not fit. It reads the story as `mode` says,
+        else as the story's reviews do (`_supervisor_mode`). One of the whole
+        story goes on from the request the play sends for the message: the
+        story up to the one before it, as it stands now."""
         app = self._app
         chain = app._store.stories.get_messages(story_id)
         at = next((i for i, row in enumerate(chain) if row.id == message_id), None)
@@ -206,32 +208,16 @@ class AgentOrchestrator:
             return None
         up_to = chain[: at + 1]
         window = self._memory.turn_windows.get(writing)
-        last = self.last_supervisor_job(story_id)
+        mode = mode or self._supervisor_mode(settings_of(app, story_id), writing)
         sent: AssembledPrompt | None = None
-        if last is not None and (last.provider, last.model) == (writing.provider, writing.name):
-            # Its request is gone on from where it stood at or before the
-            # message and sends the story as far as the state this review
-            # starts from: a message between the two would be in neither the
-            # request nor the question.
-            position = {row.id: i for i, row in enumerate(up_to)}
-            state = app._store.states.get_latest(story_id, [row.id for row in up_to[:-1]])
-            told = {piece.metadata.message_id for piece in last.past_prompt.pieces}
-            reach = max((i for i, row in enumerate(up_to) if row.id in told), default=-1)
-            if (
-                last.messages[-1].id in position
-                and state is not None
-                and position[state.message_id] <= reach
-            ):
-                sent = last.past_prompt
-        if sent is not None:
-            reason = "the reader asked for it, on from the last call's request"
-        else:
+        if mode is SupervisorMode.FULL:
             try:
-                sent = assemble(app, story_id, window, up_to)
+                # A story's first message had no request of the play's.
+                sent = assemble(app, story_id, window, chain[:at] or up_to)
             except assembler.ContextOverflowError:
                 return None
-            reason = "the reader asked for it, the story assembled again"
-        job = self._build_supervisor_job(story_id, writing, sent, up_to, window)
+        job = self._build_supervisor_job(story_id, writing, sent, up_to, window, mode=mode)
+        reason = f"the reader asked for it, reading {mode.value}"
         return None if job is None else self._submit(job, reason=reason)
 
     def answer_review_question(
@@ -311,7 +297,7 @@ class AgentOrchestrator:
         the engine itself — or the next request cannot be built; a pass
         that asked no model has nothing to weigh."""
         app = self._app
-        closed = result.status is ExtractorStatus.CLOSED
+        closed = result.status is ExtractorStatus.DONE
         if not (closed or result.asked):
             return None
         writing = app._model(ModelRole.WRITING)
@@ -341,7 +327,7 @@ class AgentOrchestrator:
     ) -> "_OrchestratorDecision | None":
         """A review that stored a state has its job kept as the story's last
         — the input an answer asks again with; nothing follows it yet."""
-        if result.status is SupervisorStatus.STORED:
+        if result.status is SupervisorStatus.DONE:
             self._memory.supervisor_jobs[job.story_id] = job
         return None
 
@@ -431,38 +417,79 @@ class AgentOrchestrator:
     def _build_supervisor_job(
         self,
         story_id: int,
-        model: ModelRef,
-        sent: AssembledPrompt,
+        turn_model: ModelRef,
+        play_request: AssembledPrompt | None,
         chain: Sequence[Message],
         context_window: int | None,
+        *,
+        mode: SupervisorMode | None = None,
     ) -> SupervisorJob | None:
-        """The supervisor's job for a turn that just ended on `model`:
-        `sent` the last request it sent, `chain` the story's rows as they
-        stand, and the thinking level the request went out at. None where
-        the story has no supervisor that way: the setting off, or the story
-        on the text wire, whose one text has no message for a question."""
+        """The supervisor's job for a turn that just ended on `turn_model`:
+        `play_request` the last request it sent, `chain` the story's rows as
+        they stand. The review reads the story as `mode` says, else as
+        `_supervisor_mode` decides: the whole of it over `play_request`, on
+        `turn_model`; its last messages on the story's own model where it
+        has one, else on `turn_model` — each at its model's thinking level,
+        and held to the turn's window on `turn_model`. None where the
+        story's supervisor is off, and for a review of the whole story with
+        no request to go on from."""
         app = self._app
         settings = settings_of(app, story_id)
-        if settings.supervisor_mode is not SupervisorMode.FULL:
+        if not settings.supervisor.enabled:
             return None
-        if (
-            settings.layout.completion_type(app._model_facts().can_complete_text)
-            is not CompletionType.CHAT
-        ):
+        mode = mode or self._supervisor_mode(settings, turn_model)
+        is_full_mode = mode is SupervisorMode.FULL
+        if is_full_mode and play_request is None:
             return None
-        limit = app._config().context_limit
+        supervisor_model = turn_model if is_full_mode else settings.supervisor.model or turn_model
+        context_limit = app._config().context_limit
         return SupervisorJob(
-            provider=model.provider,
-            model=model.name,
-            thinking_level=app._model_settings(model.name).level,
+            provider=supervisor_model.provider,
+            model=supervisor_model.name,
+            thinking_level=app._model_settings(supervisor_model.name).level,
             story_id=story_id,
             messages=tuple(chain),
-            past_prompt=sent,
+            past_prompt=play_request if is_full_mode else None,
             known_names=self._known_names(story_id, chain),
             context_in_force=(
-                assembler.context_in_force(context_window, limit) if context_window else None
+                assembler.context_in_force(context_window, context_limit)
+                if context_window and supervisor_model == turn_model
+                else None
             ),
-            settings=self._supervisor_settings(settings),
+            settings=self._supervisor_settings(settings, mode),
+        )
+
+    def _supervisor_mode(self, settings: StorySettings, turn_model: ModelRef) -> SupervisorMode:
+        """How a review of a story played on `turn_model` reads it: its
+        last messages (TAIL) where the story's supervisor has a model of
+        its own; where `turn_model` is not served on this machine, since
+        the whole story sent again is billed again or waits on the network,
+        and a server that cannot say counts as remote; and on the text
+        wire, whose one text has no message to put the prompt in. The whole
+        story as the play sent it (FULL) otherwise."""
+        app = self._app
+        if settings.supervisor.model is not None:
+            return SupervisorMode.TAIL
+        client = app._providers.get(turn_model.provider)
+        if client is None or client.locality_of(turn_model.name) is not Locality.LOCAL:
+            return SupervisorMode.TAIL
+        completion_type = settings.layout.completion_type(app._model_facts().can_complete_text)
+        return (
+            SupervisorMode.FULL if completion_type is CompletionType.CHAT else SupervisorMode.TAIL
+        )
+
+    def _supervisor_settings(
+        self, settings: StorySettings, mode: SupervisorMode
+    ) -> SupervisorSettings:
+        """What the supervisor's call runs under for a story: what the
+        review reads of it (`mode`), what of its state it follows, and its
+        templates as prompts.toml stands, the rules included."""
+        prompts = self._app._prompts()
+        return SupervisorSettings(
+            mode=mode,
+            config=settings.supervisor.config,
+            full_template=prompts.supervisor_full_prompt,
+            tail_template=prompts.supervisor_tail_prompt,
         )
 
     def _known_names(self, story_id: int, chain: Sequence[Message]) -> tuple[str, ...]:
@@ -476,17 +503,6 @@ class AgentOrchestrator:
                 profile = library_cards.story_profile(character)
                 names += [character.name, profile.user if profile is not None else ""]
         return tuple(dict.fromkeys(name for name in names if name))
-
-    def _supervisor_settings(self, settings: StorySettings) -> SupervisorSettings:
-        """What the supervisor's call runs under for a story: what the story
-        has it read, and its templates as prompts.toml stands."""
-        prompts = self._app._prompts()
-        return SupervisorSettings(
-            mode=settings.supervisor_mode,
-            config=settings.supervisor.config,
-            full_template=prompts.supervisor_full_prompt,
-            rules_template=prompts.supervisor_rules_prompt,
-        )
 
     @property
     def _memory(self) -> "_OrchestratorMemory":

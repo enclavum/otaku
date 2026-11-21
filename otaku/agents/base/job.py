@@ -109,8 +109,8 @@ class AgentJobState(enum.Enum):
     wire holds. A pending job reads as running: a frontend waits on both
     alike."""
 
-    RUNNING = "running"
     DONE = "done"
+    RUNNING = "running"
     CANCELLED = "cancelled"  # stopped mid-way, or dropped before it ran
     FAILED = "failed"  # the report is a refusal, shown as any other
 

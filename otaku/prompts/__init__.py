@@ -7,7 +7,11 @@ the turn keeps the wording this file had when it played; `{{name}}` and
 `{{body}}` mark where the turn's own name and text slot in at wire time.
 Every template is written in otaku's subset of Handlebars (`templating`):
 a name in double braces, the blocks `{{#if}}`, `{{#unless}}` and
-`{{#each}}`; a single brace is text.
+`{{#each}}`; a single brace is text. A template may include a PARTIAL —
+a key of that kind, `supervisor_rules_partial` — by the key's name before
+its kind, `{{> supervisor_rules}}` (`templating.include`): the partial's
+text as the file has it, read in the same render as the template's. A
+partial includes none.
 The lore templates build the memory, and the supervisor's ask what a
 reply changed; `recap_header` carries the finished
 scene summaries back into the request, and `pinned_header` opens the
@@ -53,9 +57,14 @@ _HEADER = [
 ]
 
 
+# How a partial's key ends: the templates other templates include, by the
+# key's name before it.
+_PARTIAL = "_partial"
+
+
 def file_of(key: str) -> str:
     """The stem of `key`'s file: the key with its type — the word after
-    its last underscore, `framing`, `prompt` or `header` — moved first."""
+    its last underscore, `framing`, `prompt`, `header` or `partial` — moved first."""
     name, _, kind = key.rpartition("_")
     return f"{kind}_{name}"
 
@@ -85,7 +94,9 @@ class Prompts:
     uses, unless a comment says otherwise — and those it may read
     besides. `{{name}}` is what the command is about, and `{{body}}`
     decides where the turn's own text sits relative to the ((OOC:))
-    enclosure: dropping either silently changes what the model is told."""
+    enclosure: dropping either silently changes what the model is told.
+    Each template reads with its partials included, so what the code
+    reads is whole; the stub writes them as written."""
 
     me_framing: str = template("me_framing", "name", "body")
     you_framing: str = template("you_framing", "name", optional=("body",))
@@ -120,28 +131,38 @@ class Prompts:
     journal_history_prompt: str = template("journal_history_prompt", "name", "entries")
     # What the supervisor is asked after a reply (`agents.supervisor`), after
     # the story as the play sent it: the state as last tracked, the messages
-    # since, and the rules.
+    # since, and the rules — the split mark `{{*new_messages}}` where those
+    # messages go, as turns of their own, the text around it injected.
     supervisor_full_prompt: str = template(
-        "supervisor_full_prompt", "current_state", "new_messages", "rules"
+        "supervisor_full_prompt", "current_state", "new_messages"
     )
-    # The rules: what to report of the story's state — one text, whatever the
-    # model is shown to judge by — with the response's shape (`response_json`),
-    # the author's answers so far (`question`, `answer`), the author's items per
-    # tracker (`story_trackers`, `character_trackers`), the sections the story
-    # follows (`tracked.<section>`, each true or false), and the names to
-    # choose from (`cast`).
-    supervisor_rules_prompt: str = template(
-        "supervisor_rules_prompt",
+    # What the supervisor is asked in a request of its own, the story's last
+    # messages alone: the few messages before the state (`earlier_messages`,
+    # empty at the story's start), the state as last tracked, those since,
+    # and the rules — the split marks `{{*earlier_messages}}` and `{{*new_messages}}`
+    # where those messages go, as turns of their own, the text around them
+    # injected.
+    supervisor_tail_prompt: str = template(
+        "supervisor_tail_prompt", "current_state", "new_messages", optional=("earlier_messages",)
+    )
+    # The rules, a part of the supervisor's prompts rather than one of its own,
+    # each including it (`{{> supervisor_rules}}`): what to report of the
+    # story's state, whatever the model is shown to judge by — with the
+    # response's shape (`response_json`), the author's answers so far
+    # (`question`, `answer`), the author's items per tracker
+    # (`story_trackers`, `character_trackers`), the sections the story follows
+    # (`tracked.<section>`, each true or false), and the names to choose from
+    # (`cast`).
+    supervisor_rules_partial: str = template(
+        "supervisor_rules_partial",
         "clarifications",
         "response_json",
         optional=("story_trackers", "character_trackers", "tracked", "cast"),
     )
-    # The state the supervisor tracked, sent after the reply it tracked:
-    # `{{state}}` what of its record the narrator is told, `{{tracked}}` as the
-    # rules have it; empty, it is not sent.
-    supervisor_injection_prompt: str = template(
-        "supervisor_injection_prompt", optional=("state", "tracked")
-    )
+    # The state the supervisor tracked, framed for the narrator after the reply
+    # it tracked: `{{state}}` what of its record the narrator is told,
+    # `{{tracked}}` as the rules have it; empty, it is not sent.
+    state_framing: str = template("state_framing", optional=("state", "tracked"))
     # A library card written from its pictures, every one riding the request;
     # `{{name}}` the card's name, empty while it has none of its own yet, and
     # not required: a template may leave the naming to the model; nor is
@@ -171,8 +192,20 @@ class Prompts:
     # (`StorySettingEmulateTextCompletion`).
     emulate_text_completion_prompt: str = template("emulate_text_completion_prompt")
 
+    def __post_init__(self) -> None:
+        partials = {
+            f.name.removesuffix(_PARTIAL): getattr(self, f.name)
+            for f in fields(self)
+            if f.name.endswith(_PARTIAL)
+        }
+        for f in fields(self):
+            if not f.name.endswith(_PARTIAL):
+                whole = templating.include(getattr(self, f.name), partials)
+                object.__setattr__(self, f.name, whole)
 
-# Every built-in template, by key, in the order the stub writes them.
+
+# Every built-in template, by key, in the order the stub writes them — as
+# written, its partials' tags in it.
 DEFAULTS: Mapping[str, str] = MappingProxyType({f.name: str(f.default) for f in fields(Prompts)})
 # The names each key's template may read — None for any (`template`).
 PLACEHOLDERS: Mapping[str, frozenset[str] | None] = MappingProxyType(
@@ -183,9 +216,10 @@ PLACEHOLDERS: Mapping[str, frozenset[str] | None] = MappingProxyType(
 def load(path: Path) -> tuple[Prompts, list[str]]:
     """The templates, with the file's overrides applied over the
     built-ins, plus the warnings to show — a malformed file, an unknown
-    key, a malformed template or one missing a name it requires (ignored,
-    each with its sentence), and a name a template reads that nothing
-    fills (kept: it renders empty)."""
+    key, a malformed template, one missing a name it requires or a
+    partial its built-in includes (ignored, each with its sentence), and
+    a name a template reads that nothing fills (kept: it renders empty).
+    Each is held to its rules as written, a partial's names its own."""
     if not path.exists():
         return Prompts(), []
     warnings: list[str] = []
@@ -212,10 +246,20 @@ def load(path: Path) -> tuple[Prompts, list[str]]:
             warnings.append(f"{path.name}: {key} is malformed ({error}) — ignored.")
             continue
         used = templating.names(value)
-        missing = [p for p in needed if p not in used]
+        # a name the built-in has as a split mark is missing where it is none
+        split_at = templating.split_marks(DEFAULTS[key])
+        split_marks = templating.split_marks(value)
+        missing = [
+            "{{*" + p + "}}" if p in split_at else "{{" + p + "}}"
+            for p in needed
+            if p not in (split_marks if p in split_at else used)
+        ]
+        missing += [
+            "{{> " + name + "}}"
+            for name in sorted(templating.partials(DEFAULTS[key]) - templating.partials(value))
+        ]
         if missing:
-            listed = ", ".join("{{" + p + "}}" for p in missing)
-            warnings.append(f"{path.name}: {key} is missing {listed} — ignored.")
+            warnings.append(f"{path.name}: {key} is missing {', '.join(missing)} — ignored.")
             continue
         known = PLACEHOLDERS[key]
         unfilled = sorted(used - known) if known is not None else []

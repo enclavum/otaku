@@ -115,13 +115,8 @@ def pin_model(app: App, role: ModelRole, provider: str, name: str) -> str:
     (`settings.state.save`). Raises Refused for a provider that is not
     configured, a listed model not of the role's kind, and a pin that
     could not be saved."""
-    if provider not in app._providers.list():
-        raise NotFound(f"Unknown provider {provider!r}.")
     pin = _MODEL_PINS[role]
-    found = _listed(app, provider, name)
-    model = ModelRef(provider, found.name if found is not None else name)
-    if found is not None and pin.kind not in found.kinds:
-        raise Invalid(_NOT_OF_KIND[pin.kind].format(spec=model.spec))
+    model = listed_model(app, provider, name, pin.kind)
     if app._model(role) == model:
         return pin.pinned_already.format(spec=model.spec)
     app._update_state_config(models={**app._state_config().models, role: model.spec})
@@ -143,6 +138,20 @@ def unpin_model(app: App, role: ModelRole) -> str:
         models={held: spec for held, spec in saved.items() if held is not role}
     )
     return pin.unpinned
+
+
+def listed_model(app: App, provider: str, name: str, kind: ModelKind) -> ModelRef:
+    """The model a write names for a use of `kind`, as its provider lists
+    it (`_listed`), as given where it has not listed it — what a pin and
+    a story's own model are held to. Raises NotFound for a provider that
+    is not configured, and Invalid for a listed model not of `kind`."""
+    if provider not in app._providers.list():
+        raise NotFound(f"Unknown provider {provider!r}.")
+    found = _listed(app, provider, name)
+    model = ModelRef(provider, found.name if found is not None else name)
+    if found is not None and kind not in found.kinds:
+        raise Invalid(_NOT_OF_KIND[kind].format(spec=model.spec))
+    return model
 
 
 def _listed(app: App, provider: str, model: str) -> ModelInfo | None:

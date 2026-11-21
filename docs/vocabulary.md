@@ -61,3 +61,8 @@ updates this file in the same commit.
   summaries in between.
 - An injection is text the context carries besides the story. A tool
   call is an `otk-` block the model writes in its reply.
+- Every text otaku sends a model is a template in prompts.toml: a
+  prompt asks, a framing frames, a header heads, and a partial is a part
+  other templates include by name (`{{> supervisor_rules}}`). A split
+  mark is where a template is cut for what is no text
+  (`{{*new_messages}}`).
