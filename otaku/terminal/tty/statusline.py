@@ -257,7 +257,10 @@ class StatusLine:
     def _line(self, width: int, note: str) -> str:
         agents = self._agents()
         at_work = [name for name, agent in agents.items() if agent.state is AgentState.RUNNING]
-        return _render(agents["extractor"].message, self._right_part(width, at_work), width, note)
+        # the line of an agent at work, else the extractor's, held or failed
+        working = next((agents[name].message for name in at_work if agents[name].message), "")
+        line = working or agents["extractor"].message
+        return _render(line, self._right_part(width, at_work), width, note)
 
     def _right_part(self, width: int, at_work: list[str]) -> str:
         """The row's right, three cells set apart by vertical lines, both

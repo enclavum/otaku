@@ -194,6 +194,13 @@ _CONFIG_MIGRATIONS: list[Migration] = [
         + row("days = 7", "days of logs kept in logs/ (0 disables logging except for error logs)"),
         after="database",
     ),
+    # 0.11.0 — the dossier's States tab, hidden until asked.
+    ensure_key(
+        "terminal",
+        "show_states_tab",
+        row("show_states_tab = false", "show the States tab in a story's dossier"),
+        after="show_thinking",
+    ),
 ]
 
 # The prompt_cache row as the file spells it — ONE rendering, shared by

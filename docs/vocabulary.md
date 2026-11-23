@@ -13,6 +13,8 @@ updates this file in the same commit.
   representation (a schema); the rules are its services'.
 - The app holds no story. Each frontend holds the story it plays, and
   names the head it last saw on every write that moves it.
+- A picture's face is a square around its main face, found by the page —
+  the one frontend that shows pictures.
 
 ## The story
 
@@ -33,11 +35,12 @@ updates this file in the same commit.
 - A user call comes first: the runner gives way, stopping an agent's job
   on its engine and putting it back.
 - The orchestrator's hooks are called once something has happened — a
-  story hook for the story (a turn ended, the user idle), an agent hook
-  for a job's end; its direct agent calls are a service asking an agent
-  to act now.
-- A job may be deferred: it waits until the orchestrator releases it. A
-  pass a landed reply asks for is deferred until the user is idle.
+  story hook for the story (a turn ended, an undo), an agent hook for a
+  job's end; its direct agent calls are a service asking an agent to act
+  now.
+- A job may be deferred: it waits until its agent's timer releases it. A
+  pass a landed reply asks for is deferred until the user is idle; a
+  turn's review, for its delay.
 - The extractor agent extracts the story's lore; one act of extraction is
   a pass.
 - The supervisor agent tracks the story's state; one act of tracking is a
@@ -54,6 +57,9 @@ updates this file in the same commit.
   record.
 - A review may ask the author one question; the author's answer asks for
   the review again.
+- The author's edits of a state are its overrides, laid on its record
+  wherever it is read; the next review starts from the record they
+  make.
 
 ## The context
 

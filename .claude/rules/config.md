@@ -49,13 +49,15 @@ the terminal's `x`); one that is the writing model is not saved apart
 (`settings.state.save`), and `/app` carries no flag for it; a pinned
 model the engine no longer serves fails the pass and holds the status —
 never a quiet fall back to the writing model. Dictation has no model until one is pinned (the terminal
-picker's dictation view, `d`; the page's Dictation tab). Decisions have
+picker's dictation view, `d`; the page picker's Dictation role). Decisions have
 none until one is pinned either, through `api.app.update` alone: neither
 picker has a view for decision models. A role asks a
 kind of model (`providers.ModelKind`): a pin of the wrong kind is
 refused (`listed_model`). Every model but dictation's is moving into a
 story's settings, one model to a setting; the supervisor's is the first
-(`StorySettingSupervisor`'s `model`), held to what a pin is. A new
+(`StorySettingSupervisor`'s `model`), held to what a pin is — set by the
+page picker's Supervisor role and the terminal picker's `s`, there while
+a story is held. A new
 purpose is a model of the story's setting, never a role or a field of
 its own.
 

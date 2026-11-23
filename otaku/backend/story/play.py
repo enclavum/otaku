@@ -390,7 +390,9 @@ def _regenerate_events(
     else:
         kind = popped.kind if popped is not None else "dialogue"
     try:
-        yield from _reply_events(app, story_id, chain, reply_kind=kind, reply_speaker=speaker)
+        yield from _reply_events(
+            app, story_id, chain, reply_kind=kind, reply_speaker=speaker, is_regen=True
+        )
     finally:
         if popped is not None:
             head_after = app._store.stories.get_head(story_id)
@@ -404,6 +406,7 @@ def _reply_events(
     *,
     reply_kind: str,
     reply_speaker: Character | None,
+    is_regen: bool = False,
 ) -> Iterator[Event]:
     """Stream one completion for a story as `chain` holds it, yielding
     deltas, and record whatever arrived — on a clean end, a failure, and
@@ -414,7 +417,8 @@ def _reply_events(
     switch also ends on an ((OOC:)) turn yet wants an in-character
     answer. `reply_speaker` is the cast member the reply is spoken by,
     when the prompt named one (/you): stored on the reply row, where
-    extraction's own labeling is fill-only, so it stands."""
+    extraction's own labeling is fill-only, so it stands. `is_regen`:
+    the turn takes a reply again, which the agents are told at its end."""
     model = app._model(ModelRole.WRITING)
     client = app._client(model)
     if model is None or client is None:
@@ -425,9 +429,16 @@ def _reply_events(
     # A user call: no agent job starts on its engine while it lasts, and
     # one running there gives way first — a machine serves one request at
     # a time (`AgentRunner.give_way`).
-    with app._agents.give_way(model.provider, on_idle=app._on_idle):
+    with app._agents_runner.give_way(model.provider, on_idle=app._on_idle):
         yield from _answer_events(
-            app, story_id, chain, model, client, reply_kind=reply_kind, reply_speaker=reply_speaker
+            app,
+            story_id,
+            chain,
+            model,
+            client,
+            reply_kind=reply_kind,
+            reply_speaker=reply_speaker,
+            is_regen=is_regen,
         )
 
 
@@ -440,6 +451,7 @@ def _answer_events(
     *,
     reply_kind: str,
     reply_speaker: Character | None,
+    is_regen: bool,
 ) -> Iterator[Event]:
     """`_reply_events`' work on the model, inside its user call: the model
     loaded, the request assembled and streamed, what arrived recorded,
@@ -566,7 +578,14 @@ def _answer_events(
         # making them is filed, and the turn ends as it would have.
         try:
             AgentOrchestrator(app).on_turn_ended(
-                story_id, model, assembled, chain, context_window, clean=clean, landed=landed
+                story_id,
+                model,
+                assembled,
+                chain,
+                context_window,
+                clean=clean,
+                landed=landed,
+                is_regen=is_regen,
             )
         except Exception as e:
             app.record_crash(_TURN_END_JOBS, e)

@@ -57,7 +57,8 @@ supervisor's are switches, on until the story says otherwise (the
 class's own `enabled`), each gating its agent's automatic runs alone
 (`backend.story.agents`): a forced pass runs whatever the extractor's
 says. Beside its switch the supervisor's holds the model it asks, the
-story's own (`model`), the author's items for each tracker, one a line,
+story's own (`model`), the author's items for each tracker, parted by
+commas or lines,
 and a flag for each other section of the state it follows, all in one
 value (`sections`, `agents.supervisor.state`).
 
@@ -94,9 +95,14 @@ Every setting reaches a frontend as the same row, the interface's
 alike: its switch, and its values by name, each as it stands and, for
 a choice, what it is one of. A frontend draws the values it has a
 control and words for, and no other. A settings write moves no head, so
-it names none. Both Tools tabs keep one caption table, `_ABOUT`, in the
-same order and groups — `terminal/screens/dossier/tools.py` and
-`web/static/js/screens/tools.js`: change one, change both.
+it names none. The terminal's Agents & Tools tab and the page's Tools
+and Agents tabs keep one caption table, `_ABOUT`, in the same order, and
+the agents' own lines (`_INTRO`) — `terminal/screens/dossier/tools.py`
+and `web/static/js/screens/tools.js`: change one, change both. The
+page's tabs draw no groups: they are laid out as Scenes and Cast, an
+index and the setting picked read in full, where the setting's ruler
+moves its text — the Tools tab's margin drawing the request as a
+ladder, the Agents tab's the agent's facts.
 
 An injection setting's PROMPT is "prompt" on the backend and the wire,
 whatever a frontend calls it (the page's "Prompt", the terminal's

@@ -4,7 +4,7 @@ them, and what follows each job's end."""
 
 import threading
 import time
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from concurrent.futures import Future
 from dataclasses import dataclass, replace
 
@@ -15,7 +15,7 @@ from otaku.agents.extractor.job import (
     ExtractorResult,
     ExtractorStatus,
 )
-from otaku.agents.runner import WARM_UP
+from otaku.agents.runner import EXTRACTOR, SUPERVISOR, WARM_UP
 from otaku.agents.supervisor.job import (
     SupervisorClarification,
     SupervisorJob,
@@ -39,10 +39,11 @@ from otaku.store.schema import Message
 
 # The orchestrator's own column in the agents log.
 _SOURCE = "orchestrator"
-# Where a job's end that failed to be followed is filed in the error log,
-# and a user's idle that failed to be acted on.
+# Where a job's end that failed to be followed is filed in the error log.
 _FOLLOW_UP = "agents follow-up"
-_USER_IDLE = "user idle"
+# How long a turn's review waits before it may run, in seconds: a line
+# sent meanwhile cancels it, and the next turn's review covers both.
+_SUPERVISOR_DELAY = 3.0
 # The reader's longest lines the next turn's layout is weighed against
 # (`_is_next_prompt_different`): a line about as long as the longest of these.
 _RECENT_LINES = 20
@@ -50,7 +51,7 @@ _RECENT_LINES = 20
 
 class AgentOrchestrator:
     """Decides what the story's background agents do, and has the app's
-    runner (`App._agents`) do it — every job submitted with the reason it
+    runner (`App._agents_runner`) do it — every job submitted with the reason it
     is asked for, every decision written to the agents log under the
     orchestrator's name: ids, counts and reasons, never story text.
 
@@ -63,20 +64,31 @@ class AgentOrchestrator:
     Story hooks:
 
     - A turn begins — a line, a continue, a regenerate: every warm-up
-      not ended is cancelled (`on_turn_started`).
-    - A turn ends (`on_turn_ended`): clean, the supervisor where the
-      story has one, reading the whole story or its last messages
-      (`_supervisor_mode`), and the warm-up where the next prompt differs from
-      this one before its end and the story's warm-up is on; with a reply
+      not ended is cancelled, and the story's review not ended, waiting
+      or running (`on_turn_started`).
+    - A turn ends (`on_turn_ended`): clean and no regenerate, the
+      supervisor where the story has one, reading the whole story or its
+      last messages (`_supervisor_mode`), deferred until its delay is
+      over; clean, the warm-up where the next prompt differs from this
+      one before its end and the story's warm-up is on; with a reply
       landed, the extractor where extraction and the story's extractor
       are on, deferred until the user is idle.
-    - The user goes idle — quiet for `[lore_extraction] idle_seconds`,
-      its own clock says (`_UserIdle`): every deferred job is released
-      (`on_user_idle`).
     - The story moves back — an undo, a revert: its waiting jobs are
       dropped (`on_story_moved_back`).
     - The story is deleted: its jobs are dropped, waiting or running
       (`on_story_deleted`).
+
+    Agent timers — each agent that defers has its timer (`_AgentTimer`),
+    started whenever one of its jobs is deferred — submitted so, or put
+    back so by the runner after a user call — and releasing that agent's
+    alone:
+
+    - The user goes idle — quiet for `[lore_extraction] idle_seconds`
+      since a pass was last deferred: the extractor's deferred passes are
+      released (`on_extractor_due`).
+    - A review's delay is over — `_SUPERVISOR_DELAY` since one was last
+      deferred: the supervisor's deferred reviews are released
+      (`on_supervisor_due`).
 
     Direct agent calls:
 
@@ -108,13 +120,17 @@ class AgentOrchestrator:
 
     def on_turn_started(self, story_id: int) -> None:
         """A turn is submitted: every warm-up not ended is cancelled,
-        waiting or running. The turn's own request is what the engine
+        waiting or running — the turn's own request is what the engine
         reads next, and a warm-up sent after it would push it out for an
-        older prefix."""
-        runner = self._app._agents
+        older prefix — and so is the story's review: the turn's own review
+        covers its messages."""
+        runner = self._app._agents_runner
         cancelled = sum(future.cancel() for future in runner.unfinished(WARM_UP))
         if cancelled:
             self._record(f"cancels {cancelled} {WARM_UP} job(s): a turn began (story {story_id})")
+        review = runner.future(SUPERVISOR, story_id)
+        if review is not None and review.cancel():
+            self._record(f"cancels {SUPERVISOR} ({review.job.label}): a turn began")
 
     def on_turn_ended(
         self,
@@ -126,59 +142,92 @@ class AgentOrchestrator:
         *,
         clean: bool,
         landed: bool,
+        is_regen: bool,
     ) -> None:
         """Every agent job a turn calls for, submitted at its end — which
-        of them runs first is the runner's. On a clean end, the
-        supervisor's, over the request the turn ended on (`sent`) and the
-        story's rows as they stand — a reply cut or failed is covered by
-        the next turn's call — and, where the story's warm-up is on, the
-        warm-up's where the next prompt differs from this one before its
-        end (`_is_next_prompt_different`). Wherever a reply landed, the
-        extractor's, where extraction and the story's extractor are on:
-        what landed is story. The window the turn was cut to is kept for a
-        warm-up after a pass."""
+        of them runs first is the runner's. On a clean end but a
+        regenerate's, the supervisor's, over the request the turn ended on
+        (`sent`) and the story's rows as they stand, waiting
+        `_SUPERVISOR_DELAY` — a reply cut, failed or taken again is covered
+        by the next turn's review. On a clean end, where the story's
+        warm-up is on, the warm-up's where the next prompt differs from
+        this one before its end (`_is_next_prompt_different`). Wherever a
+        reply landed, the extractor's, where extraction and the story's
+        extractor are on: what landed is story. The window the turn was
+        cut to is kept for a warm-up after a pass."""
         app = self._app
         settings = settings_of(app, story_id)
         self._memory.turn_windows[model] = context_window
-        if clean:
+        if clean and not is_regen:
             supervisor_job = self._build_supervisor_job(
                 story_id, model, sent, chain, context_window
             )
             if supervisor_job is not None:
-                self._submit(supervisor_job, reason="a turn ended clean")
-            if settings.warm_up.enabled and self._is_next_prompt_different(story_id, sent, chain):
-                warm_up = self._build_warm_up_job(story_id, context_window, chain)
-                if warm_up is not None:
-                    self._submit(
-                        warm_up,
-                        reason="the next request summarizes a scene the last one sent verbatim",
-                    )
+                self._submit(supervisor_job, reason="a turn ended clean", deferred=True)
+        if (
+            clean
+            and settings.warm_up.enabled
+            and self._is_next_prompt_different(story_id, sent, chain)
+        ):
+            warm_up = self._build_warm_up_job(story_id, context_window, chain)
+            if warm_up is not None:
+                self._submit(
+                    warm_up, reason="the next request summarizes a scene the last one sent verbatim"
+                )
         if landed and app._config().lore_enabled and settings.extractor.enabled:
             self._submit(
                 self._build_extractor_job(story_id), reason="a reply landed", deferred=True
             )
 
-    def on_user_idle(self) -> None:
-        """The user has been quiet for the idle time (`App.note_typing`,
-        `[lore_extraction] idle_seconds`): every job deferred until then
-        is released — a pass a landed reply asked for."""
-        released = self._app._agents.release()
-        if released:
-            self._record(f"releases {released} deferred job(s): the user is idle")
-
     def on_story_moved_back(self, story_id: int, *, reason: str) -> None:
         """The story moves back — `reason` says how: its waiting jobs are
         dropped, what they would cover gone; one running finishes."""
-        dropped = self._app._agents.drop_pending(story_id)
+        dropped = self._app._agents_runner.drop_pending(story_id)
         if dropped:
             self._record(f"drops {dropped} pending job(s) (story {story_id}): {reason}")
 
     def on_story_deleted(self, story_id: int) -> None:
         """The story is deleted: its jobs are dropped, waiting or running —
         what they would write has no story to go to."""
-        dropped = self._app._agents.drop_story(story_id)
+        dropped = self._app._agents_runner.drop_story(story_id)
         if dropped:
             self._record(f"drops {dropped} job(s) (story {story_id}): the story was deleted")
+
+    # ---------- agent timers ----------
+
+    def _timers(self) -> dict[str, "_AgentTimer"]:
+        """The timer of each agent that defers, by its name, made at the
+        first job deferred; an agent's is started as one of its jobs is
+        submitted deferred (`_submit`), and as the runner puts one back
+        after a user call (`on_put_back`)."""
+        memory = self._memory
+        if not memory.timers:
+            app = self._app
+            extractor_delay = app._config().idle_seconds
+            # fmt: off
+            timers = {
+                EXTRACTOR: _AgentTimer(app, EXTRACTOR, extractor_delay, self.on_extractor_due, reset_on_typing=True),
+                SUPERVISOR: _AgentTimer(app, SUPERVISOR, _SUPERVISOR_DELAY, self.on_supervisor_due, reset_on_typing=False),
+            }
+            # fmt: on
+            memory.timers = timers
+            app._agents_runner.on_put_back = lambda agent: timers[agent].start()
+        return memory.timers
+
+    def on_extractor_due(self) -> None:
+        """The user has been quiet for the idle time (`App.note_typing`,
+        `[lore_extraction] idle_seconds`): the extractor's deferred passes
+        are released — the ones landed replies asked for."""
+        released = self._app._agents_runner.release(EXTRACTOR)
+        if released:
+            self._record(f"releases {released} {EXTRACTOR} job(s): the user is idle")
+
+    def on_supervisor_due(self) -> None:
+        """A review's delay is over (`_SUPERVISOR_DELAY`): the supervisor's
+        deferred reviews are released."""
+        released = self._app._agents_runner.release(SUPERVISOR)
+        if released:
+            self._record(f"releases {released} {SUPERVISOR} job(s): the delay is over")
 
     # ---------- direct agent calls ----------
 
@@ -242,13 +291,13 @@ class AgentOrchestrator:
 
     def _submit(self, job: AgentJob, *, reason: str, deferred: bool = False) -> AgentJobFuture:
         """`job` handed to the runner — due at once, or, `deferred`, until
-        the user is idle (`on_user_idle`) — `reason` written beside it,
-        and its end followed on the app's thread."""
-        runner = self._app._agents
+        its agent's timer releases it (`_timers`) — `reason` written beside
+        it, and its end followed on the app's thread."""
+        runner = self._app._agents_runner
         self._record(f"submits {runner.name_of(job)} ({job.label}): {reason}")
-        if deferred:
-            self._user_idle()  # the runner starts it as it defers the job
         future = runner.submit(job, deferred=deferred)
+        if deferred:
+            self._timers()[runner.name_of(job)].start()
         future.add_done_callback(self._ended)
         return future
 
@@ -270,7 +319,7 @@ class AgentOrchestrator:
             decision = None
         if decision is None:
             return
-        runner = self._app._agents
+        runner = self._app._agents_runner
         after = f"after {runner.name_of(job)} ({job.label})"
         following = decision.job
         if following is None:
@@ -509,20 +558,9 @@ class AgentOrchestrator:
         """What the orchestrator remembers this launch."""
         return self._app._slot(_OrchestratorMemory)
 
-    def _user_idle(self) -> "_UserIdle":
-        """The clock that says when the user goes idle, made at the first
-        job deferred until then; the runner starts it whenever it defers
-        one (`on_deferred`) — at its submission, or put back after a user
-        call."""
-        memory = self._memory
-        if memory.user_idle is None:
-            memory.user_idle = _UserIdle(self._app)
-            self._app._agents.on_deferred = memory.user_idle.start
-        return memory.user_idle
-
     def _record(self, message: str) -> None:
         """One line of the agents log under the orchestrator's name."""
-        self._app._agents.note(_SOURCE, message)
+        self._app._agents_runner.note(_SOURCE, message)
 
 
 @dataclass(frozen=True)
@@ -538,38 +576,47 @@ class _OrchestratorDecision:
 class _OrchestratorMemory:
     """What the orchestrator remembers this launch (`App._slot`): by story
     id, the supervisor job that last stored the story's state — the input
-    an answer asks again with; and by the turns' model, the window its
-    last turn was cut to (None where the engine stated none) — what a
-    warm-up after a pass is cut to, the model perhaps unloaded by then;
-    and the clock that says when the user goes idle, once a job waits for
-    it (`_UserIdle`)."""
+    an answer asks again with; by the turns' model, the window its last
+    turn was cut to (None where the engine stated none) — what a warm-up
+    after a pass is cut to, the model perhaps unloaded by then; and by an
+    agent's name, the timer that releases its deferred jobs (`_AgentTimer`),
+    once a job is deferred."""
 
     def __init__(self) -> None:
         self.supervisor_jobs: dict[int, SupervisorJob] = {}
         self.turn_windows: dict[ModelRef, int | None] = {}
-        self.user_idle: _UserIdle | None = None
+        self.timers: dict[str, _AgentTimer] = {}
 
 
-class _UserIdle:
-    """When the user goes idle, timed for the orchestrator: `start` — a job
-    deferred until then — counts from now, and once the idle time has
-    passed since the later of that and the user's last keystroke
-    (`App.note_typing`), the story hook `on_user_idle` runs on the app's
-    thread, once until the next start. A timer counts while it waits,
-    never a thread standing beside the app."""
+class _AgentTimer:
+    """The deferred jobs of the agent named `agent` released in time, for
+    the orchestrator: `start` — one of them deferred — counts from now,
+    started over by each keystroke of the user's (`App.note_typing`) where
+    `reset_on_typing`, and once `seconds` have passed, `hook` runs on the
+    app's thread (filed as "<agent> due" in the error log where it
+    fails), once until the next start. A `threading.Timer` counts while it
+    waits, never a thread standing beside the app."""
 
-    def __init__(self, app: App) -> None:
+    def __init__(
+        self,
+        app: App,
+        agent: str,
+        seconds: float,
+        hook: Callable[[], None],
+        *,
+        reset_on_typing: bool,
+    ) -> None:
         self._app = app
-        # Read once, on the app's thread: `start` also comes from the
-        # runner's, where the app's files are not read.
-        self._seconds = app._config().idle_seconds
+        self._seconds = seconds
+        self._hook = hook
+        self._context = f"{agent} due"
+        self._reset_on_typing = reset_on_typing
         self._lock = threading.Lock()
         self._started_at: float | None = None  # None: nothing waits
         self._timer: threading.Timer | None = None
 
     def start(self) -> None:
-        """A job waits for the user to go idle: count from now. Any
-        thread."""
+        """A job is deferred: count from now. Any thread."""
         with self._lock:
             self._started_at = time.monotonic()
             if self._timer is None:
@@ -577,21 +624,24 @@ class _UserIdle:
 
     def _count(self, seconds: float) -> None:
         """Look again in `seconds`. Under the lock."""
-        self._timer = threading.Timer(seconds, self._looked)
+        self._timer = threading.Timer(seconds, self._on_timer)
         self._timer.daemon = True
         self._timer.start()
 
-    def _looked(self) -> None:
-        """On the timer's thread: the user idle — the hook posted to the
-        app's thread — or, typed meanwhile, counted on for what is left."""
+    def _on_timer(self) -> None:
+        """On the timer's thread: the time is up — the hook posted to the
+        app's thread — or, started again or typed meanwhile, counted on for
+        what is left."""
         with self._lock:
             self._timer = None
             if self._started_at is None:
                 return
-            quiet_since = max(self._started_at, self._app._typed_at)
-            left = quiet_since + self._seconds - time.monotonic()
+            since = self._started_at
+            if self._reset_on_typing:
+                since = max(since, self._app._typed_at)
+            left = since + self._seconds - time.monotonic()
             if left > 0:
                 self._count(left)
                 return
             self._started_at = None
-        self._app._run_nowait(AgentOrchestrator(self._app).on_user_idle, _USER_IDLE)
+        self._app._run_nowait(self._hook, self._context)

@@ -1,6 +1,6 @@
 /* Inside one story: the level-2 dossier — premise, messages, scenes,
    cast and tools as five tabs of one panel, the way a case file is
-   read. The Tools tab is `tools.js`, built from here.
+   read. The Tools and Agents tabs are `tools.js`, built from here.
 
    Scenes and cast are the same pane with the fields transposed: an
    index of one kind, a reading column at full measure, and the
@@ -54,7 +54,7 @@ import { facts, landed, resume, showContextUse } from "../play/shell.js";
 import { lineNodes } from "../play/transcript.js";
 import { addCharacter, cardFieldEditors, openCardWindow, pick } from "./characters.js";
 import { importCard } from "./transfer.js";
-import { buildTools } from "./tools.js";
+import { buildAgents, buildTools } from "./tools.js";
 
 /* What a premise may be read from: the two shapes a person keeps prose
    in, and nothing else. A file picker offers anything, and a `.png` read
@@ -74,7 +74,7 @@ const _PIN_PATH =
 /** Open the dossier — on the open story by default, or on `story` (a
     row of the browser's). `tab` is where it opens; `allStories` is where
     the back button goes when no story browser waits underneath. */
-export async function openStory({ story = null, tab = "messages", allStories } = {}) {
+export async function openStory({ story = null, tab = "messages", target = null, allStories } = {}) {
   const popup = popups.get("/story");
   /* ONE paint, after the read: the dialog appears already whole.
      Painting before the data flashed a half state every time: an
@@ -119,7 +119,7 @@ export async function openStory({ story = null, tab = "messages", allStories } =
     popup.close();
     if (!popups.get("/stories")?.open) allStories?.(subject.id);
   };
-  show(view, tab);
+  show(view, tab, target);
   if (!popup.open) popup.showModal();
 }
 
@@ -235,7 +235,8 @@ function show(view, tab, targetId = null) {
     if (tab === "messages") buildMessages(view, pane);
     else if (tab === "scenes") buildScenes(view, pane);
     else if (tab === "cast") buildCast(view, pane, targetId);
-    else if (tab === "tools") buildTools(view, pane, tabNote);
+    else if (tab === "tools") buildTools(view, pane, tabNote, targetId);
+    else if (tab === "agents") buildAgents(view, pane, tabNote, targetId);
     else buildPremise(view, pane);
     return;
   }

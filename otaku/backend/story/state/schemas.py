@@ -6,19 +6,25 @@ from datetime import datetime
 from typing import Any
 
 from otaku.backend.base import Schema
+from otaku.store.pictures import CardPicture
 
 
 class StoryState(Schema):
-    """A story's state as it stands: the message it stands at, the update
+    """A story's state at a message: the message it stands at, the update
     the review there reported — the changes it asked for and what came
-    in full, None where no model made the state — the record it made: the
-    JSON the supervisor holds there, every key of its schema
-    (`agents.supervisor.format`) — and when it was made, for display
-    alone."""
+    in full, None where no model made the state — the record: the JSON
+    the supervisor holds there, every key of its schema
+    (`agents.supervisor.format`), with the author's edits laid on — the
+    edits themselves (`overrides`, none where the author made none), who
+    is on its stage with the portrait of the card each is linked to
+    (`portraits`, None for none) and when it was last written, for
+    display alone."""
 
     message_id: int
     update: Mapping[str, Any] | None
     record: Mapping[str, Any]
+    overrides: Mapping[str, Any]
+    portraits: Mapping[str, CardPicture | None]
     updated_at: datetime
 
 

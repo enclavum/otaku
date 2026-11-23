@@ -13,6 +13,8 @@ panel naming what is still loading. The user can:
     - toggle load state with `l`/`u` (a confirm dialog, then a spinner)
     - pin lore extraction to the highlighted model with `x`, or on the
       model pinned, unpin it; executed at once, the mark the answer
+    - set the held story's supervisor to the highlighted model with `s`,
+      or on the model it asks, back to the writing one — the same way
     - switch the list to the dictation models with `d`, and back; there
       Enter pins dictation to the highlighted model, or on the model
       pinned unpins it, as `x` does extraction's, and `x` is gone
@@ -23,8 +25,9 @@ panel naming what is still loading. The user can:
     - press Esc to leave without picking.
 
 Loaded models render bold; not-loaded muted. The story's model reads
-"[ writing ]" against its figures and the one saved for extraction
-"[ extraction ]", both on a model that is both; among the dictation
+"[ writing ]" against its figures, the one saved for extraction
+"[ extraction ]" and the held story's supervisor's "[ supervisor ]", any
+of them together on a model that is more than one; among the dictation
 models, the one saved for dictation reads "[ dictation ]". The cursor
 restores to the last-used model on open. A provider without load/unload serves its models
 statically: they all show as loaded, Enter picks them directly, and the
@@ -111,25 +114,23 @@ class ModelPicker(ModelList, ProviderPanel):
             # supports them.
             if self.filtered and self.filtered[self.cursor].can_manage:
                 segments += ["l load", "u unload"]
-            pinned = api_app.specs(self.api)[1]
-            on = self.filtered[self.cursor].full_spec if self.filtered else None
             if self.view is ModelKind.COMPLETION:
-                if on is not None:
-                    # On the model pinned for extraction, the way back to
-                    # the story's model; on any other, the pin.
-                    if on == pinned.get(ModelRole.EXTRACTION):
-                        segments.append("x unset extraction model")
-                    else:
-                        segments.append("x use for extraction")
-                segments += ["d dictation models", "enter select"]
+                # each key sets its role to the model, or unsets it on the
+                # model the role asks — the supervisor's while a story is held
+                segments.append("x extractor")
+                if self.story_id is not None:
+                    segments.append("s supervisor")
+                segments.append("d dictation")
             else:
+                pinned = api_app.specs(self.api)[1]
+                on = self.filtered[self.cursor].full_spec if self.filtered else None
                 segments.append("d models")
                 if on is not None:
                     if on == pinned.get(ModelRole.DICTATION):
                         segments.append("enter unset dictation model")
                     else:
                         segments.append("enter use for dictation")
-            segments += ["tab providers", "esc quit"]
+                segments += ["tab providers", "esc quit"]
             txt = " " + " · ".join(segments)
         return [("class:help", txt)]
 
@@ -222,6 +223,8 @@ class ModelPicker(ModelList, ProviderPanel):
             self._request_unload()
         elif key == "x" and self.view is ModelKind.COMPLETION:
             self._toggle_pin(ModelRole.EXTRACTION)
+        elif key == "s" and self.view is ModelKind.COMPLETION:
+            self._toggle_supervisor()
         elif key == "d":
             self._switch_view()
 
@@ -436,7 +439,7 @@ class ModelPicker(ModelList, ProviderPanel):
         return self._finish_application(root, bindings, _style(), floats=[dialog])
 
 
-def pick(api: Api, initial_spec: str | None = None) -> str | None:
+def pick(api: Api, initial_spec: str | None = None, story_id: int | None = None) -> str | None:
     """Show the picker; a confirmed choice is EXECUTED here
     (the settings' model — the screens' one ownership rule) and
     the switch notice returned; None when the user leaves without
@@ -463,6 +466,7 @@ def pick(api: Api, initial_spec: str | None = None) -> str | None:
         # section has nothing to ask and would spend a thread learning it.
         fetch=sorted(provider.id for provider in listing.providers if provider.configured),
         connected=set(),
+        story_id=story_id,
     )
     return picker.run()
 

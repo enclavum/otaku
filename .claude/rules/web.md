@@ -81,6 +81,15 @@ through it too.
 - **A file added under `otaku/web/static/`** while otaku runs is served
   only after a restart (the asset table is listed at import); an edit
   needs none.
+- **What the page vendors** lives in `static/vendor/<name>-<version>/`,
+  unmodified, beside a LICENSE saying where it came from; the asset
+  table lists its modules, WebAssembly and models and lets the browser
+  keep them, so a new version is a new folder. Loaded where it is used,
+  never at the page's load.
+- **A picture's face is the page's** (`js/kit/faces.js`): the terminal
+  shows no pictures, so where a face stands is found here, by the
+  vendored anime face detector on onnxruntime-web — drawn faces and
+  photographed alike — and never asked of the backend.
 - **`otaku/web/api.yaml`** is updated by any change to `ROUTES`,
   `STREAMS` or a path the server holds, in the same commit, its
   `info.version` set to the app version the surface last changed in;

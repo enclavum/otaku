@@ -1,9 +1,9 @@
 """Schema step 16: what a version-15 database becomes.
 
 One table arrives, `states`: the story's state at a message, as the
-supervisor made it — the update the model reported about the message
-and the record of the state it makes — and the index its story is read
-by. Nothing that exists is rewritten, and no row is made: a story played
+supervisor made it — the update the model reported about the message,
+the record of the state it makes and the author's edits laid on it —
+and the index its story is read by. Nothing that exists is rewritten, and no row is made: a story played
 before has no state until the supervisor makes one.
 """
 
@@ -17,6 +17,7 @@ _V16_STATES = """CREATE TABLE states (
     message_id INTEGER NOT NULL UNIQUE,  -- the message the state stands at
     "update"   BLOB,                     -- what the model reported about the message, as JSON, sealed; NULL where no model did
     record     BLOB NOT NULL,            -- the story's state at the message, as JSON, sealed
+    overrides  BLOB,                     -- the author's edits laid on the record, as JSON, sealed; NULL where none
     provider   TEXT,                     -- who made the row
     model      TEXT,
     created_at TEXT NOT NULL,

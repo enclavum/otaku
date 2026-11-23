@@ -141,6 +141,21 @@ const ROUTES = {
   "GET /api/stories/{story}/settings/{setting}": (p) => store.storySetting(num(p.story), p.setting),
   "PATCH /api/stories/{story}/settings/{setting}": (p, q, b) =>
     changed(store.updateStorySetting(num(p.story), p.setting, settingFields(b))),
+  "GET /api/stories/{story}/state": (p) => store.storyState(num(p.story), null),
+  "GET /api/stories/{story}/messages/{message}/state": (p) => store.storyState(num(p.story), num(p.message)),
+  "PATCH /api/stories/{story}/messages/{message}/state/overrides": (p) =>
+    changed(store.updateState(num(p.story), num(p.message))),
+  "DELETE /api/stories/{story}/messages/{message}/state/overrides": (p) =>
+    changed(store.updateState(num(p.story), num(p.message))),
+  "POST /api/stories/{story}/review": (p, q, b) => {
+    const story = num(p.story);
+    if (b.mode != null && b.mode !== "full" && b.mode !== "tail") {
+      throw new Fault(400, `ValueError: '${b.mode}' is not a valid SupervisorMode`);
+    }
+    return accepted(store.startReview(story, integer(b, "message_id")), `/api/stories/${story}/review`);
+  },
+  "GET /api/stories/{story}/review": (p) => store.review(num(p.story)),
+  "DELETE /api/stories/{story}/review": (p) => changed(store.stopReview(num(p.story))),
   "GET /api/stories/{story}/context": (p) => store.context(num(p.story)),
   "GET /api/stories/{story}/context/fill": (p) => store.fill(num(p.story)),
   "POST /api/stories/{story}/cards": (p, q, b, ask) => card(num(p.story), q, b, ask),

@@ -13,6 +13,7 @@ requests` unlocks the way the app does; `otaku uninstall` purges).
 """
 
 import contextlib
+import re
 import shutil
 from collections.abc import Callable
 from dataclasses import replace
@@ -55,6 +56,11 @@ from otaku.store import Store, is_encrypted
 
 # The error log's days while `[logs] days = 0` has the other logs off.
 _ERROR_LOG_DAYS = 7
+
+# A version as PEP 440 spells a release or a pre-release of one:
+# 0.11.0, 0.11.0a1, 0.11.0b2, 0.11.0rc1.
+_VERSION = re.compile(r"(\d+)\.(\d+)\.(\d+)(?:(a|b|rc)(\d+))?")
+_PRE_RELEASES = ("a", "b", "rc")
 
 # What a launch says of a model pinned for a role whose provider is no
 # longer configured, the pin dropped.
@@ -272,15 +278,23 @@ def purge(root: str | Path | None = None) -> Path:
 
 def _newer_version(latest_version: str) -> str:
     """`latest_version` where it is a later version than this otaku's,
-    compared number by number — 0.10.0 is later than 0.9.0; "" otherwise,
-    and where either is not plain numbers."""
-    theirs, ours = _version_numbers(latest_version), _version_numbers(__version__)
+    compared number by number — 0.10.0 is later than 0.9.0, and a release
+    later than its pre-releases: 0.11.0 than 0.11.0rc1; "" otherwise, and
+    where either is spelled otherwise (`_VERSION`)."""
+    theirs, ours = _version_key(latest_version), _version_key(__version__)
     return latest_version if theirs and ours and theirs > ours else ""
 
 
-def _version_numbers(version: str) -> tuple[int, ...]:
-    parts = version.split(".")
-    return tuple(int(part) for part in parts) if all(part.isdigit() for part in parts) else ()
+def _version_key(version: str) -> tuple[int, ...]:
+    """`version` as what orders it: its three numbers, then a pre-release
+    below the release — alpha, beta, rc, each by its number; () for one
+    spelled otherwise."""
+    found = _VERSION.fullmatch(version)
+    if found is None:
+        return ()
+    major, minor, patch, phase, number = found.groups()
+    pre = (0, _PRE_RELEASES.index(phase), int(number)) if phase else (1, 0, 0)
+    return (int(major), int(minor), int(patch), *pre)
 
 
 def _load_config(

@@ -8,9 +8,12 @@ its section's. A record makes the three scopes (`scope_in`, `scope_out`,
 `scope_prompt`), and an update applied to it the next record
 (`apply_update`): the update reports changes against the record, never
 the state over again. No section is named here but in special cases,
-each in its own function: the stage (`_stage_schema`, `_staged`) and the
-trackers, whose keys are the author's items (`_tracker_properties`). One
-not named yet is "unknown": never tracked, never renamed.
+each in its own function: the stage (`_stage_schema`, `_staged`), the
+trackers, whose keys are the author's items (`_tracker_properties`), and
+the day, counted by the model and corrected here (`_counted_day`). One
+not named yet is "unknown": never tracked, never renamed. The author's
+edits of a state are laid on its record wherever it is read
+(`apply_overrides`); the record stays as the review made it.
 """
 
 import json
@@ -43,8 +46,15 @@ _FULL = "full"
 # keyword, never sent to an engine either.
 _TITLE = "title"
 
-# What a key holds before anything is said of it, by its type.
-_EMPTY: Mapping[str, object] = {"string": "", "array": [], "boolean": False, "object": {}}
+# What a key holds before anything is said of it, by its type — as the
+# model is shown it (`_example`); a number not said reads as no value.
+_EMPTY: Mapping[str, object] = {
+    "string": "",
+    "array": [],
+    "boolean": False,
+    "object": {},
+    "integer": 0,
+}
 
 # ---------- the special cases' names ----------
 
@@ -56,10 +66,16 @@ _JOINED = "joined"
 # Who is on stage with no name yet, one or more: never tracked.
 _UNKNOWN = "unknown"
 
+# The day: the setting's count of the story's days, and whether a new one
+# has begun, which moves it.
+_SETTING = "setting"
+_DAY = "day"
+_NEW_DAY = "new_day"
+
 # The tracker sections: on while the author lists items for them, their
-# keys made each call — the story's an item each, the characters' one
+# keys made each call — the world's an item each, the characters' one
 # per character on stage, each holding the items.
-_STORY_TRACKERS = "story_trackers"
+_WORLD_TRACKERS = "world_trackers"
 _CHARACTER_TRACKERS = "character_trackers"
 
 # The question to the author, which a run hands back beside the state.
@@ -73,10 +89,15 @@ def _load() -> Mapping[str, Schema]:
     properties: Mapping[str, Schema] = json.loads(
         (folder / "schema.json").read_text(encoding="utf-8")
     )["properties"]
-    names = (_STORY_TRACKERS, _CHARACTER_TRACKERS, QUESTION, _STAGE)
+    names = (_WORLD_TRACKERS, _CHARACTER_TRACKERS, QUESTION, _STAGE, _SETTING)
     missing = [name for name in names if name not in properties]
-    stage = properties.get(_STAGE, {}).get("properties", {})
-    missing += [f"{_STAGE}.{key}" for key in (_ON_STAGE, _LEFT, _JOINED) if key not in stage]
+    inside = {
+        _STAGE: (_ON_STAGE, _LEFT, _JOINED),
+        _SETTING: (_DAY, _NEW_DAY),
+    }
+    for section, keys in inside.items():
+        held = properties.get(section, {}).get("properties", {})
+        missing += [f"{section}.{key}" for key in keys if key not in held]
     if missing:
         raise RuntimeError(f"format/schema.json lacks what the code names: {', '.join(missing)}")
     return properties
@@ -97,7 +118,7 @@ class StoryStateConfig:
     items for the two trackers, each on while it lists any."""
 
     sections: Mapping[str, bool] = field(default_factory=dict)
-    story_trackers: list[str] = field(default_factory=list)
+    world_trackers: list[str] = field(default_factory=list)
     character_trackers: list[str] = field(default_factory=list)
 
     @property
@@ -120,7 +141,7 @@ def section_title(section: str) -> str:
 def sections() -> tuple[str, ...]:
     """The sections a story switches on or off, in the schema's order:
     every one but the two trackers, which are on while they list items."""
-    trackers = (_STORY_TRACKERS, _CHARACTER_TRACKERS)
+    trackers = (_WORLD_TRACKERS, _CHARACTER_TRACKERS)
     return tuple(section for section in _SECTIONS if section not in trackers)
 
 
@@ -135,12 +156,16 @@ def outline() -> dict[str, tuple[str, ...] | None]:
     }
 
 
+def on_stage(record: Record) -> list[str]:
+    """Who is on the record's stage, as it names them, "unknown" too."""
+    return _texts(_mapping(record.get(_STAGE)).get(_ON_STAGE))
+
+
 def cast(record: Record, known: Sequence[str]) -> list[str]:
     """The names a call chooses from: those the story knows (`known`: its
     cards' characters and the player each was brought in for) and whoever
     is on the record's stage but "unknown", each once."""
-    on_stage = _named(_texts(_mapping(record.get(_STAGE)).get(_ON_STAGE)))
-    return _unique([*known, *on_stage])
+    return _unique([*known, *_named(on_stage(record))])
 
 
 # ---------- the scopes a record makes ----------
@@ -157,8 +182,9 @@ def scope_out(record: Record, config: StoryStateConfig) -> Schema:
     """The `out` keys the record makes, of the sections followed — a
     character tracker's from who is on its stage — as the JSON schema the
     supervisor's output is held to: a key requested in full required, one
-    requesting the delta optional, no other allowed."""
-    return _response_schema(_schemas(record, config, "out"))
+    requesting the delta optional — but a text the record holds empty,
+    required until it is given (`_response_schema`) — no other allowed."""
+    return _response_schema(_schemas(record, config, "out"), record)
 
 
 def scope_prompt(record: Record, config: StoryStateConfig) -> Record:
@@ -174,14 +200,30 @@ def scope_prompt(record: Record, config: StoryStateConfig) -> Record:
 def apply_update(record: Record, update: Record, config: StoryStateConfig) -> Record:
     """The record once `update` (`read_update`'s, requested of `record`)
     is applied: a `delta` key's value replacing what stands only where
-    it says something, a `full` one's always, and the stage's characters
-    moved (`_staged`). A key the update was not requested for is kept as
-    it stood — a character off stage, a section switched off, a key this
-    build does not know."""
+    it says something, a `full` one's always, the stage's characters
+    moved (`_staged`) and the day counted (`_counted_day`). A key the
+    update was not requested for is kept as it stood — a character off
+    stage, a section switched off, a key this build does not know."""
     applied = _merged(record, update, _schemas(record, config, "out"))
     if _STAGE in update:
         applied[_STAGE] = _staged(_mapping(record.get(_STAGE)), _mapping(update.get(_STAGE)))
+    if _SETTING in update:
+        before = _mapping(record.get(_SETTING)).get(_DAY)
+        day = _counted_day(before, _mapping(update.get(_SETTING)))
+        applied[_SETTING] = {**_mapping(applied.get(_SETTING)), _DAY: day}
     return applied
+
+
+def apply_overrides(record: Record, overrides: Record) -> dict[str, Any]:
+    """`record` with the author's `overrides` laid on (`_merge_patch`),
+    what every reader of a state reads."""
+    return _merge_patch(record, overrides)
+
+
+def merge_overrides(overrides: Record, patch: Record | None) -> dict[str, Any]:
+    """The author's `overrides` once `patch` is merged in (`_merge_patch`),
+    `null` taking one edit back. No patch at all takes every edit back."""
+    return _merge_patch(overrides, patch) if patch is not None else {}
 
 
 def read_update(text: str, schema: Schema) -> Record:
@@ -245,22 +287,42 @@ def _stage_schema(node: Schema, on_stage: Sequence[str]) -> Schema:
     return node
 
 
+def _counted_day(before: object, said: Record) -> int:
+    """The story's day once a response's setting says what moved on it —
+    the model's count corrected: a first state's as counted, 1 where it
+    counts none; then never back, on by at least one where a new day has
+    begun — further where the count goes further, a skip in time — and
+    where it stood otherwise, whatever the count."""
+    previous, counted = _whole(before), _whole(said.get(_DAY))
+    counted = counted if counted is not None and counted >= 1 else None
+    if previous is None or previous < 1:
+        return counted or 1
+    if said.get(_NEW_DAY) is not True:
+        return previous
+    return max(previous + 1, counted or 0)
+
+
 def _staged(stage: Record, said: Record) -> dict[str, Any]:
     """The stage once a response's says what moved on it: who is in the
     scene where it was asked whole; else who left taken off it and who
     joined added — each name once, in whatever case — and who left and
     joined as this response says, never kept from an earlier one."""
     left, joined = _texts(said.get(_LEFT)), _texts(said.get(_JOINED))
-    gone = {name.casefold() for name in left}
     before = _texts(said[_ON_STAGE] if _ON_STAGE in said else stage.get(_ON_STAGE))
-    staying = [name for name in before if name.casefold() not in gone]
-    return {**stage, _ON_STAGE: _unique([*staying, *joined]), _LEFT: left, _JOINED: joined}
+    return {**stage, _ON_STAGE: _moved(before, left, joined), _LEFT: left, _JOINED: joined}
+
+
+def _moved(on_stage: Sequence[str], left: Sequence[str], joined: Sequence[str]) -> list[str]:
+    """Who is on stage once `left` are taken off it and `joined` added —
+    each name once, in whatever case."""
+    gone = {name.casefold() for name in left}
+    return _unique([*(name for name in on_stage if name.casefold() not in gone), *joined])
 
 
 def _tracker_items(config: StoryStateConfig) -> dict[str, list[str]]:
     """The author's items by tracker section."""
     return {
-        _STORY_TRACKERS: config.story_trackers,
+        _WORLD_TRACKERS: config.world_trackers,
         _CHARACTER_TRACKERS: config.character_trackers,
     }
 
@@ -269,10 +331,10 @@ def _tracker_properties(
     section: str, items: Sequence[str], on_stage: Sequence[str]
 ) -> dict[str, Schema]:
     """The keys a tracker section has this call: a text per item for the
-    story's, and for the characters' one object of those per character
+    world's, and for the characters' one object of those per character
     on stage but "unknown"."""
     texts: dict[str, Schema] = {item: {"type": "string"} for item in items}
-    if section == _STORY_TRACKERS or not texts:
+    if section == _WORLD_TRACKERS or not texts:
         return texts
     return {name: {"type": "object", "properties": texts} for name in _named(on_stage)}
 
@@ -285,16 +347,16 @@ def _schemas(record: Record, config: StoryStateConfig, scope: str) -> dict[str, 
     of the sections followed — the stage's and a tracker's keys made, and
     the tracker left out while it has none — and every key no section
     holds."""
-    on_stage = _texts(_mapping(record.get(_STAGE)).get(_ON_STAGE))
+    present = on_stage(record)
     items = _tracker_items(config)
     called: dict[str, Schema] = {}
     for name, node in _PROPERTIES.items():
         if name in items:
-            made = _tracker_properties(name, items[name], on_stage)
+            made = _tracker_properties(name, items[name], present)
             if made:
                 called[name] = {**node, "properties": made}
         elif name == _STAGE and config.sections.get(name, False):
-            called[name] = _stage_schema(node, on_stage)
+            called[name] = _stage_schema(node, present)
         elif name not in _SECTIONS or config.sections.get(name, False):
             called[name] = node
     return _scoped(_inherited(called), scope)
@@ -336,22 +398,25 @@ def _scoped(properties: Mapping[str, Schema], scope: str) -> dict[str, Schema]:
     return kept
 
 
-def _response_schema(properties: Mapping[str, Schema]) -> dict[str, Any]:
+def _response_schema(properties: Mapping[str, Schema], record: Record) -> dict[str, Any]:
     """`properties` as the object an engine is sent: otaku's own keywords
     left out, no other key allowed, and a key requested in full required
     while one requesting the delta is not — left out where nothing
-    changed, so a quiet turn costs few tokens. An object requesting
-    neither is required while a key of its is."""
+    changed, so a quiet turn costs few tokens — but a text `record` holds
+    empty: a value never given has not "changed", so a model would leave
+    it out for good; required, it gives it a first time, and is asked for
+    its changes after. An object is required while a key of its is,
+    whatever it requests itself."""
     sent: dict[str, Any] = {}
     required: list[str] = []
     for name, node in properties.items():
-        own = node.get(_REQUEST)
         plain = {key: value for key, value in node.items() if key not in (_SCOPE, _REQUEST, _TITLE)}
-        needed = own == _FULL
+        value = record.get(name)
+        needed = node.get(_REQUEST) == _FULL or (node.get("type") == "string" and _is_empty(value))
         if node.get("type") == "object":
-            inner = _response_schema(node["properties"])
+            inner = _response_schema(node["properties"], _mapping(value))
             plain.update(inner)
-            needed = needed or (own is None and bool(inner["required"]))
+            needed = needed or bool(inner["required"])
         sent[name] = plain
         if needed:
             required.append(name)
@@ -365,12 +430,9 @@ def _response_schema(properties: Mapping[str, Schema]) -> dict[str, Any]:
 
 def _example(node: Schema) -> object:
     """What a key holds before anything is said of it, as the model is
-    shown it: empty of its type, a text with choices as its choices, an
-    object as its keys."""
+    shown it: empty of its type, an object as its keys."""
     if node.get("type") == "object":
         return {name: _example(inner) for name, inner in node["properties"].items()}
-    if "enum" in node:
-        return " | ".join(node["enum"])
     return _EMPTY.get(node.get("type", ""), "")
 
 
@@ -388,9 +450,8 @@ def _descriptions(node: Schema, path: str = "") -> list[tuple[str, str]]:
 
 def _filled(properties: Mapping[str, Schema], values: Record) -> dict[str, Any]:
     """`values` shaped by `properties`: each key's value where it is of the
-    key's type, and one of its choices where it has some — texts trimmed,
-    a list's empty texts left out — and the type's empty one where it is
-    not."""
+    key's type — texts trimmed, a list's empty texts left out — and the
+    type's empty one where it is not, no value for a number."""
     filled: dict[str, Any] = {}
     for name, node in properties.items():
         value = values.get(name)
@@ -401,9 +462,10 @@ def _filled(properties: Mapping[str, Schema], values: Record) -> dict[str, Any]:
             filled[name] = _texts(value)
         elif kind == "boolean":
             filled[name] = value if isinstance(value, bool) else False
+        elif kind == "integer":
+            filled[name] = _whole(value)
         else:
-            text = value.strip() if isinstance(value, str) else ""
-            filled[name] = text if text in node.get("enum", (text,)) else ""
+            filled[name] = value.strip() if isinstance(value, str) else ""
     return filled
 
 
@@ -419,6 +481,37 @@ def _merged(old: Record, new: Record, properties: Mapping[str, Schema]) -> dict[
         elif node.get(_REQUEST) == _FULL or not _is_empty(value):
             merged[name] = value
     return merged
+
+
+def _merge_patch(target: Record, patch: Record) -> dict[str, Any]:
+    """`target` once `patch` (a JSON Merge Patch, RFC 7396) is laid on: an
+    object's keys merged one by one, a value — a list whole — replacing
+    what stood, `null` taking a key out; an object left empty dropped."""
+    merged = dict(target)
+    for name, value in patch.items():
+        if value is None:
+            merged.pop(name, None)
+        elif isinstance(value, Mapping):
+            inner = _merge_patch(_mapping(merged.get(name)), value)
+            if inner:
+                merged[name] = inner
+            else:
+                merged.pop(name, None)
+        else:
+            merged[name] = value
+    return merged
+
+
+def _whole(value: object) -> int | None:
+    """`value` as a whole number — an integer, or a float with nothing after
+    its point — else None; never a boolean."""
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, int):
+        return value
+    if isinstance(value, float) and value.is_integer():
+        return int(value)
+    return None
 
 
 def _is_empty(value: object) -> bool:

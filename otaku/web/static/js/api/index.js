@@ -31,7 +31,9 @@ export const api = {
   stories: {
     ...story.stories,
     settings: story.settings,
-    messages: story.messages,
+    state: story.state,
+    review: story.review,
+    messages: { ...story.messages, state: { ...story.messageState, overrides: story.stateOverrides } },
     lore: story.lore,
     scenes: story.scenes,
     characters: story.characters,

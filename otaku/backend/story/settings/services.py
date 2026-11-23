@@ -19,13 +19,20 @@ A new setting is a subclass and a row in `StorySettings`; a new value of
 a setting, a line in its class's `values`.
 """
 
+import re
 from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from enum import Enum
 from pathlib import Path
 from typing import Any, ClassVar, Self
 
-from otaku.agents.supervisor.state import StoryStateConfig, scope_prompt, section_title, sections
+from otaku.agents.supervisor.state import (
+    StoryStateConfig,
+    apply_overrides,
+    scope_prompt,
+    section_title,
+    sections,
+)
 from otaku.backend.app.core.services import App
 from otaku.backend.app.models import services as domain_models
 from otaku.backend.app.models.services import CompletionType, ModelFacts
@@ -66,6 +73,9 @@ _TOOL_POSITIONS: tuple[InjectionPosition, ...] = (InjectionPosition(), *_REMINDE
 # the one the reader's newest line answers, else the one before it, else
 # the one before that, and no older.
 _MAX_STATE_LOOK_BACK = 3
+# What parts the author's items in a tracker's text: a comma, or a line
+# break.
+_ITEM_BREAK = re.compile(r"[,\n]")
 
 
 # ---------- the layout ----------
@@ -565,7 +575,7 @@ class StorySettingSupervisor(StorySetting):
     on until the story says otherwise; the model it asks, the story's own
     (`model`, a spec, "" for the one that wrote the reply), which has it
     read the story's last messages (`backend.story.agents`); the author's
-    items for the two trackers, one a line (`story_trackers`,
+    items for the two trackers, parted by commas or lines (`world_trackers`,
     `character_trackers`, "" for none); and a flag for every other
     section of the state it may follow, all in one value (`sections`,
     `agents.supervisor.state.sections`), every one on until the story
@@ -577,7 +587,7 @@ class StorySettingSupervisor(StorySetting):
     enabled = True
     values = (
         Text("model", label="Model"),
-        Text("story_trackers", label=section_title("story_trackers")),
+        Text("world_trackers", label=section_title("world_trackers")),
         Text("character_trackers", label=section_title("character_trackers")),
         Flags(
             "sections",
@@ -601,7 +611,7 @@ class StorySettingSupervisor(StorySetting):
         items for the two trackers."""
         return StoryStateConfig(
             sections=self.value("sections"),
-            story_trackers=self._items(self.value("story_trackers")),
+            world_trackers=self._items(self.value("world_trackers")),
             character_trackers=self._items(self.value("character_trackers")),
         )
 
@@ -621,7 +631,7 @@ class StorySettingSupervisor(StorySetting):
         for depth, at in enumerate(reversed(lines[-_MAX_STATE_LOOK_BACK:]), 1):
             state = store.states.get(chain[at - 1].id) if at else None
             if state is not None:
-                told = scope_prompt(state.record, config)
+                told = scope_prompt(apply_overrides(state.record, state.overrides), config)
                 if not told:
                     return None
                 text = render(template, state=told, tracked=config.tracked)
@@ -643,9 +653,11 @@ class StorySettingSupervisor(StorySetting):
 
     @staticmethod
     def _items(text: str) -> list[str]:
-        """The author's items in a tracker's text: one a line, trimmed, an
-        empty line and a second mention of one left out."""
-        return list(dict.fromkeys(line.strip() for line in text.splitlines() if line.strip()))
+        """The author's items in a tracker's text, parted by commas or line
+        breaks: each trimmed, an empty one and a second mention of one left
+        out."""
+        items = (item.strip() for item in _ITEM_BREAK.split(text))
+        return list(dict.fromkeys(item for item in items if item))
 
 
 class StorySettings:

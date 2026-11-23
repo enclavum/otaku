@@ -28,12 +28,16 @@ one agent alone needs lives in its class, never as a field or a branch
 of the runner's. Jobs run one at a time: a machine serves one request at
 a time.
 
-The app holds the runner (`App._agents`), and nothing in the backend
+The app holds the runner (`App._agents_runner`), and nothing in the backend
 touches an agent itself. What the agents do is decided in ONE place, the
 story's orchestrator (`backend.story.agents.AgentOrchestrator`), whose
 docstring is the decision table: its story hooks (`on_…`), called once
 something has happened — a turn begun or ended, an undo or a revert, a
-deletion; its direct agent calls, a service asking an agent to act now
+deletion; its agent timers, one per agent that defers, each started
+whenever one of that agent's jobs is deferred — submitted so, or put
+back so by the runner after a user call — and releasing that agent's
+alone once its time is up — the user gone idle, a review's
+delay over (whoever defers a job releases it); its direct agent calls, a service asking an agent to act now
 — a forced extraction pass, a forced review, the author's answer to a
 review's question; and its agent hooks, what follows a job's end, one
 agent triggering another, as a pass triggers the warm-up. Every job it submits has its

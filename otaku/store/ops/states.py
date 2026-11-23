@@ -1,11 +1,12 @@
 """The story's states: the supervisor's at each message — the update the
-model reported about it and the record of the story's state it makes
-(`store.schema.State`).
+model reported about it and the record of the story's state it makes —
+and the author's edits to lay on that record (`store.schema.State`).
 
 Derived, as the lore is, and current the same way: a state whose message
 was undone away is left out, and stands again once its message does.
-Both texts are JSON objects the store keeps whole, as given, and never
-reads into. `update` is a word of SQL's own, so every statement quotes
+The three texts are JSON objects the store keeps whole, as given, and
+never reads into: a review replaces the update and the record and keeps
+the edits. `update` is a word of SQL's own, so every statement quotes
 the column.
 """
 
@@ -25,7 +26,7 @@ class StateOps:
         """The state at `message_id`; None for a message with none."""
         # fmt: off
         row = self._db.conn.execute(
-            'SELECT id, message_id, "update", record, provider, model, updated_at FROM states WHERE message_id = ?',
+            'SELECT id, message_id, "update", record, overrides, provider, model, updated_at FROM states WHERE message_id = ?',
             (message_id,),
         ).fetchone()
         # fmt: on
@@ -59,6 +60,20 @@ class StateOps:
             # fmt: on
         return int(row[0])
 
+    def set_overrides(self, message_id: int, overrides: Mapping[str, Any]) -> bool:
+        """The author's edits of the state at `message_id`, replacing the
+        ones it had — none for an empty object. False where the message
+        has no state."""
+        sealed = self._db.seal(_dump(overrides)) if overrides else None
+        with self._db.conn as conn:
+            # fmt: off
+            changed = conn.execute(
+                "UPDATE states SET overrides = ?, updated_at = ? WHERE message_id = ?",
+                (sealed, self._db.now(), message_id),
+            ).rowcount
+            # fmt: on
+        return changed > 0
+
     def get_latest(self, story_id: int, message_ids: Sequence[int]) -> State | None:
         """The newest state among `message_ids` (the story's messages as
         of now) — the story's state as it stands, that one alone
@@ -76,12 +91,13 @@ class StateOps:
 
     def _state(self, row: Sequence[Any]) -> State:
         """A row as `get` selects it, unsealed."""
-        state_id, message_id, update, record, provider, model, updated_at = row
+        state_id, message_id, update, record, overrides, provider, model, updated_at = row
         return State(
             id=int(state_id),
             message_id=int(message_id),
             update=None if update is None else _load(self._db.unseal(update)),
             record=_load(self._db.unseal(record)),
+            overrides={} if overrides is None else _load(self._db.unseal(overrides)),
             provider=provider,
             model=model,
             updated_at=updated_at,

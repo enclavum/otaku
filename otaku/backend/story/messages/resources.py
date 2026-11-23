@@ -21,16 +21,23 @@ from __future__ import annotations
 
 from collections.abc import Iterator, Sequence
 
+from otaku.backend.app.core.services import App
 from otaku.backend.app.pictures.services import RawFile
 from otaku.backend.base import UNCHANGED, Changed, Resource, Unchanged, streams
 from otaku.backend.errors import Invalid
 from otaku.backend.story.messages import services as domain_messages
 from otaku.backend.story.messages.schemas import Message, PlayEvent, _as_message, as_events
+from otaku.backend.story.state.resources import MessageStateResource
 
 
 class MessagesResource(Resource):
     """/stories/{story}/messages — a story's messages, its current chain
-    or all of them; a line sent plays the story."""
+    or all of them; a line sent plays the story. The state at one is its
+    `state`."""
+
+    def __init__(self, app: App) -> None:
+        super().__init__(app)
+        self.state = MessageStateResource(app)
 
     def list(
         self, story_id: int, *, last: int | None = None, with_discarded: bool = False

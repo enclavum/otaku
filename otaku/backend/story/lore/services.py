@@ -123,7 +123,7 @@ def create_extraction(app: App, story_id: int) -> tuple[AgentJobStatus, str]:
     model to extract with."""
     if not app._store.stories.exists(story_id):
         raise NotFound(NO_SUCH_STORY)
-    newest = app._agents.future(EXTRACTOR, story_id)
+    newest = app._agents_runner.future(EXTRACTOR, story_id)
     if (
         newest is not None
         and not newest.done()
@@ -142,7 +142,7 @@ def get_extraction(app: App, story_id: int) -> AgentJobStatus:
     one, forced or automatic. Safe from any thread: a future is read
     without the app's. Raises NotFound where the story had none this
     launch."""
-    future = app._agents.future(EXTRACTOR, story_id)
+    future = app._agents_runner.future(EXTRACTOR, story_id)
     if future is None:
         raise NotFound("No pass was asked for this story.")
     return status_of(future, _pass_report)
@@ -153,7 +153,7 @@ def delete_extraction(app: App, story_id: int) -> str:
     already-closed scenes stay — and the sentence that says so. Refused
     where none is waiting or running: a pass can finish between the
     asking and this."""
-    future = app._agents.future(EXTRACTOR, story_id)
+    future = app._agents_runner.future(EXTRACTOR, story_id)
     if future is None or future.done():
         raise Conflict("No pass is running.")
     if not future.cancel():
@@ -467,7 +467,7 @@ def _ensure_cast_idle(app: App, story_id: int) -> None:
     """A pass resolves names against the cast it read at its start and
     writes each row alone, so a row removed under it would fail a scene
     half-written: the cast is not rewritten while one runs."""
-    if app._agents.running_story_id(EXTRACTOR) == story_id:
+    if app._agents_runner.running_story_id(EXTRACTOR) == story_id:
         raise Conflict("An extraction pass is running — try again when it lands.")
 
 

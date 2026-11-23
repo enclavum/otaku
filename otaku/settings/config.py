@@ -36,6 +36,8 @@ class TerminalSettings:
     # Whether the chat prints a reply's thinking as it streams, or only
     # how long it took (`/set show_thinking`).
     show_thinking: bool = False
+    # Whether the dossier shows its States tab.
+    show_states_tab: bool = False
     # Whether the chat serves the web interface beside it, at `[web]`'s
     # address (`/set serve`).
     serve: bool = False
@@ -81,6 +83,7 @@ class Config:
     dialogue_color: str = "auto"
     dialogue_bold: bool = False
     show_thinking: bool = False
+    show_states_tab: bool = False
     serve: bool = False
     # [web]
     web_host: str = "localhost"
@@ -122,6 +125,7 @@ class Config:
             row(f"dialogue_color = {toml_scalar(self.dialogue_color)}", 'spoken lines: "auto" fits the background; a color name ("cyan") or #rrggbb'),
             row(f"dialogue_bold = {toml_scalar(self.dialogue_bold)}", "also bold the spoken lines"),
             row(f"show_thinking = {toml_scalar(self.show_thinking)}", "print the model's thinking as it streams (/set show_thinking)"),
+            row(f"show_states_tab = {toml_scalar(self.show_states_tab)}", "show the States tab in a story's dossier"),
             row(f"serve = {toml_scalar(self.serve)}", "the terminal UI also serves the web interface while it runs (/set serve)"),
             "",
             "[web]",
@@ -186,6 +190,7 @@ class Config:
             show_banner=self.show_banner,
             notification_sound=self.notification_sound,
             show_thinking=self.show_thinking,
+            show_states_tab=self.show_states_tab,
             serve=self.serve,
         )
 
@@ -229,6 +234,7 @@ def load(path: Path) -> Config:
             dialogue_color=str(terminal.get("dialogue_color", "auto")),
             dialogue_bold=bool(terminal.get("dialogue_bold", False)),
             show_thinking=bool(terminal.get("show_thinking", False)),
+            show_states_tab=bool(terminal.get("show_states_tab", False)),
             serve=bool(terminal.get("serve", False)),
             web_host=str(web.get("host", "localhost")),
             # Clamped to the range a socket accepts, 0 excluded: a port

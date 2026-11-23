@@ -2,9 +2,9 @@
 
 Once a reply has landed the model is asked what the messages since the
 story's newest state changed, in the shape the state's schema gives it
-(`state`); its update, applied to that state's record, is stored at the
-newest message (`store.states`), its empty values left out, with the
-record it makes.
+(`state`); its update, applied to that state's record with the author's
+edits laid on (`state.apply_overrides`), is stored at the newest message
+(`store.states`), its empty values left out, with the record it makes.
 
 The prompt is a template cut at its split marks (`templating.split`):
 its texts go as the reader's injected turns, and at each split mark the
@@ -45,6 +45,7 @@ from otaku.agents.supervisor.state import (
     QUESTION,
     Record,
     Schema,
+    apply_overrides,
     apply_update,
     cast,
     pruned,
@@ -122,14 +123,17 @@ class SupervisorRun:
         """The review at the newest row of the job's chain, against the
         newest state on the chain before it — a review asked again
         replaces its own earlier answer — over every message since. Its
-        answer, applied to that state's record, is stored at the newest
+        answer, applied to that state's record as the author's edits leave
+        it, is stored at the newest
         row with the author's answers it was given. Nothing is stored where
         nothing was played since, the prompt does not fit, the model is not
         loaded, the call gave way, or it failed."""
         job, settings = self._job, self._job.settings
         chain = [row for row in job.messages if row.id]
         latest = self._store.states.get_latest(job.story_id, [row.id for row in chain[:-1]])
-        record: Record = latest.record if latest is not None else {}
+        record: Record = (
+            apply_overrides(latest.record, latest.overrides) if latest is not None else {}
+        )
         if latest is not None:
             at = next(i for i, row in enumerate(chain) if row.id == latest.message_id)
             new = chain[at + 1 :]
@@ -143,7 +147,7 @@ class SupervisorRun:
             "clarifications": [asdict(pair) for pair in job.clarifications],
             "response_json": response_json(schema),
             "tracked": settings.config.tracked,
-            "story_trackers": settings.config.story_trackers,
+            "world_trackers": settings.config.world_trackers,
             "character_trackers": settings.config.character_trackers,
             "cast": cast(record, job.known_names),
         }

@@ -1,9 +1,9 @@
 """What may be served, as a CLOSED table: a request path is looked up
 here and never joined onto a directory, so nothing composes its way to
 `configs/providers.toml`. That is a property of the LOOKUP, not of who
-wrote the list — the two families that grow, the page's scripts and its
-typefaces, are listed from the package at import, so adding one is one
-file and no row. Every packaged byte is read per request, which is what
+wrote the list — the families that grow, the page's scripts, its
+typefaces and the files it vendors, are listed from the package at
+import, so adding one is one file and no row. Every packaged byte is read per request, which is what
 makes an edit visible without a restart. The reader's own files — their
 stylesheet, their typefaces — are looked up the same way against their
 directory in the home folder."""
@@ -26,6 +26,8 @@ JSON = "application/json; charset=utf-8"
 PROBLEM = "application/problem+json; charset=utf-8"
 WOFF2 = "font/woff2"
 MANIFEST = "application/manifest+json"
+WASM = "application/wasm"
+BINARY = "application/octet-stream"
 
 # A local page is never worth a stale byte; the fonts change about once
 # per Plex release and their names change with them.
@@ -72,6 +74,12 @@ def _packaged(*where: str, suffix: str) -> tuple[str, ...]:
 # The page's own modules and its typefaces, both taken from the package.
 SCRIPTS = ("app.js", *_packaged("js", suffix=".js"))
 FONTS = _packaged("fonts", suffix=".woff2")
+# What the page vendors, each in a folder named by its version — so a
+# browser may keep it, as it keeps a typeface: its modules, its
+# WebAssembly and its models.
+VENDOR_SCRIPTS = _packaged("vendor", suffix=".mjs")
+VENDOR_WASM = _packaged("vendor", suffix=".wasm")
+VENDOR_MODELS = _packaged("vendor", suffix=".onnx")
 
 # request path -> (packaged file, content type, cache policy). A path is
 # LOOKED UP here and never joined onto a directory, which is what keeps a
@@ -85,6 +93,9 @@ ASSETS: dict[str, tuple[str, str, str]] = {
     "/manifest.webmanifest": ("manifest.webmanifest", MANIFEST, NO_STORE),
     **{f"/{name}": (name, JS, NO_STORE) for name in SCRIPTS},
     **{f"/{name}": (name, WOFF2, IMMUTABLE) for name in FONTS},
+    **{f"/{name}": (name, JS, IMMUTABLE) for name in VENDOR_SCRIPTS},
+    **{f"/{name}": (name, WASM, IMMUTABLE) for name in VENDOR_WASM},
+    **{f"/{name}": (name, BINARY, IMMUTABLE) for name in VENDOR_MODELS},
 }
 
 

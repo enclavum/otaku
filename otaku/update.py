@@ -41,10 +41,10 @@ MANUAL_COMMANDS = (
     "pip install --upgrade otaku",
 )
 
-# The version announced as current: otaku's own __init__.py at the tag the
-# maintainer moves to a release to announce it. Every installed otaku reads
-# this path, so the file keeps its place and its `__version__` line its
-# shape (`_VERSION_LINE`).
+# The version announced as current: the `stable` file of the GitHub release
+# named `update`, which `make stable` writes. Every installed otaku reads
+# this path, so the file keeps its place and its one line its shape
+# (`_VERSION_LINE`).
 _UPDATE_CHECK_URL = "https://github.com/enclavum/otaku/releases/download/update/stable"
 # For otaku's own tests, which run the real binary.
 _UPDATE_CHECK_URL_VAR = "OTAKU_UPDATE_URL"
@@ -106,9 +106,9 @@ def run(command: list[str]) -> int:
 
 
 def fetch_latest_version() -> str | None:
-    """The version announced as current — the `X.Y.Z` that otaku/__init__.py
-    names at the update check's tag — or None where it cannot be had: no
-    network, no tag yet, a file not in shape."""
+    """The version announced as current — the `X.Y.Z` the update check's
+    file holds — or None where it cannot be had: no network, no file yet,
+    a file not in shape."""
     url = os.environ.get(_UPDATE_CHECK_URL_VAR, "").strip() or _UPDATE_CHECK_URL
     try:
         reply = httpx.get(url, timeout=_ASK_SECONDS, follow_redirects=True)

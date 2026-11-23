@@ -1,4 +1,4 @@
-/* Dates and numbers as the page spells them — the row, preview and
+/* Dates, numbers and words as the page spells them — the row, preview and
    report spellings the screens share. Nothing here knows what otaku is. */
 
 /** The preview's fuller date: the weekday earns its place because a
@@ -22,6 +22,11 @@ export function ago(iso) {
 export function since(iso) {
   const worded = ago(iso);
   return worded === "just now" ? "now" : worded.replace(" ago", "");
+}
+
+/** `words` with their first letter capital. */
+export function capitalized(words) {
+  return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
 /** One line of a text, as much as the limit holds — for a row that cuts

@@ -47,9 +47,15 @@ class ModelPickerBase(ListScreen):
         *,
         fetch: list[str] | None = None,
         connected: set[str] | None = None,
+        story_id: int | None = None,
     ) -> None:
         super().__init__()
         self.api = api
+        # The story the chat holds, whose supervisor `s` sets the model of,
+        # and that model as "provider/name" ("" for the writing one).
+        self.story_id = story_id
+        self.supervisor_spec = ""
+        self._read_supervisor()
         # The panel vocabulary — captions, order, and where each runs —
         # from the backend's one source.
         self.providers = providers
@@ -116,6 +122,18 @@ class ModelPickerBase(ListScreen):
         # configured at all opens on the panel, without waiting for an
         # answer that is never coming.
         self._settle_side()
+
+    def _read_supervisor(self) -> None:
+        """The model the held story's supervisor asks, as its setting holds
+        it — "" for the writing one, or no story."""
+        if self.story_id is None:
+            return
+        try:
+            setting = self.api.stories.settings.get(self.story_id, "supervisor")
+        except Refused:
+            return
+        held = {value.name: value.value for value in setting.values}.get("model")
+        self.supervisor_spec = held if isinstance(held, str) else ""
 
     def run(self) -> str | None:
         # An empty screen still runs: the provider panel is the one door

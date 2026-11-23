@@ -62,11 +62,15 @@ class ModelList(ModelPickerBase):
 
     def _marks(self, entry: ModelEntry, story: str, pinned: dict[ModelRole, str]) -> str:
         """What the model is to the app in the view shown — "[ writing ]",
-        "[ extraction ]", or both, among the completion models; "[ dictation ]"
-        among the dictation ones — standing against the figures; "" for
-        none."""
+        "[ extraction ]", the story's "[ supervisor ]", any of them together,
+        among the completion models; "[ dictation ]" among the dictation
+        ones — standing against the figures; "" for none."""
         held = (
-            (("writing", story), ("extraction", pinned.get(ModelRole.EXTRACTION, "")))
+            (
+                ("writing", story),
+                ("extraction", pinned.get(ModelRole.EXTRACTION, "")),
+                ("supervisor", self.supervisor_spec),
+            )
             if self.view is ModelKind.COMPLETION
             else (("dictation", pinned.get(ModelRole.DICTATION, "")),)
         )
@@ -312,6 +316,26 @@ class ModelList(ModelPickerBase):
             ).notice
         except Refused as e:
             self.notice = str(e)
+
+    def _toggle_supervisor(self) -> None:
+        """`s` among the completion models: the held story's supervisor set
+        to ask the highlighted model, or — on the one it asks — back to the
+        writing model, through `backend.api` at once. The row's mark is the
+        answer; a refusal is kept in `notice`, drawn nowhere."""
+        if self.story_id is None or self.side != "models" or self.in_filter:
+            return
+        if self.confirming_action or not self.filtered:
+            return
+        entry = self.filtered[self.cursor]
+        spec = "" if entry.full_spec == self.supervisor_spec else entry.full_spec
+        try:
+            self.notice = self.api.stories.settings.update(
+                self.story_id, "supervisor", values={"model": spec}
+            ).notice
+        except Refused as e:
+            self.notice = str(e)
+            return
+        self._read_supervisor()
 
     def _switch_view(self) -> None:
         """`d`: the completion models for the dictation ones, or back — the

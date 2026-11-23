@@ -44,6 +44,32 @@ export const settings = {
   update: (story, name, fields) => patch(setting(story, name), fields),
 };
 
+// ---------- state ----------
+
+/* A story's state: as it stands; as it stood at a message — the newest
+   on the chain up to it — and the author's edits of that one, a merge
+   patch on the ones it had or all of them taken back; and the review
+   that makes it — run at a message now (202: polled, not streamed), read
+   until done, given up. */
+export const state = {
+  get: (story) => get(`/api/stories/${story}/state`),
+};
+
+export const messageState = {
+  get: (story, message) => get(`/api/stories/${story}/messages/${message}/state`),
+};
+
+export const stateOverrides = {
+  update: (story, message, edits) => patch(`/api/stories/${story}/messages/${message}/state/overrides`, edits),
+  delete: (story, message) => remove(`/api/stories/${story}/messages/${message}/state/overrides`),
+};
+
+export const review = {
+  create: (story, fields) => post(`/api/stories/${story}/review`, fields),
+  get: (story) => get(`/api/stories/${story}/review`),
+  delete: (story) => remove(`/api/stories/${story}/review`),
+};
+
 // ---------- messages ----------
 
 /* A story's messages: the chain — its `last` messages alone where a count

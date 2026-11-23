@@ -26,10 +26,11 @@ class Supervisor(Agent):
     policy = AgentPolicy(priority=1)
 
     def run(self, job: SupervisorJob, context: AgentRunContext) -> SupervisorResult:
-        """One review."""
+        """One review, said on the status line while it runs."""
         client = context.providers.get(job.provider)
         if client is None:
             raise ProviderError(f"Unknown provider {job.provider!r}.")
+        context.say("tracking the story's state…")
         result = SupervisorRun(
             context.store, client, job, cancel=context.cancelled, log=context.log
         ).run()

@@ -8,7 +8,7 @@ it a `- key = value` line cut to the column, a list's items sorted and
 joined, a character's tracker dotted, a blank line after each section,
 an empty line where a column lacks the key, and nothing of a key the
 schema does not hold. PageUp and PageDown page through the messages, a
-list's height at a time. `r` on a reply asks for a review there
+list's height at a time. `g` on a reply asks for a review there
 (`api.stories.review`), reading the whole story or its last messages,
 and, set to go on, one at every reply after it in turn, the cursor and
 the columns following; what the dialog was set to is kept while otaku
@@ -48,7 +48,7 @@ RULE_WIDTH = 1 + 1 + LEFT_MARGIN
 # method, each mode under its name, the checkbox, the buttons — OK, the
 # default, first — and the gap between them, its width fitting what it
 # asks inside its border and padding.
-_TRIGGER_TITLE = "Regenerate state"
+_TRIGGER_TITLE = "Generate state"
 _TRIGGER_ASK = "Trigger the supervisor to refresh the state."
 _TRIGGER_METHOD = "Method:"
 _TRIGGER_MODES = {SupervisorMode.FULL: "Full", SupervisorMode.TAIL: "Tail"}
@@ -176,14 +176,13 @@ class StatesTab(DossierBase):
 
     def _state_at(self, message_id: int) -> StoryState | None:
         """The state at a reply, read once and kept (`states`); None for a
-        reply with none."""
+        reply with none — the read answers the one before it then."""
         if message_id not in self.states:
             try:
-                self.states[message_id] = self.api.stories.state.get(
-                    self.story_id, message_id=message_id
-                )
+                found = self.api.stories.messages.state.get(self.story_id, message_id)
             except NotFound:
-                self.states[message_id] = None
+                found = None
+            self.states[message_id] = found if found and found.message_id == message_id else None
         return self.states[message_id]
 
     def _replies(self) -> list[int]:
@@ -193,7 +192,7 @@ class StatesTab(DossierBase):
     # ---------- the supervisor's dialog ----------
 
     def _request_trigger(self) -> None:
-        """r: the supervisor's dialog over the reply under the cursor, on
+        """g: the supervisor's dialog over the reply under the cursor, on
         its buttons — nothing on any other row."""
         if not self.state_rows or self.cursor not in self._replies():
             return
@@ -368,28 +367,38 @@ def state_table(
         has = [column is not None and name in column for column in columns]
         if keys is None:
             cells = tuple(
-                f"{name}: {_shown(value)}" if there else ""
+                f"{_spaced(name)}: {_shown(value)}" if there else ""
                 for value, there in zip(held, has, strict=True)
             )
             rows += [("section", cells), ("blank", blank)]
             continue
-        rows.append(("section", tuple(f"{name}:" if there else "" for there in has)))
+        rows.append(("section", tuple(f"{_spaced(name)}:" if there else "" for there in has)))
         values = [dict(value) if isinstance(value, Mapping) else {} for value in held]
-        if not keys:  # a tracker's: the author's items, a character's dotted
+        # a tracker's keys are the author's items, a character's dotted, and
+        # read as written; the schema's own read with spaces
+        is_tracker = not keys
+        if is_tracker:
             values = [dict(_flat(value, "")) for value in values]
             keys = tuple(_first_seen(value.keys() for value in values))
         for key in keys:
+            label = key if is_tracker else _spaced(key)
             rows.append(
                 (
                     "key",
                     tuple(
-                        f"- {key} = {_shown(value[key])}" if key in value else ""
+                        f"- {label} = {_shown(value[key])}" if key in value else ""
                         for value in values
                     ),
                 )
             )
         rows.append(("blank", blank))
     return rows
+
+
+def _spaced(name: str) -> str:
+    """A schema's name as the table reads it: `world_trackers` as
+    "world trackers"."""
+    return name.replace("_", " ")
 
 
 def aligned(

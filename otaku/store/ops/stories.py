@@ -391,15 +391,15 @@ class StoryOps:
                 message_map[int(message_id)] = int(cur.lastrowid or 0)
 
             rows = conn.execute(
-                'SELECT message_id, "update", record, provider, model, created_at FROM states WHERE story_id = ? ORDER BY id',
+                'SELECT message_id, "update", record, overrides, provider, model, created_at FROM states WHERE story_id = ? ORDER BY id',
                 (story_id,),
             ).fetchall()
-            for message_id, update, record, provider, model, created_at in rows:
+            for message_id, update, record, overrides, provider, model, created_at in rows:
                 if message_id not in copied:
                     continue
                 conn.execute(
-                    'INSERT INTO states (story_id, message_id, "update", record, provider, model, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
-                    (new_story, message_map[message_id], update, record, provider, model, created_at, now),
+                    'INSERT INTO states (story_id, message_id, "update", record, overrides, provider, model, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+                    (new_story, message_map[message_id], update, record, overrides, provider, model, created_at, now),
                 )
 
             scene_map: dict[int, int] = {}

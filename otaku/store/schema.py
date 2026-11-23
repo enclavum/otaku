@@ -18,7 +18,7 @@ config file is never sealed — and a config file's otherwise.
 """
 
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 from otaku.store.pictures import Attachment, CardPicture, CardPictureKind
@@ -98,6 +98,7 @@ CREATE TABLE states (
     message_id INTEGER NOT NULL UNIQUE,  -- the message the state stands at
     "update"   BLOB,                     -- what the model reported about the message, as JSON, sealed; NULL where no model did
     record     BLOB NOT NULL,            -- the story's state at the message, as JSON, sealed
+    overrides  BLOB,                     -- the author's edits laid on the record, as JSON, sealed; NULL where none
     provider   TEXT,                     -- who made the row
     model      TEXT,
     created_at TEXT NOT NULL,
@@ -275,13 +276,16 @@ class Message:
 class State:
     """The story's state at one message, as the supervisor made it: the
     update the model reported about it — None where no model did — and
-    the record of the state there, each a JSON object as stored. What
-    either holds is the supervisor's to say, never the store's."""
+    the record of the state there, and the author's edits to lay on it
+    (`overrides`, none until the author makes some), each a JSON object
+    as stored. What any of them holds is the supervisor's to say, never
+    the store's."""
 
     id: int
     message_id: int
     update: Mapping[str, Any] | None
     record: Mapping[str, Any]
+    overrides: Mapping[str, Any] = field(default_factory=dict)
     provider: str | None = None  # who made the row (see the DDL)
     model: str | None = None
     updated_at: str = ""  # audit column, surfaced for display alone

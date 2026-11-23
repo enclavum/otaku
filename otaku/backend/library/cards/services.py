@@ -862,7 +862,9 @@ def generate_card(app: App, card_id: int, *, language: str = DEFAULT_LANGUAGE) -
     asked = app.run(lambda: _generation(app, card_id, wanted))
     try:
         # A user call: the agents give way on its engine while it lasts.
-        with app._agents.give_way(asked.model.provider, on_idle=lambda: not asked.cancel.is_set()):
+        with app._agents_runner.give_way(
+            asked.model.provider, on_idle=lambda: not asked.cancel.is_set()
+        ):
             text, stats = _generated(asked)
     finally:
         app.run(lambda: app._slot(_Generations).by_card.pop(card_id, None))

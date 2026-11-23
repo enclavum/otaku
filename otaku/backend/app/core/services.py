@@ -83,7 +83,7 @@ class App:
     _integrations: Integrations  # as bound
     # The background agents' runner: the app's one handle on them — what
     # they do is the story's orchestrator's (`story.agents`).
-    _agents: AgentRunner
+    _agents_runner: AgentRunner
     # The app's own thread, and the queue every call goes through.
     _thread: AppThread
     # What its launch had to say — set by `open_app` once it is said.
@@ -123,7 +123,7 @@ class App:
         app._store = store
         app._providers = providers
         app._integrations = integrations
-        app._agents = agent_runner
+        app._agents_runner = agent_runner
         app._thread = AppThread()
         app._launch_facts = LaunchFacts()
         app._slots = {}
@@ -141,7 +141,7 @@ class App:
             return
         self._closed = True
         self._thread.close()
-        self._agents.shutdown()
+        self._agents_runner.shutdown()
         self._store.close()
 
     # ---------- the channels a frontend holds ----------
@@ -154,8 +154,8 @@ class App:
         call starts nothing, and keeps the repaint hook it was given
         before."""
         if on_status is not None:
-            self._agents.on_status = on_status
-        self._agents.start()
+            self._agents_runner.on_status = on_status
+        self._agents_runner.start()
 
     def note_typing(self) -> None:
         """The reader is typing: the time noted, for what waits for the user
@@ -485,7 +485,7 @@ def dictate(app: App, audio: bytes, audio_format: str) -> str:
     model, client = _dictation_client(app)
     try:
         # A user call: the agents give way on its engine while it lasts.
-        with app._agents.give_way(model.provider):
+        with app._agents_runner.give_way(model.provider):
             return client.dictation.transcribe(model.name, audio, audio_format)
     except ProviderError as e:
         raise Unavailable(str(e)) from e
@@ -506,7 +506,7 @@ def get_agent_statuses(app: App) -> dict[str, AgentStatus]:
     `supervisor`, `warm-up`): at work while a job of its runs, its line
     the run's progress or a failure held until its next run. One
     snapshot; safe from any thread."""
-    return app._agents.statuses()
+    return app._agents_runner.statuses()
 
 
 def _file_key(path: Path) -> tuple[int, int, int] | None:

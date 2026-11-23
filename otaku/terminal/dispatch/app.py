@@ -16,7 +16,7 @@ def model(chat: Chat, raw: str) -> None:
         chat.say(_bold_switch(api_app.model(chat.api, raw).notice))
         return
     current = api_app.specs(chat.api)[0]
-    notice = screen_models.pick(chat.api, initial_spec=current or None)
+    notice = screen_models.pick(chat.api, initial_spec=current or None, story_id=chat.story_id)
     if notice:
         chat.say(_bold_switch(notice))
 

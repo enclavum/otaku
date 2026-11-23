@@ -71,6 +71,7 @@
       <button type="button" class="otk-toc__row" data-command="/lore"><span>Scenes</span></button>
       <button type="button" class="otk-toc__row" data-command="/cast"><span>Cast</span></button>
       <button type="button" class="otk-toc__row" data-goto="tools"><span>Tools</span></button>
+      <button type="button" class="otk-toc__row" data-goto="agents"><span>Agents</span></button>
       <span class="otk-toc__gap"></span>
       <button type="button" class="otk-toc__row" data-command="/model"><span>Models</span></button>
       <button type="button" class="otk-toc__row" data-command="/balance"><span>Balance</span></button>
@@ -123,6 +124,30 @@
         <span class="otk-runhead__title" data-fact="story"></span>
         <span class="otk-runhead__folio" data-fact="turns"></span>
       </header>
+
+      <!-- THE STATE, as the story stood at the lowest message on screen
+           (js/play/state.js): the short line — where, when and who — and
+           the full state unfolding from its rule over the transcript,
+           covering the line itself so nothing shows twice. There while the
+           story has a supervisor, its height held while no state stands. -->
+      <div class="otk-svwrap" data-sv-drop="false" hidden>
+        <div class="otk-svhead" aria-label="State">
+          <button class="otk-svhead__text" data-sv-toggle aria-expanded="false" aria-controls="otk-sv-drop">
+            <span class="otk-svhead__place"></span>
+            <span class="otk-svhead__when"><span class="otk-sv__lamp"></span><span data-sv-when></span></span>
+          </button>
+          <div class="otk-svfaces" aria-label="In the scene"></div>
+          <button class="otk-svpull" data-sv-toggle aria-expanded="false" aria-controls="otk-sv-drop" aria-label="Show the full state"><svg class="otk-svpull__mark" width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
+        </div>
+        <div class="otk-svdrop" id="otk-sv-drop" role="region" aria-label="Full state">
+          <button class="otk-svpull otk-svpull--top" data-sv-toggle aria-expanded="false" aria-controls="otk-sv-drop" aria-label="Fold the full state"><svg class="otk-svpull__mark" width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
+          <div class="otk-svdrop__scroll">
+            <header class="otk-svdrop__head"><span class="otk-eyebrow">State</span><button class="otk-margin__link" data-goto="agents" data-pick="supervisor">configure</button></header>
+            <section class="otk-sv" aria-label="State of the scene"><div class="otk-sv__body"></div></section>
+          </div>
+          <button class="otk-svpull otk-svpull--up" data-sv-toggle aria-expanded="false" aria-controls="otk-sv-drop" aria-label="Fold the full state"><svg class="otk-svpull__mark" width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
+        </div>
+      </div>
 
       <!-- Turns are appended here as ordinary flow children: a reply is an
            <article class="otk-reply"> of prose, carrying its `.otk-verbose`
@@ -302,6 +327,7 @@
     <button type="button" class="otk-tab" role="tab" data-tab="scenes">Scenes</button>
     <button type="button" class="otk-tab" role="tab" data-tab="cast">Cast</button>
     <button type="button" class="otk-tab" role="tab" data-tab="tools">Tools</button>
+    <button type="button" class="otk-tab" role="tab" data-tab="agents">Agents</button>
     <span class="otk-tabs__aside otk-tabs__aside--centered" data-tabs-aside></span>
   </div>
 
@@ -354,18 +380,25 @@
     </div>
   </div>
 
-  <!-- tools: the story's settings, one switch each — what the model
-       may use, and the reminders it is sent. One capped column that
-       scrolls, like the premise. -->
-  <div class="otk-panel__body otk-panel__body--tools" data-pane="tools" hidden>
-    <div class="otk-tools">
-      <div class="otk-tools__head">
-        <span class="otk-label otk-label--accent">story settings</span>
-        <h3 class="otk-reading__title otk-reading__title--lg">Tools</h3>
-        <p class="otk-note otk-premise__lede">Tools to use in the story, reminders to put in the context</p>
-      </div>
-      <div class="otk-features" data-features></div>
-    </div>
+  <!-- tools and agents: the same columns as Scenes and Cast (js/screens/tools.js).
+       The index lists the settings with a lamp each; the page reads the one
+       picked in full; on Tools the margin draws the request top to bottom,
+       each setting on the rung where it is sent, moved on its page's ruler;
+       on Agents it holds the facts of the agent picked. -->
+  <div class="otk-panel__body otk-panel__body--dossier" data-pane="tools" hidden>
+    <div class="otk-index" data-index aria-label="Tools"></div>
+    <div class="otk-reading otk-toolread" data-reading></div>
+    <aside class="otk-margin otk-margin--reader otk-toolladder" data-ladder>
+      <span class="otk-label">The request, top to bottom</span>
+      <div class="otk-toolladder__rungs" data-ladder-rungs></div>
+      <p class="otk-note otk-note--push">Off tools keep their place, dotted, and go back there when switched on.</p>
+    </aside>
+  </div>
+
+  <div class="otk-panel__body otk-panel__body--dossier" data-pane="agents" hidden>
+    <div class="otk-index" data-index aria-label="Agents"></div>
+    <div class="otk-reading otk-toolread" data-reading></div>
+    <aside class="otk-margin" data-agent-facts></aside>
   </div>
 
   <footer class="otk-panel__foot"><span data-note></span></footer>
@@ -375,38 +408,35 @@
 <dialog class="otk-panel otk-panel--wide" data-popup="/model" aria-label="Models">
   <header class="otk-panel__head">
     <span class="otk-eyebrow">Models</span>
-    <span class="otk-memory"><span class="otk-memory__value" data-memory></span></span>
+    <span class="otk-memory"><span class="otk-label">memory</span><span class="otk-memory__value" data-memory></span></span>
     <button type="button" class="otk-btn otk-close">Close <span class="otk-btn__key">esc</span></button>
   </header>
 
-  <div class="otk-tabs" role="tablist">
-    <button type="button" class="otk-tab" role="tab" data-tab="models">Models</button>
-    <button type="button" class="otk-tab" role="tab" data-tab="dictation">Dictation</button>
-    <button type="button" class="otk-tab" role="tab" data-tab="providers">Providers</button>
-    <span class="otk-tabs__aside" data-tabs-aside></span>
-  </div>
-
-  <div class="otk-panel__body otk-panel__body--models" data-pane="models" hidden>
-    <div class="otk-col otk-col--divided">
+  <!-- The roles across the top (js/screens/models.js): each names the model
+       it is set to; the one pressed decides the kind of model the columns
+       list, and Settings puts every provider's url and key in their place.
+       On a narrow window the detail is a page over the lists, with a way
+       back (data-detail-open); on a phone a provider's models are a page
+       after the providers (data-page="models"). -->
+  <div class="otk-panel__body otk-panel__body--models" data-kind="writing">
+    <div class="otk-inuse" data-roles></div>
+    <div class="otk-col otk-col--divided otk-provs">
+      <div class="otk-col__scroll" data-providers aria-label="Providers"></div>
+    </div>
+    <div class="otk-col otk-col--divided otk-models" data-searching="false">
       <div class="otk-col__scroll" data-list role="listbox" aria-label="Models" tabindex="0"></div>
+      <div class="otk-still" data-still hidden></div>
       <div class="otk-col__pinned">
-        <label class="otk-label" for="otk-filter-models" hidden>Filter</label>
-        <input class="otk-filter" id="otk-filter-models" type="search" placeholder="filter model name">
+        <input class="otk-filter" type="search" placeholder="search every provider" aria-label="Search every provider">
       </div>
     </div>
-    <div class="otk-detail">
+    <div class="otk-detail" data-model-detail>
+      <button type="button" class="otk-detail__back" data-detail-back>&larr; Models</button>
       <div class="otk-detail__scroll" data-detail></div>
       <div class="otk-actions" data-actions></div>
     </div>
-  </div>
-
-  <div class="otk-panel__body otk-panel__body--split" data-pane="providers" hidden>
-    <div class="otk-col otk-col--divided">
-      <div class="otk-col__scroll" data-list role="listbox" aria-label="Providers" tabindex="0"></div>
-    </div>
-    <div class="otk-detail">
-      <div class="otk-detail__scroll" data-detail></div>
-      <div class="otk-actions" data-actions></div>
+    <div class="otk-detail otk-detail--settings" data-settings hidden>
+      <div class="otk-psets" data-psets></div>
     </div>
   </div>
 
@@ -595,19 +625,6 @@
   <div class="otk-dialog__foot">
     <button type="button" class="otk-btn" data-choice="cancel">Cancel</button>
     <button type="button" class="otk-btn otk-btn--primary" data-choice="save">Save</button>
-  </div>
-</dialog>
-
-<!-- where each setting's text rides: the ruler, one row per setting and one
-     tick per place the backend allows, built when it opens (`story.placement`).
-     A tick moves the setting there and saves at once; the marker drags too. -->
-<dialog class="otk-dialog otk-dialog--wide" data-dialog="placement" aria-labelledby="otk-placement-title">
-  <span class="otk-eyebrow" id="otk-placement-title">Injection depths</span>
-  <p class="otk-dialog__body">Where each text goes in the next request: into the system message, or before one of your messages</p>
-  <div class="otk-ruler" data-ruler></div>
-  <p class="otk-note">Click a tick or drag the marker</p>
-  <div class="otk-dialog__foot">
-    <button type="button" class="otk-btn" data-choice="close" autofocus>Close <span class="otk-btn__key">esc</span></button>
   </div>
 </dialog>
 

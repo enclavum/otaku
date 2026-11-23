@@ -113,6 +113,7 @@ from otaku.web.api.story import (
     transfer,
 )
 from otaku.web.api.story import settings as story_settings
+from otaku.web.api.story import state as story_state
 from otaku.web.api.story.messages import event
 
 __all__ = [
@@ -214,6 +215,7 @@ ROUTES: dict[tuple[str, str], Route] = _merged(
     library_cards.ROUTES,
     stories.ROUTES,
     story_settings.ROUTES,
+    story_state.ROUTES,
     messages.ROUTES,
     lore.ROUTES,
     cards.ROUTES,

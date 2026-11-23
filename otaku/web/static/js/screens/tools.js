@@ -1,47 +1,101 @@
-/* The dossier's Tools tab: the story's settings, one switch each — a
-   tool the model may use, a reminder the context carries — with the
-   one control each governs (where its text rides, on the depth ruler;
-   the prompt a setting sends, in its dialog; the notes' display switch) and the
-   reminders' texts under their rows. Built by `story` as its fifth tab
-   and handed the dossier's `tabNote`, so this module stays below it.
+/* The dossier's Tools and Agents tabs: the story's settings — on the
+   first the reminders the context carries and the tools the model may
+   use, on the second the agents at work on the story — as Scenes and
+   Cast are laid out: an index, a lamp each; the one picked read in full,
+   its switch and what it governs (the notes' display, a reminder's text,
+   the supervisor's lists, the prompt it sends, in its dialog, and where
+   its text rides, on its ruler); and on Tools the request in the margin,
+   a ladder with each setting on its rung. Built by `story` as its last
+   two tabs and handed the dossier's `tabNote`, so this module stays
+   below it.
 
    The backend names each setting and says where it stands; what a
-   switch DOES, what the ruler calls a row and what a prompt dialog is
-   titled are the page's own words, in the tables below. */
+   switch DOES, what the index calls a setting and what a prompt dialog
+   is titled are the page's own words, in the tables below. */
 
 import { api } from "../api/index.js";
-import { ask, askWriting, edited, editable, footnote, guard } from "../kit/browser.js";
-import { $, element, span, switchButton } from "../kit/dom.js";
+import { askWriting, edited, editable, footnote, guard } from "../kit/browser.js";
+import { $, $$, element, span, switchButton } from "../kit/dom.js";
+import { ago } from "../kit/format.js";
 import { KEY_MASK } from "./models.js";
 import { landed } from "../play/shell.js";
+import { refresh as refreshState } from "../play/state.js";
 
 /* What each story setting does, under its name — in the order the
    tab draws them. A caption is the page's own, as the settings slip's
    are (`settings._ABOUT`): the backend names the setting and says
-   where it stands, and this says what switching it does. A setting
+   where it stands, and this says what switching it does — the terminal
+   keeps the same table (`terminal/screens/dossier/tools.py`). A setting
    without a caption is not drawn — nothing on the page could say what
    it is for. */
 const _ABOUT = {
+  extractor:
+    "Reads the story and creates two-level summaries — per scene and rollup. Finds " +
+    "story characters and writes their first-view journals per scene.",
+  supervisor: "Follows the story's state after each reply and tracks:",
+  warm_up:
+    "Speeds up the model's next reply by refreshing its cache when it goes stale. " +
+    "Local models only.\n" +
+    "\n" +
+    "It runs:\n" +
+    "- after the extractor agent finishes;\n" +
+    "- after a reply, when the next request is going to replace older messages with more " +
+    "scene summaries.",
+  story_reminder: "Injected into this story with every reply.",
+  shared_reminder: "Injected into the story with every reply, common across stories.",
   questions:
     "The narrator may ask you something directly and wait for an answer before going on.",
   web_search: "The narrator may look something up on the internet.",
   system_info: "The narrator may ask for local system facts.",
   notes:
     "The narrator may keep a short note to itself between turns, never played into the story.",
-  story_reminder: "Injected into this story with every reply.",
-  shared_reminder: "Injected into the story with every reply, common across stories.",
   emulate_text_completion:
     "Only in the story mode. The narrator is told to continue the text from where it ends, " +
     "as a text completion would, instead of answering it.",
 };
 
-/* A caption's bold opening, where it has one: the words the caption
-   starts with, drawn strong. */
-const _LEAD = { emulate_text_completion: "Only in the story mode." };
+/* What an agent does, over its caption: the first line of its own
+   docstring, as the terminal's tab has it (`_INTRO` there). The settings
+   it names are the Agents tab's; every other is the Tools tab's. */
+const _INTRO = {
+  extractor: "The agent distils lore into memory.",
+  supervisor: "The agent tracks the story's state.",
+  warm_up: "The agent prefills the KV cache for the next user turn.",
+};
+const _AGENTS = new Set(Object.keys(_INTRO));
 
-/* The settings that open a group: a rule stands before each, after the
-   first row — the tools, then the reminders, then the canvas's own. */
-const _OPENS_GROUP = new Set(["story_reminder", "emulate_text_completion"]);
+/* An agent's name where the status line spells it otherwise
+   (`api.app.status`). */
+const _STATUS_NAME = { warm_up: "warm-up" };
+
+/* What the index and the ladder call a setting where it is not what it
+   injects: an agent by its own name, and the canvas's instruction by
+   what it makes of the wire. */
+const _SHORT = {
+  extractor: "Extractor",
+  supervisor: "Supervisor",
+  warm_up: "Warm-up",
+  emulate_text_completion: "Text completion",
+};
+
+/* A caption's words drawn strong, where it has some, wherever they
+   stand in it. */
+const _BOLD = {
+  emulate_text_completion: "Only in the story mode.",
+  warm_up: "Local models only.",
+};
+
+/* The last place in the request, after the reader's newest message:
+   where no setting may go, drawn on the rulers and the ladder as such. */
+const _LAST = 0;
+
+/* The texts the tab draws beside a reminder's: lists of items parted by
+   commas — the supervisor's two trackers — each under the page's own
+   words for it, its example standing in for it while it is empty. */
+const _LISTS = {
+  world_trackers: { title: "What to track in the world", example: "e.g. the weather, who holds the key" },
+  character_trackers: { title: "What to track per character", example: "e.g. health, mood" },
+};
 
 /* The one setting whose text is not the story's: every story is sent
    the same reminder, read and written at its own endpoint. */
@@ -52,19 +106,37 @@ const _SHARED_REMINDER = "shared_reminder";
 const _WEB_SEARCH = "web_search";
 
 /* What a setting injects is named by the backend (`injection_label`,
-   lowercase): the ruler's row and the prompt dialog's title capitalise
-   it, as this medium wants a title. */
+   lowercase): the index, the ladder and the prompt dialog's title
+   capitalise it, as this medium wants a title. */
 const capitalised = (name) => name.charAt(0).toUpperCase() + name.slice(1);
 
-export async function buildTools(view, pane, tabNote) {
-  /* Built once, like the other tabs. Every switch is the story's, so
-     a story that does not exist yet has none to show — the same story
-     the premise tab makes on its first save. */
-  const box = $("[data-features]", pane);
+/** The Agents tab: the agents at work on the story — opened on the one
+    `target` names, else the first. */
+export const buildAgents = (view, pane, tabNote, target = null) =>
+  build(view, pane, tabNote, "agents", (name) => _AGENTS.has(name), target);
+
+/** The Tools tab: the reminders, the tools and the canvas's own. */
+export const buildTools = (view, pane, tabNote, target = null) =>
+  build(view, pane, tabNote, "tools", (name) => !_AGENTS.has(name), target);
+
+async function build(view, pane, tabNote, tab, isDrawn, target) {
+  /* Built once, like the other tabs, as Scenes and Cast are: the
+     settings in an index, a lamp each; the one picked read in full on
+     the page; and, on Tools, the request drawn in the margin as a
+     ladder, each setting on the rung it is sent at. Every switch is the
+     story's, so a story that does not exist yet has none to show — the
+     same story the premise tab makes on its first save. */
+  const index = $("[data-index]", pane);
+  const reading = $("[data-reading]", pane);
+  const ladder = $("[data-ladder]", pane);
+  const facts = $("[data-agent-facts]", pane);
+  // a story's request to draw, or its agents' facts, else none
+  for (const margin of [ladder, facts]) if (margin) margin.hidden = view.subject.id === null;
   if (view.subject.id === null) {
     // `backend.errors.NO_STORY_HINT`, copied: no story, no endpoint to ask.
-    box.replaceChildren(element("p", "otk-note", "No story yet — send a message first."));
-    tabNote(view, "tools", "");
+    index.replaceChildren();
+    reading.replaceChildren(element("p", "otk-note", "No story yet — send a message first."));
+    tabNote(view, tab, "");
     return;
   }
   const [listed, shared] = await Promise.all([
@@ -73,224 +145,376 @@ export async function buildTools(view, pane, tabNote) {
   ]);
   const settings = listed.map(settingOf);
   const drawn = Object.keys(_ABOUT)
+    .filter(isDrawn)
     .map((name) => settings.find((setting) => setting.name === name))
     .filter(Boolean);
-  const on = drawn.filter((setting) => setting.enabled).length;
-  tabNote(view, "tools", `${on} of ${drawn.length} on`);
-  // every row's depth opens the one ruler, which places them all
-  const open = () => placement(view, drawn, box);
-  const rows = [];
-  drawn.forEach((setting, i) => {
-    if (i && _OPENS_GROUP.has(setting.name)) rows.push(element("hr", "otk-features__rule"));
-    rows.push(feature(view, setting, shared.text, open));
-  });
-  box.replaceChildren(...rows);
+  /* The places the rulers and the ladder show: the system message, then
+     the reader's messages counted from the end, the deepest first —
+     every place a setting here may take — and last, where nothing may
+     go. */
+  const numbered = [...new Set(drawn.flatMap((setting) => setting.allowed_positions.filter(Number.isInteger)))];
+  numbered.sort((a, b) => b - a);
+  const places = ["system", ...numbered, _LAST];
+  const chosen = drawn.some((setting) => setting.name === target) ? target : (drawn[0]?.name ?? null);
+  const shown = { view, tab, tabNote, drawn, places, index, ladder, facts, chosen };
+  // a tab already up takes a target in place, as the others do
+  view.select[tab] = (name) => {
+    if (shown.pages.has(name)) pick(shown, name);
+  };
+  shown.pages = new Map(drawn.map((setting) => [setting.name, settingPage(shown, setting, shared.text)]));
+  reading.replaceChildren(...shown.pages.values());
+  redraw(shown);
 }
 
-function feature(view, setting, sharedText, openPlacement) {
-  /* One setting: the switch, its name and what it does, and the one
-     control it governs — where its text rides. A reminder carries the
-     text itself under the row, a field like every other on this
-     dossier; web search has its key behind a button. Off, what the
-     switch governs steps back. */
-  const box = element("div", "otk-feature");
-  box.dataset.on = String(setting.enabled);
-  box.dataset.setting = setting.name;
-  const head = element("div", "otk-feature__head");
+/** The index, each page's standing and the ladder, as the settings
+    stand — after a pick, a switch, a move. */
+function redraw(shown) {
+  const { view, tab, tabNote, drawn, index, ladder } = shown;
+  const count = `${drawn.filter((setting) => setting.enabled).length} of ${drawn.length} on`;
+  tabNote(view, tab, count);
+  const head = element("div", "otk-index__head");
+  head.append(span("otk-label", tab === "agents" ? "Agents" : "Tools"), span("otk-index__sub otk-push", count));
+  const list = element("div", "otk-index__list");
+  for (const setting of drawn) {
+    const item = element("button", "otk-index__item otk-toolrow");
+    item.type = "button";
+    item.dataset.on = String(setting.enabled);
+    if (setting.name === shown.chosen) item.setAttribute("aria-selected", "true");
+    const title = span("otk-index__title");
+    title.append(span("otk-toolrow__lamp"), shortName(setting));
+    item.append(title, span("otk-index__sub", standing(setting)));
+    item.onclick = () => pick(shown, setting.name);
+    list.append(item);
+  }
+  index.replaceChildren(head, list);
+  for (const setting of drawn) showStanding(shown.pages.get(setting.name), setting);
+  if (ladder) drawLadder(shown);
+  if (shown.facts && shown.chosen) guard(drawFacts)(shown);
+}
+
+function pick(shown, name) {
+  shown.chosen = name;
+  for (const [each, page] of shown.pages) page.hidden = each !== name;
+  redraw(shown);
+}
+
+/** What the index and the ladder call a setting: the page's own word
+    for it (`_SHORT`), else what it injects, capitalised, else its name. */
+const shortName = (setting) => _SHORT[setting.name] ?? capitalised(setting.injection_label ?? setting.label);
+
+/** Where a setting stands, as its index row says it: on or off, and
+    where its text is sent where it is sent anywhere. */
+function standing(setting) {
+  const state = setting.enabled ? "on" : "off";
+  return setting.position === null ? state : `${state} · ${placeName(setting.position)}`;
+}
+
+function showStanding(page, setting) {
+  page.dataset.on = String(setting.enabled);
+  $(".otk-toolpage__state", page).textContent = setting.enabled ? "on" : "off";
+  $("[data-feature-switch]", page).setAttribute("aria-checked", String(setting.enabled));
+  const where = $("[data-tool-where]", page);
+  if (where) where.textContent = `sent ${placeName(setting.position)}`;
+  for (const cell of $$(".otk-toolruler__cell", page)) markCell(cell, cell.dataset.place === String(setting.position));
+}
+
+function settingPage(shown, setting, sharedText) {
+  /* One setting in full: what kind it is and where it is sent, its name
+     and its switch, what it does — then, each in a section of its own,
+     what it governs: the notes' display, its text, the supervisor's
+     lists, the prompt it sends, the web search key, and where it goes in
+     the request. Off, the sections step back. */
+  const { view } = shown;
+  const page = element("div", "otk-feature otk-toolpage");
+  page.dataset.setting = setting.name;
+  page.hidden = setting.name !== shown.chosen;
+  const isReminder = setting.reminder_text !== null || setting.name === _SHARED_REMINDER;
+  const label = span("otk-label otk-label--accent", _AGENTS.has(setting.name) ? "Agent" : isReminder ? "Injection" : "Tool");
+  if (setting.position !== null) {
+    const where = span("");
+    where.dataset.toolWhere = "";
+    label.append(" · ", where);
+  }
   const toggle = switchButton(setting.label, setting.enabled);
+  toggle.dataset.featureSwitch = "";
   toggle.onclick = guard(async () => {
-    const wanted = toggle.getAttribute("aria-checked") !== "true";
-    const answer = await saveSetting(view, setting, { enabled: wanted });
+    const answer = await saveSetting(view, setting, { enabled: !setting.enabled });
     if (answer.refused) return;
-    toggle.setAttribute("aria-checked", String(wanted));
-    box.dataset.on = String(wanted);
+    redraw(shown);
     // what a tool with something to display draws just changed with it
     if (setting.display_notes !== null && view.inside) await landed("", { redraw: "always" });
   });
-  const text = element("span", "otk-feature__text");
-  const title = element("span", "otk-feature__title");
-  title.append(span("otk-feature__name", setting.label));
-  // A second switch the row may carry sits on the name's line, after it.
-  if (setting.display_notes !== null) title.append(shownSwitch(view, setting));
-  text.append(title, caption(setting.name));
-  head.append(toggle, text);
-  if (setting.prompt_name || setting.allowed_positions.length) {
-    const control = element("span", "otk-feature__control");
-    const knobs = element("span", "otk-feature__knobs");
-    if (setting.name === _WEB_SEARCH) knobs.append(keyButton(view));
-    if (setting.prompt_name) knobs.append(instructionsButton(view, setting));
-    if (setting.allowed_positions.length) knobs.append(depthButton(setting, openPlacement));
-    control.append(knobs);
-    head.append(control);
-  }
-  box.append(head);
+  const control = span("otk-toolpage__switch");
+  control.append(toggle, span("otk-toolpage__state"));
+  const title = element("div", "otk-toolpage__title");
+  title.append(element("h3", "otk-reading__title", setting.label), control);
+  page.append(label, title, caption(setting));
+  if (setting.display_notes !== null) page.append(section("", shownSwitch(view, setting)));
   /* The reminders' texts: the story's own is the setting's `reminder_text`, the
      shared one every story's, saved where it is read. */
   if (setting.name === _SHARED_REMINDER) {
-    box.append(
-      reminderBody(view, sharedText, (typed) => api.sharedReminder.update({ text: typed })),
+    page.append(
+      section(
+        "The reminder",
+        reminderField(view, sharedText, (typed) => api.sharedReminder.update({ text: typed })),
+      ),
     );
   } else if (setting.reminder_text !== null) {
-    box.append(
-      // the field's editor says a refusal itself: written, not said here
-      reminderBody(view, setting.reminder_text, (typed) =>
-        writeSetting(view, setting, { reminder_text: typed }),
+    page.append(
+      section(
+        "The reminder",
+        // the field's editor says a refusal itself: written, not said here
+        reminderField(view, setting.reminder_text, (typed) =>
+          writeSetting(view, setting, { reminder_text: typed }),
+        ),
       ),
     );
   }
+  // the supervisor's lists of items
+  for (const held of setting.lists) page.append(section(_LISTS[held.name].title, listField(view, setting, held)));
+  if (setting.prompt_name) {
+    page.append(
+      section(
+        "What the narrator is told",
+        element("p", "otk-note", "The prompt that explains the tool, sent while it is on."),
+        instructionsButton(view, setting),
+      ),
+    );
+  }
+  if (setting.name === _WEB_SEARCH) page.append(section("", keyButton(view)));
+  if (setting.allowed_positions.length) {
+    page.append(
+      section(
+        "Where it goes in the request",
+        ruler(shown, setting),
+        element("p", "otk-note", "Click a place, or drag the mark along the ruler; the ladder follows."),
+      ),
+    );
+  }
+  return page;
+}
+
+/** A section of a setting's page: its head, where it has one, over
+    what it holds. */
+function section(head, ...parts) {
+  const box = element("div", "otk-toolpage__sec");
+  if (head) box.append(span("otk-label", head));
+  box.append(...parts);
   return box;
 }
 
-function caption(name) {
-  /* What the setting does, under its name — its opening in bold where
-     the table gives it one. */
-  const note = element("p", "otk-feature__note");
-  const lead = _LEAD[name];
-  if (lead) note.append(element("strong", "", lead), _ABOUT[name].slice(lead.length));
-  else note.textContent = _ABOUT[name];
-  return note;
-}
-
-function depthButton(setting, openPlacement) {
-  /* Where the text rides, read at a glance: a figure in a right-hand
-     column the rows line up on, a small head naming it. A click opens
-     the ruler, where it is moved. A number names one of the reader's
-     messages, counted from the end, and the text goes before it. */
-  const button = element("button", "otk-depth");
-  button.type = "button";
-  button.title = "Click to change where it goes";
-  // the head reads lowercase, as a small head over its figure
-  const head = setting.labels.position.toLowerCase();
-  button.append(span("otk-depth__head", head), span("otk-depth__value"));
-  showDepth(button, setting.position);
-  button.onclick = guard(openPlacement);
-  return button;
-}
-
-function showDepth(button, position) {
-  button.setAttribute("aria-label", `Injection depth: ${placeName(position)}`);
-  $(".otk-depth__value", button).textContent = placeName(position);
-}
-
-async function placement(view, settings, features) {
-  /* The ruler: one row per setting that rides somewhere, one column
-     per place — the system message, then the reader's messages counted
-     from the end, the newest last, where nothing may go. The columns
-     are the union of the closed lists the backend offers; a row draws
-     a dash where its own list has no such place. Built each time it
-     opens, from the settings as they stand. */
-  const rows = settings.filter((setting) => setting.allowed_positions.length);
-  const numbered = [...new Set(rows.flatMap((s) => s.allowed_positions.filter(Number.isInteger)))];
-  numbered.sort((a, b) => b - a); // the deepest on the left, the newest message on the right
-  const dialog = $('dialog[data-dialog="placement"]');
-  const ruler = $("[data-ruler]", dialog);
-  ruler.style.setProperty("--otk-ruler-slots", String(numbered.length + 1));
-  const head = element("div", "otk-ruler__row otk-ruler__row--head");
-  const scale = element("div", "otk-ruler__track");
-  scale.append(span("", "sys"), ...numbered.map((n) => span("", nth(n))), span("otk-ruler__last", "last"));
-  head.append(element("span"), scale);
-  ruler.replaceChildren(head, ...rows.map((setting) => rulerRow(view, setting, numbered, features)));
-  await ask("placement");
-}
-
-function rulerRow(view, setting, numbered, features) {
-  /* One setting on the ruler. A tick moves it there and saves at once;
-     the marker drags too, snapping along the track and saving where it
-     is let go — a refusal puts it back. An off setting keeps its place,
-     drawn hollow. The depth on its row behind follows every move. */
-  const name = capitalised(setting.injection_label ?? setting.label);
-  const row = element("div", "otk-ruler__row");
-  row.dataset.on = String(setting.enabled);
-  if (!setting.allowed_positions.includes("system")) row.classList.add("otk-ruler__row--nosys");
-  const title = span("otk-ruler__name", name);
-  title.append(span("otk-ruler__off", "off"));
-  const track = element("div", "otk-ruler__track");
-  const ticks = new Map(); // a place → its tick
-  const mark = (position) => {
-    for (const [at, tick] of ticks) tick.setAttribute("aria-pressed", String(at === position));
-  };
+function ruler(shown, setting) {
+  /* Where the setting's text is sent, and the control that moves it: a
+     click on a place, or a drag of the mark that snaps to the places it
+     may take, saved where it is let go — a refusal puts it back. A place
+     it may not take is a dash. An off setting's ruler is not moved. */
+  const name = shortName(setting);
+  const track = element("div", "otk-toolruler");
+  track.setAttribute("role", "group");
+  track.setAttribute("aria-label", `Where ${name} goes`);
+  track.style.gridTemplateColumns = `repeat(${shown.places.length}, minmax(0, 1fr))`;
+  const cells = new Map(); // a place it may take → its cell
+  for (const place of shown.places) {
+    const allowed = setting.allowed_positions.includes(place);
+    const cell = element(allowed ? "button" : "span", allowed ? "otk-toolruler__cell" : "otk-toolruler__cell otk-toolruler__cell--no");
+    cell.dataset.place = String(place);
+    cell.append(span("otk-toolruler__mark"), span("otk-toolruler__label", rulerName(place)));
+    if (allowed) {
+      cell.type = "button";
+      cell.setAttribute("aria-label", `Send ${name} ${placeName(place)}`);
+      cell.onclick = () => move(place);
+      cells.set(place, cell);
+    } else {
+      cell.setAttribute("aria-hidden", "true");
+    }
+    track.append(cell);
+  }
   let saving = false;
-  const move = guard(async (position) => {
-    if (saving || position === setting.position) return;
+  const move = guard(async (place) => {
+    if (saving || place === setting.position || !setting.enabled) return;
     saving = true;
     try {
       // `setting.position` comes back where the backend left it
-      await saveSetting(view, setting, { position });
-      mark(setting.position);
-      showDepth($(`.otk-feature[data-setting="${setting.name}"] .otk-depth`, features), setting.position);
+      await saveSetting(shown.view, setting, { position: place });
+      redraw(shown);
     } finally {
       saving = false;
     }
   });
-  /* A press-and-drag along the track: the marker snaps to the nearest
-     tick as the pointer goes, wherever it goes, and where it is let go
-     is saved. A plain click is the tick's own; the click a drag fires
-     as the pointer lifts is passed over. An off setting is not moved
-     here at all — its ticks are disabled and its track takes no drag —
-     as its depth on the tab behind is inert while it is off. */
-  let held = null; // while the pointer is down: whether it moved, and where the marker snapped
-  let dragged = false;
+  const mark = (place) => {
+    for (const [at, cell] of cells) markCell(cell, at === place);
+  };
   const nearest = (x) => {
     let best = setting.position;
     let gap = Infinity;
-    for (const [at, tick] of ticks) {
-      const box = tick.getBoundingClientRect();
+    for (const [at, cell] of cells) {
+      const box = cell.getBoundingClientRect();
       const away = Math.abs(box.left + box.width / 2 - x);
       if (away < gap) [best, gap] = [at, away];
     }
     return best;
   };
+  /* A press-and-drag along the ruler: the mark snaps to the nearest
+     place as the pointer goes, and where it is let go is saved. The
+     click a drag fires as the pointer lifts is passed over. */
+  let dragged = false;
   track.addEventListener("pointerdown", (event) => {
-    if (!setting.enabled || event.button !== 0 || held) return;
+    if (!setting.enabled || event.button !== 0) return;
     event.preventDefault(); // nothing selected along the way
     dragged = false;
-    held = { moved: false, at: setting.position };
+    let at = setting.position;
+    track.dataset.dragging = "";
     const during = new AbortController();
     const { signal } = during;
     document.addEventListener(
       "pointermove",
       (moved) => {
-        held.moved = true;
-        row.dataset.dragging = "true";
-        held.at = nearest(moved.clientX);
-        mark(held.at);
+        dragged = true;
+        at = nearest(moved.clientX);
+        mark(at);
       },
       { signal },
     );
     const release = () => {
       during.abort();
-      const { moved, at } = held;
-      held = null;
-      delete row.dataset.dragging;
-      if (!moved) return;
-      dragged = true;
-      move(at);
+      delete track.dataset.dragging;
+      if (dragged) move(at);
     };
     document.addEventListener("pointerup", release, { signal });
     document.addEventListener("pointercancel", release, { signal });
   });
-  const cell = (position) => {
-    if (!setting.allowed_positions.includes(position)) {
-      const no = span("otk-ruler__cell otk-ruler__cell--no", "—");
-      no.setAttribute("aria-hidden", "true");
-      return no;
+  track.addEventListener("click", (event) => {
+    if (!dragged) return;
+    dragged = false;
+    event.stopPropagation();
+  }, true);
+  return track;
+}
+
+/** A ruler's place marked as where the text is sent, or not. */
+function markCell(cell, isCurrent) {
+  if (isCurrent) cell.setAttribute("aria-current", "true");
+  else cell.removeAttribute("aria-current");
+}
+
+/** The request top to bottom, the system message to the last of the
+    reader's messages: each setting a chip on the rung it is sent at, an
+    off one dotted, keeping its place; the one picked marked. */
+function drawLadder(shown) {
+  const placed = shown.drawn.filter((setting) => setting.position !== null);
+  const rungs = shown.places.map((place) => {
+    const here = placed.filter((setting) => setting.position === place);
+    const rung = element("div", here.length ? "otk-toolladder__rung" : "otk-toolladder__rung otk-toolladder__rung--empty");
+    const chips = span("otk-toolladder__tools");
+    for (const setting of here) {
+      const chip = element("button", "otk-toolladder__chip", shortName(setting));
+      chip.type = "button";
+      // its name again, for the stylesheet to hold the chip at its bold width
+      chip.dataset.text = shortName(setting);
+      chip.dataset.on = String(setting.enabled);
+      if (setting.name === shown.chosen) chip.setAttribute("aria-selected", "true");
+      chip.onclick = () => pick(shown, setting.name);
+      chips.append(chip);
     }
-    const tick = element("button", "otk-ruler__cell");
-    tick.type = "button";
-    tick.disabled = !setting.enabled;
-    tick.setAttribute("aria-label", `${name} at ${placeName(position)}`);
-    tick.append(span("otk-ruler__mark"));
-    tick.onclick = () => {
-      if (dragged) dragged = false;
-      else move(position);
-    };
-    ticks.set(position, tick);
-    return tick;
-  };
-  track.append(cell("system"), ...numbered.map(cell), span("otk-ruler__cell"));
-  mark(setting.position);
-  row.append(title, track);
-  return row;
+    rung.append(span("otk-toolladder__where", placeName(place)), span("otk-toolladder__line"), chips);
+    return rung;
+  });
+  $("[data-ladder-rungs]", shown.ladder).replaceChildren(...rungs);
+}
+
+/** What the Agents tab's margin says of the agent picked, read as it is
+    picked: the model it asks, where it stands, and what it last did —
+    the extractor how far it has read and its last pass, the supervisor
+    its newest state and its last review this launch. */
+async function drawFacts(shown) {
+  const { view, facts } = shown;
+  const story = view.subject.id;
+  const name = shown.chosen;
+  const asked = (shown.factsAsked = (shown.factsAsked ?? 0) + 1);
+  const [app, status, own] = await Promise.all([
+    api.app.get(),
+    api.app.status.get(),
+    name === "extractor"
+      ? Promise.all([api.stories.lore.get(story), api.stories.extraction.get(story)])
+      : name === "supervisor"
+        ? Promise.all([api.stories.state.get(story), api.stories.review.get(story)])
+        : [],
+  ]);
+  if (asked !== shown.factsAsked) return;
+  const spec = (model) => (model ? `${model.provider}/${model.listed_name}` : "");
+  const writing = spec(app.model);
+  const setting = shown.drawn.find((each) => each.name === name);
+  const storyModel = setting.values.find((value) => value.name === "model")?.value;
+  const model = name === "extractor" ? spec(app.models.extraction) || writing : storyModel || writing;
+  const standing = status.agents?.[_STATUS_NAME[name] ?? name];
+  const lines = [
+    marginFact("model", model || "none", { isMono: true }),
+    standing && marginFact("status", [standing.state, standing.message].filter(Boolean).join(" · ")),
+  ];
+  if (name === "extractor") {
+    const [lore, pass] = own;
+    if (!lore.refused) {
+      const read = lore.extracted_up_to ? `message ${lore.extracted_up_to} of ${lore.message_count}` : "nothing yet";
+      lines.push(marginFact("read up to", read));
+    }
+    if (!pass.refused) lines.push(marginFact("last pass", pass.report ?? pass.status));
+  }
+  if (name === "supervisor") {
+    const [state, review] = own;
+    if (!state.refused) lines.push(marginFact("newest state", ago(state.updated_at)));
+    if (!review.refused) lines.push(marginFact("last review", review.report ?? review.status));
+  }
+  facts.replaceChildren(...lines.filter(Boolean));
+}
+
+function marginFact(key, value, { isMono = false } = {}) {
+  const box = element("div", "otk-margin__fact");
+  box.append(
+    span("otk-margin__key", key),
+    element("p", isMono ? "otk-margin__value otk-margin__value--mono" : "otk-margin__value", value),
+  );
+  return box;
+}
+
+function caption(setting) {
+  /* What the setting does, under its name — an agent's own line first,
+     words in bold where the table gives them, and, for flags it holds
+     together, the ones on, named after it: the sections the supervisor
+     follows, not offered here to change. */
+  const note = element("p", "otk-feature__note");
+  if (_INTRO[setting.name]) note.append(`${_INTRO[setting.name]}\n\n`);
+  const on = setting.flags.flatMap((group) =>
+    group.choices.filter((flag) => group.value[flag.name]).map((flag) => lowered(flag.label)),
+  );
+  const about = on.length ? `${_ABOUT[setting.name]} ${listed(on)}.` : _ABOUT[setting.name];
+  const bold = _BOLD[setting.name];
+  const at = bold ? about.indexOf(bold) : -1;
+  if (at >= 0) note.append(about.slice(0, at), element("strong", "", bold), about.slice(at + bold.length));
+  else note.append(about);
+  return note;
+}
+
+// a label inside a sentence, as the sentence reads it
+const lowered = (label) => label.charAt(0).toLowerCase() + label.slice(1);
+
+// items as a sentence lists them: "a", "a and b", "a, b and c"
+const listed = (items) =>
+  items.length < 2 ? items.join("") : `${items.slice(0, -1).join(", ")} and ${items.at(-1)}`;
+
+function listField(view, setting, held) {
+  /* A list of items a setting holds, parted by commas (or lines), its
+     example standing in for it while it is empty. The field's editor says
+     a refusal itself. */
+  const field = editable("otk-prose otk-prose--read", {
+    text: held.value,
+    save: async (typed) => {
+      const answer = await writeSetting(view, setting, { [held.name]: typed });
+      if (!answer.refused) footnote(view.popup, answer.notice);
+      return answer;
+    },
+  });
+  field.placeholder = _LISTS[held.name].example;
+  return edited(field, "comma-separated");
 }
 
 function shownSwitch(view, setting) {
@@ -382,11 +606,17 @@ function nth(position) {
 }
 
 function placeName(position) {
-  return position === "system" ? "system" : `${nth(position)} last`;
+  if (position === "system") return "system";
+  return position === _LAST ? "last" : `${nth(position)} last`;
 }
 
-function reminderBody(view, text, write) {
-  const body = element("div", "otk-feature__body");
+/** A place as the ruler labels it, short: "sys", "3rd", "last". */
+function rulerName(position) {
+  if (position === "system") return "sys";
+  return position === _LAST ? "last" : nth(position);
+}
+
+function reminderField(view, text, write) {
   const field = editable("otk-prose otk-prose--read", {
     text,
     save: async (typed) => {
@@ -398,8 +628,7 @@ function reminderBody(view, text, write) {
     },
   });
   field.placeholder = "(nothing yet)";
-  body.append(edited(field, ""));
-  return body;
+  return edited(field, "reminder");
 }
 
 function keyButton(view) {
@@ -519,7 +748,10 @@ async function writeSetting(view, setting, fields) {
   const { enabled, ...values } = fields;
   const body = enabled === undefined ? { values } : { enabled };
   const answer = await api.stories.settings.update(view.subject.id, setting.name, body);
-  if (!answer.refused) Object.assign(setting, fields);
+  if (answer.refused) return answer;
+  Object.assign(setting, fields);
+  // the state over the transcript reads the supervisor's switch and sections
+  refreshState();
   return answer;
 }
 
@@ -528,10 +760,14 @@ async function writeSetting(view, setting, fields) {
     text rides and the places it may take, each as its plain value —
     "system" or a count from 1 — as the tab compares and writes them
     (the names are `placeName`'s); whether the notes are shown; the
-    story reminder's text; and what each value is called (`labels`). */
+    story reminder's text; what each value is called (`labels`); and,
+    as they come, the flags it holds together (`flags`) and its lists
+    of items (`lists`). */
 function settingOf(row) {
   const byName = Object.fromEntries(row.values.map((held) => [held.name, held]));
   const { position, display_notes: display, reminder_text: reminder } = byName;
+  const isFlags = (held) =>
+    held.choices.length > 0 && held.choices.every((choice) => typeof choice === "object" && "name" in choice);
   return {
     ...row,
     labels: Object.fromEntries(row.values.map((held) => [held.name, held.label])),
@@ -539,6 +775,8 @@ function settingOf(row) {
     allowed_positions: position?.choices.map((each) => each.value) ?? [],
     display_notes: display?.value ?? null,
     reminder_text: reminder?.value ?? null,
+    flags: row.values.filter(isFlags),
+    lists: row.values.filter((held) => held.name in _LISTS),
   };
 }
 

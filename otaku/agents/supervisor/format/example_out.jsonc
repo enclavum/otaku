@@ -1,6 +1,7 @@
 {
   "setting": {  // what has changed in the scene overall, in a few words; leave out what did not change
-    "look": "Pitch dark, the torch gone out"  // if the place stayed the same but its look has changed, or the place itself is new
+    "look": "Pitch dark, the torch gone out",  // if the place stayed the same but its look has changed, or the place itself is new
+    "new_day": false  // whether a new day has begun since this state — after a night, or a skip in time
   },
   "stage": {  // leave out what did not change
     "joined": ["Tomas"]  // who has joined, each by name — or "unknown" for anyone not named yet; one named at last joins by name
@@ -15,12 +16,6 @@
     "addressed": "Mara",  // who was addressed last
     "next": "Tomas",  // the one character most likely to speak next
     "intervene": "Mara"  // the one character most likely to intervene, if anyone
-  },
-  "illustrator": {
-    "draw": true,  // whether the latest moment is worth a picture
-    "aspect": "",
-    "moment": "Tomas on the stair, his lantern the only light",  // the moment to draw, in one sentence
-    "rating": "general"  // the picture's rating, judging the moment and its details together: general for anyone's eyes, mature for nudity, implied sex or wounds, explicit for sex or graphic violence shown
   },
   "question": ""  // one question to the author where an important detail is unclear; else empty
 }

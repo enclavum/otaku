@@ -36,6 +36,7 @@ import {
   wireTheme,
 } from "./js/play/shell.js";
 import { load as loadLanguage } from "./js/play/language.js";
+import { wire as wireState } from "./js/play/state.js";
 import { whenEdited } from "./js/play/transcript.js";
 
 async function boot() {
@@ -86,6 +87,8 @@ function start() {
   // the mode among them
   wireLayout(landed);
   wireFullscreen();
+  // the story's state over the transcript, following the reader's place
+  wireState();
   watchTextareas();
   /* The page opens with the caret where the story is written, so the
      first keystroke is the first word. Not on a phone: a focused box
@@ -133,10 +136,12 @@ function start() {
       return;
     }
     // The contents rows that are no command: a tab of the open story's
-    // dossier — its messages, its tools.
+    // dossier — its messages, its tools — and a link to one thing on a
+    // tab, which it opens on (`data-pick`: the state's "configure", the
+    // supervisor on Agents).
     const goto = event.target.closest("button[data-goto]");
     if (goto) {
-      openTab(goto.dataset.goto);
+      openTab(goto.dataset.goto, goto.dataset.pick ?? null);
       foldRail();
       return;
     }

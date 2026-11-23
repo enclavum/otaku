@@ -124,6 +124,9 @@ class DossierBase(ListScreen):
         self.story_id: int = 0
         self.tab: Tab = "messages"
         self.tabs: dict[Tab, _TabState] = {}
+        # The tabs the strip shows and ←/→ cycles: the States tab only
+        # where the terminal's settings show it.
+        self.shown_tabs: tuple[Tab, ...] = _TABS
 
         # The loaded story: its premise, its messages — the chain and the
         # discarded, in the order the list reads them — and its memory;
@@ -172,7 +175,7 @@ class DossierBase(ListScreen):
         self.resume_choice: int = 0
         # The delete confirm (Del on a cast row): up or not.
         self.confirming_cast_delete: bool = False
-        # The supervisor's dialog (`r` on a reply in the states tab): up or
+        # The supervisor's dialog (`g` on a reply in the states tab): up or
         # not, the row it is on (the methods, the checkbox, the buttons), the
         # method highlighted on its row and the button on theirs (OK, the
         # default, first), a run given up, the review it started still
@@ -232,6 +235,8 @@ class DossierBase(ListScreen):
         self.scenes_f = list(range(len(self.view.scenes)))
         self.cast_f = list(range(len(self.view.characters)))
         self.tabs = {name: _TabState() for name in _TABS}
+        states_shown = self.api.settings.terminal.get().show_states_tab
+        self.shown_tabs = tuple(name for name in _TABS if states_shown or name != "states")
         self.tabs["messages"].cursor = max(0, len(self.turn_filtered) - 1)
         replies = [at for at, i in enumerate(self.state_rows) if self.msgs[i].role == "assistant"]
         self.tabs["states"].cursor = replies[-1] if replies else 0
@@ -269,7 +274,7 @@ class DossierBase(ListScreen):
         """The tab names on one row — the dossier's whole header, the
         active one bold in the text color, the rest dim."""
         out: StyleAndTextTuples = [("", " ")]
-        for name in _TABS:
+        for name in self.shown_tabs:
             style = "class:tab.active" if name == self.tab else "class:tab"
             out.append((style, f" {_TAB_LABELS[name]} "))
             out.append(("", " "))
@@ -279,7 +284,7 @@ class DossierBase(ListScreen):
         self.notice = ""
         self.in_panel = False
         self._stash_tab()
-        self.tab = _TABS[(_TABS.index(self.tab) + step) % len(_TABS)]
+        self.tab = self.shown_tabs[(self.shown_tabs.index(self.tab) + step) % len(self.shown_tabs)]
         self._restore_tab()
 
     def _stash_tab(self) -> None:

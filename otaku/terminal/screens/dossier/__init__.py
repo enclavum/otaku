@@ -1,6 +1,7 @@
-"""Inside one story: the dossier — premise, messages, state, scenes,
-cast and tools as six tabs of one full-screen surface, for ANY story,
-editing included.
+"""Inside one story: the dossier — premise, messages, states, scenes,
+cast and tools as six tabs of one full-screen surface (the States tab
+only where `[terminal] show_states_tab` asks), for ANY story, editing
+included.
 
 ←/→ cycle the tabs (wrapping) from anywhere outside an edit; each tab
 keeps its cursor and its filter, while an open detail closes with the switch, so coming back
@@ -215,7 +216,7 @@ class Dossier(PremiseTab, MessagesTab, StatesTab, ScenesTab, CastTab, ToolsTab):
             return [
                 (
                     "class:help",
-                    f" ↑/↓ navigate · r regenerate · ←/→ tabs · esc {back}",
+                    f" ↑/↓ navigate · g generate · ←/→ tabs · esc {back}",
                 )
             ]
         if self.tab == "messages":
@@ -319,7 +320,7 @@ class Dossier(PremiseTab, MessagesTab, StatesTab, ScenesTab, CastTab, ToolsTab):
             self._start_edit()
         elif key == "h" and self.dossier_on and self.tab == "messages":
             self._toggle_discarded()
-        elif key == "r" and self.dossier_on and self.tab == "states":
+        elif key == "g" and self.dossier_on and self.tab == "states":
             self._request_trigger()
         elif key == "o" and self.dossier_on and self.detail is not None:
             self._pivot()

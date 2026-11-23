@@ -32,6 +32,20 @@ batch is read. Never a second request beside the story, and never a
 slot pinned. A story's calls wait under the message each is about, and
 run in the messages' order (`SupervisorJob.key`).
 
+## When a review is asked
+
+A turn that ended clean asks for a review — never one cut by the reader
+(Ctrl+C, Stop) or one that failed, and never a regenerate
+(`on_turn_ended`'s `is_regen`, told by the play): the next turn's
+review covers what they left, since a review covers every message since
+the newest state. The review waits `_SUPERVISOR_DELAY` (3 s) deferred in
+the runner, released by the orchestrator's timer
+(`AgentOrchestrator.on_supervisor_due`, `AgentRunner.release(agent)`) —
+one timer for every story's review, started over by each. The story's
+next turn cancels its review not ended, waiting or running
+(`on_turn_started`): the turn's own review covers both. A forced review
+and the author's answer are due at once.
+
 ## Which way a review reads
 
 Each job's way is decided by the orchestrator, never a setting
@@ -100,7 +114,12 @@ The model reports CHANGES against a record — who left, who joined — and
 code makes the new record of the two (`apply_update`). What it writes is
 most of a call's time, so a key requesting the delta is optional, left
 out where nothing changed, while one requested in full is required
-(`scope_out`; the engine's strict mode only where every key is), and it
+(`scope_out`; the engine's strict mode only where every key is). A text
+the record holds EMPTY is required until it is given
+(`_response_schema`): a value never given has not changed, so a model
+leaves it out for good — a tracker's item, the setting's place. A
+section is required while a key of its is, so `setting` is, for
+`new_day`. It
 is shown the JSON unindented, a section a line (`response_json`): a
 model answers in the layout it is shown. No rule bound to
 a language: no word list, nothing matched on the story's text but a
@@ -126,9 +145,7 @@ asked for over the same messages.
 ## The format
 
 The state's one definition is `agents/supervisor/format/schema.json`:
-its sections and keys, their types — a text's choices among them
-(`enum`: the engine holds the model to them, and a reply's value off
-the list reads as empty) — the scope of each (`in`, `out`,
+its sections and keys, their types, the scope of each (`in`, `out`,
 `prompt`), what an `out` key requests (`delta`, `full`), the words the
 model reads for each, and what a frontend calls each section (its
 `title`, never sent to an engine). Beside it, four examples show the
@@ -152,9 +169,16 @@ section but in special cases, each its own function: the stage a call
 asks for is made from who is on it (`_stage_schema`) — the whole of it
 on an empty stage, a first call's among them, else who left or joined,
 which move its characters (`_staged`) — and the two TRACKERS' keys are
-made each call (`_tracker_properties`) — the story's one per item the
+made each call (`_tracker_properties`) — the world's one per item the
 author lists, the characters' one per character on stage holding those
-items; a tracker is followed while it lists items, and has no flag. A
+items; a tracker is followed while it lists items, and has no flag. The
+DAY is the model's count corrected by code (`_counted_day`): the model
+says whether a new day has begun (`setting.new_day`, always) and counts
+the day (`setting.day`); the record's day is a first state's count (1
+where none), then never goes back, moves on by at least one where a new
+day has begun — further where the count goes further — and stays
+otherwise. The time of day is the model's words, four suggested
+(`setting.time`). A
 character is named from the CAST where it can be (`state.cast`, the
 rules' `cast`): the names the story knows by the message — its cards'
 characters and the player each was brought in for
@@ -167,6 +191,22 @@ by name, and "unknown" leaves once everyone on stage has one.
 The record holds every key, `out` ones included: a reader of a state
 takes its record, never its update, which is kept for reference as the
 model said it, its empty values left out (`state.pruned`).
+
+## The author's edits
+
+The author edits a state through its OVERRIDES (`states.overrides`): a
+partial record, each value laid on the record's (a list whole). A
+write is a merge patch on them, merged by the backend for
+both frontends (`api.stories.messages.state.overrides`, `state.merge_overrides`,
+RFC 7396): only what changes is sent, `null` takes one edit back, and
+their delete takes every edit back — the edits of the state the
+message's read answers, wherever it was made. They are never merged into the stored
+record: every reader lays them on as it reads
+(`state.apply_overrides`) — the interface's `record`, the request's
+injection, the record a review starts from, which bakes them into the
+record it makes. A review at the same message again replaces the update
+and the record and keeps them; a fork copies them; the states after an
+edited one are never made again.
 
 ## The state in the request
 
@@ -185,16 +225,31 @@ The setting is the story's (`StorySettingSupervisor`: its switch, on
 until the story says otherwise; its `model`, a spec held to what a pin
 is — `listed_model` — "" for the one that wrote the reply; the
 author's items per tracker; and a flag per other section, each labelled
-with its section's title for a frontend to name it by). The terminal's
-Agents & Tools tab draws it: its checkbox the switch, the sections'
-flags as checkboxes, and the model and the two lists of items as texts
-read and edited in place; the page's Tools tab does not name it yet, and
-neither frontend answers a question yet. A story's state is read through
-`api.stories.state` — the newest on its chain, or the one at a message —
-and the terminal shows it: Ctrl+K at the prompt opens it in a box over
-the transcript, for now as YAML, and the dossier's States tab shows,
-reply by reply, the record a review there started from, the update it
-reported and the record it made, side by side; `r` on a reply there runs
+with its section's title for a frontend to name it by). Both tabs draw
+it alike — the terminal's Agents & Tools, the page's Agents: its switch,
+its caption naming the sections followed, which neither offers to
+change, and the two lists of items as texts read and edited in place,
+comma-separated (the backend parts them by commas or lines). Its model
+is neither tab's: it
+is set in either model picker — the page's Supervisor role, the
+terminal's `s` — while a story is held.
+The full state's "configure" opens that tab. Neither frontend answers a
+question yet. A story's state is read as it stands
+(`api.stories.state`) or as it stood at a message, the newest on the
+chain up to it (`api.stories.messages.state`) — with the portrait of the card each character
+on its stage is linked to (`portraits`), and edited there. The page
+shows the state at the lowest message on screen, following the reader's
+scroll (`js/play/state.js`): a line under the running head, and the full
+state unfolding from it, where the author edits it. The terminal shows
+it too: Ctrl+K at the prompt opens the newest in a box over the
+transcript, laid out as the page's full state — the same sections, the
+same marks, an edited value saying "edited" — every value edited where
+it stands (Enter) and an edit taken back (`r`; on the page "revert",
+offered while the value is open for editing),
+both frontends writing the same merge patch (`screens.state`). Neither
+takes a character off the stage. The dossier's States tab — there only
+while `[terminal] show_states_tab` is on — shows, reply by reply, the record a review there started from, the update it
+reported and the record it made, side by side; `g` on a reply there runs
 a review at it — reading the whole story or its last messages as its
 dialog's method says, and, ticked to go on, one at every reply after it
 in turn, the cursor and the columns moving onto each reply once its
@@ -202,9 +257,12 @@ state is made. The dialog closes as the run starts, the help row
 showing the backend's sentence meanwhile, or why the run stopped; Esc
 gives the run up, the dossier staying. What the dialog was set to is
 kept while otaku runs.
-While a call runs, the terminal's status row says "supervisor" in the
-cell a tool's call is named in
-(`api.app.status`). A call that failed, or was skipped for want of room,
+While a call runs, it says so (`AgentRunContext.say`), and both
+frontends show the line of an agent at work, else the extractor's
+(`api.app.status`): the terminal's status row, naming "supervisor" in
+the cell a tool's call is named in beside it, and the page's status
+line, which asks every second for a while after a landing and as long
+as an agent runs. A call that failed, or was skipped for want of room,
 leaves the supervisor in `error` there, its message saying why, until
 its next call — drawn by neither frontend yet. Each way of reading files
 its requests and its usage under a purpose of its own

@@ -150,14 +150,14 @@ class Prompts:
     # story's state, whatever the model is shown to judge by — with the
     # response's shape (`response_json`), the author's answers so far
     # (`question`, `answer`), the author's items per tracker
-    # (`story_trackers`, `character_trackers`), the sections the story follows
+    # (`world_trackers`, `character_trackers`), the sections the story follows
     # (`tracked.<section>`, each true or false), and the names to choose from
     # (`cast`).
     supervisor_rules_partial: str = template(
         "supervisor_rules_partial",
         "clarifications",
         "response_json",
-        optional=("story_trackers", "character_trackers", "tracked", "cast"),
+        optional=("world_trackers", "character_trackers", "tracked", "cast"),
     )
     # The state the supervisor tracked, framed for the narrator after the reply
     # it tracked: `{{state}}` what of its record the narrator is told,

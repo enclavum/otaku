@@ -958,7 +958,15 @@ const isOneText = () => transcript.dataset.transcript === "canvas";
     and in the chat; the manuscript sets them apart. */
 const drawnAlike = () => isOneText() || transcript.dataset.transcript === "chat";
 
-function drawTurn(turn, position, { posed = false } = {}) {
+function drawTurn(turn, position, options) {
+  // the message it draws, once stored: where the state line reads the
+  // story's state at (`state.js`)
+  const drawn = drawnTurn(turn, position, options);
+  if (turn.id != null) drawn.dataset.message = turn.id;
+  return drawn;
+}
+
+function drawnTurn(turn, position, { posed = false } = {}) {
   // How the turn joins the one before it — the backend's join rule
   // (`join_type`), drawn by the canvas: inline after one space, or a
   // paragraph.

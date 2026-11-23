@@ -1418,6 +1418,43 @@ export function stopExtraction(id) {
   return { value: null, notice: story.extraction.report };
 }
 
+/* The story's state and its review: the demo has no supervisor, so no
+   state stands anywhere and no review runs — refused as
+   `story.state.services` refuses, its sentences copied. */
+const NO_SUCH_MESSAGE = "No such message in this story.";
+const NO_STATE = "The supervisor has made no state here yet.";
+
+export function storyState(id, messageId) {
+  const story = held(id);
+  if (messageId !== null && !story.messages.some((row) => row.id === messageId)) {
+    throw notFound(NO_SUCH_MESSAGE);
+  }
+  throw notFound(NO_STATE);
+}
+
+/* The state's edits, written or taken back: refused as its read is. */
+export function updateState(id, messageId) {
+  return storyState(id, messageId);
+}
+
+export function startReview(id, messageId) {
+  const story = held(id);
+  if (!story.messages.some((row) => row.id === messageId)) throw notFound(NO_SUCH_MESSAGE);
+  throw conflict(
+    "The supervisor cannot run here: it is off for this story, there is no model, or the story does not fit.",
+  );
+}
+
+export function review(id) {
+  held(id);
+  throw notFound("The supervisor has made no call on this story.");
+}
+
+export function stopReview(id) {
+  held(id);
+  throw conflict("The supervisor is not at work on this story.");
+}
+
 function closeScene(story) {
   const covered = story.lore.extracted_up_to;
   const last = story.messages.length - 2; // the settle margin: the tail stays open

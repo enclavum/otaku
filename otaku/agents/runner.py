@@ -9,8 +9,8 @@ machine serves one request at a time. Each agent declares its policy
   the same key replacing it — its future finished as dropped, what its
   agent keeps of it kept (`Agent.merged`), and due at once where it was;
 - a pending job is due at once, or deferred until `release` — whoever
-  defers it decides when, and is told whenever one is deferred
-  (`on_deferred`), at its submission or put back after a user call;
+  defers it decides when, and is told when one is deferred again, put
+  back after a user call (`on_put_back`, by its agent's name);
 - of the jobs due, the highest priority runs first, and an agent's own
   in the order of their keys;
 - the user's own calls — the reader's turn, a card from pictures,
@@ -93,9 +93,10 @@ class AgentRunner:
         self._min_dwell = min_dwell
         self._agents = {agent.name: agent for agent in agents}
         self.on_status: Callable[[], None] | None = None
-        # Told whenever a job is deferred: whoever releases deferred jobs
-        # (`release`) starts waiting.
-        self.on_deferred: Callable[[], None] | None = None
+        # Told, by its agent's name, whenever a deferred job stopped by a
+        # user call is put back, deferred again: whoever releases deferred
+        # jobs (`release`) starts waiting again.
+        self.on_put_back: Callable[[str], None] | None = None
         self._cond = threading.Condition()
         # The newest future of each agent's jobs, by the agent's name and the
         # job's story id; the pending jobs, by the agent's name and the job's
@@ -146,8 +147,6 @@ class AgentRunner:
         due = "deferred" if deferred else "due at once"
         self._record(agent.name, f"submitted ({job.label}): {due}")
         self._finish_dropped(dropped, how)
-        if deferred:
-            self._deferred()
         return future
 
     def future(self, agent: str, story_id: int) -> AgentJobFuture | None:
@@ -168,10 +167,15 @@ class AgentRunner:
                 if name == agent and not future.done()
             ]
 
-    def release(self) -> int:
-        """Make every deferred job due; how many there were."""
+    def release(self, agent: str | None = None) -> int:
+        """Make every deferred job due — the agent named `agent`'s alone,
+        where given; how many there were."""
         with self._cond:
-            waiting = [(name, p) for (name, _), p in self._pending.items() if not p.due]
+            waiting = [
+                (name, p)
+                for (name, _), p in self._pending.items()
+                if not p.due and agent in (None, name)
+            ]
             for _, pending in waiting:
                 pending.due = True
             released = [(name, pending.future.job) for name, pending in waiting]
@@ -379,8 +383,11 @@ class AgentRunner:
             took = format_duration(time.monotonic() - started)
             if put_back:
                 self._record(name, f"put back ({job.label}) ({took})")
-                if flight.deferred:
-                    self._deferred()
+                callback = self.on_put_back
+                if flight.deferred and callback is not None:
+                    # A failure there must never take down the runner.
+                    with contextlib.suppress(Exception):
+                        callback(name)
             else:
                 self._record(
                     name, f"finished ({job.label}): {result.summary} ({took})", result.level
@@ -527,15 +534,6 @@ class AgentRunner:
         with self._cond:
             self._lines[agent].error = error
         self._repaint()
-
-    def _deferred(self) -> None:
-        """Tell whoever releases deferred jobs that one is deferred now
-        (`on_deferred`)."""
-        callback = self.on_deferred
-        if callback is not None:
-            # A failure there must never take down the caller.
-            with contextlib.suppress(Exception):
-                callback()
 
     def _repaint(self) -> None:
         """Have the frontend draw again where what the agents do shows."""

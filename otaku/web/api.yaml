@@ -155,6 +155,8 @@ tags:
     description: A story's chain — read, corrected, played on, a card brought in, regenerated, taken back.
   - name: Lore
     description: A story's memory — scenes, characters, journals — and the pass that builds it.
+  - name: State
+    description: A story's state — as it stood at a message, the author's edits of it — and the review that makes it.
   - name: Transfer
     description: A story in and out as a document.
   - name: Library
@@ -184,7 +186,7 @@ tags:
 # A vendor extension: Redoc and Scalar draw it, Swagger UI ignores it.
 x-tagGroups:
   - name: Stories and what they hold
-    tags: [Stories, Messages, Lore, Transfer]
+    tags: [Stories, Messages, Lore, State, Transfer]
   - name: What every story may draw on
     tags: [Library]
   - name: The app around them
@@ -1139,6 +1141,152 @@ paths:
       tags: [Lore]
       summary: Give up the story's newest pass
       description: Nothing half-done commits; scenes already closed stay. None waiting or running is refused (409) — a pass can finish between the asking and this.
+      responses:
+        default: { $ref: "#/components/responses/Failed" }
+        "200":
+          description: Given up.
+          headers:
+            ETag: { $ref: "#/components/headers/ETag" }
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Changed"
+                  - properties: { value: { type: "null" } }
+
+  # ---------- State ----------
+
+  /api/stories/{story}/state:
+    parameters:
+      - $ref: "#/components/parameters/Story"
+    get:
+      operationId: getState
+      tags: [State]
+      summary: The story's state as it stands
+      description: The newest state on the story's chain. None made yet is a 404.
+      responses:
+        default: { $ref: "#/components/responses/Failed" }
+        "200":
+          description: The state.
+          headers:
+            ETag: { $ref: "#/components/headers/ETag" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/StoryState" }
+
+  /api/stories/{story}/messages/{message}/state:
+    parameters:
+      - $ref: "#/components/parameters/Story"
+      - $ref: "#/components/parameters/Message"
+    get:
+      operationId: getMessageState
+      tags: [State]
+      summary: The story's state as it stood at a message
+      description: The newest state on the story's chain up to the message — the message's own where it has one; its `message_id` says where it was made. A message off the chain, and none made by then, are a 404.
+      responses:
+        default: { $ref: "#/components/responses/Failed" }
+        "200":
+          description: The state.
+          headers:
+            ETag: { $ref: "#/components/headers/ETag" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/StoryState" }
+
+  /api/stories/{story}/messages/{message}/state/overrides:
+    parameters:
+      - $ref: "#/components/parameters/Story"
+      - $ref: "#/components/parameters/Message"
+    patch:
+      operationId: updateStateOverrides
+      tags: [State]
+      summary: Edit the state at a message
+      description: The author's edits of the state the message's own read answers, the body a JSON Merge Patch (RFC 7396) on the ones it had — an object's keys merged, a value (a list whole) set, `null` taking one edit back. Laid on the record wherever it is read; a review there later keeps them. A 404 as the state's read answers one.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, description: "A partial record, each value laid on the record's." }
+      responses:
+        default: { $ref: "#/components/responses/Failed" }
+        "200":
+          description: The state as it now reads.
+          headers:
+            ETag: { $ref: "#/components/headers/ETag" }
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Changed"
+                  - properties: { value: { $ref: "#/components/schemas/StoryState" } }
+    delete:
+      operationId: deleteStateOverrides
+      tags: [State]
+      summary: Take back every edit of the state at a message
+      description: The state the message's own read answers, as the review left it. A 404 as that read answers one.
+      responses:
+        default: { $ref: "#/components/responses/Failed" }
+        "200":
+          description: The state as it now reads.
+          headers:
+            ETag: { $ref: "#/components/headers/ETag" }
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Changed"
+                  - properties: { value: { $ref: "#/components/schemas/StoryState" } }
+
+  /api/stories/{story}/review:
+    parameters:
+      - $ref: "#/components/parameters/Story"
+    post:
+      operationId: createReview
+      tags: [State]
+      summary: Run the supervisor at a message now
+      description: Its state there replaced, reading the whole story or its last messages as `mode` says, else as the story's reviews do. Answered at once, running, and polled where `Location` says until it is done. A message off the chain is a 404; the supervisor already at work on the story, or unable to run there, a 409.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [message_id]
+              properties:
+                message_id: { type: integer }
+                mode: { type: [string, "null"], enum: [full, tail, null] }
+      responses:
+        default: { $ref: "#/components/responses/Failed" }
+        "202":
+          description: The review, running; `Location` is where it is polled.
+          headers:
+            Location: { $ref: "#/components/headers/Location" }
+            ETag: { $ref: "#/components/headers/ETag" }
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Changed"
+                  - properties: { value: { $ref: "#/components/schemas/Review" } }
+    get:
+      operationId: getReview
+      tags: [State]
+      summary: The story's newest review as it stands
+      description: Waiting, running, or the last one; a story with none this launch is a 404.
+      responses:
+        default: { $ref: "#/components/responses/Failed" }
+        "200":
+          description: The review.
+          headers:
+            ETag: { $ref: "#/components/headers/ETag" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Review" }
+    delete:
+      operationId: deleteReview
+      tags: [State]
+      summary: Give up the story's newest review
+      description: Nothing is stored. None waiting or running is refused (409) — a review can end between the asking and this.
       responses:
         default: { $ref: "#/components/responses/Failed" }
         "200":
@@ -3261,6 +3409,14 @@ components:
           items: { type: string }
           description: The answers to pick from; [] for a free-form one.
 
+    Review:
+      type: object
+      description: A story's newest review as it stands.
+      properties:
+        story_id: { type: integer }
+        status: { type: string, enum: [running, done, cancelled, failed] }
+        report: { type: [string, "null"], description: "Once it is not running, how it ended; null while it runs." }
+
     Scene:
       type: object
       properties:
@@ -3401,7 +3557,7 @@ components:
         prompt_name: { type: [string, "null"], description: "The prompts.toml key of the prompt it sends; null where the text is the reader's own, and for the layout and the supervisor." }
         values:
           type: array
-          description: The values it takes beside its switch, in the order its setting declares them, a setting holding only its own — `position`, where the text of one that injects rides; `reminder_text`, the story reminder's own text; `display_notes`, whether the reader is shown the model's notes; `layout`, the layout the story is read in (novel, canvas, manuscript, chat); `model`, the model the supervisor asks, the story's own, as provider/model — empty for the one that wrote the reply; `story_trackers` and `character_trackers`, the author's items for the supervisor's two trackers, one a line; `sections`, whether the supervisor follows each other section of the state, by the section's name.
+          description: The values it takes beside its switch, in the order its setting declares them, a setting holding only its own — `position`, where the text of one that injects rides; `reminder_text`, the story reminder's own text; `display_notes`, whether the reader is shown the model's notes; `layout`, the layout the story is read in (novel, canvas, manuscript, chat); `model`, the model the supervisor asks, the story's own, as provider/model — empty for the one that wrote the reply; `world_trackers` and `character_trackers`, the author's items for the supervisor's two trackers, parted by commas or line breaks; `sections`, whether the supervisor follows each other section of the state, by the section's name.
           items: { $ref: "#/components/schemas/StorySettingValue" }
 
     StorySettingValue:
@@ -3430,6 +3586,23 @@ components:
                   label: { type: string }
                   choices: { type: array, maxItems: 0 }
                   default: { type: boolean, description: "Whether it is on in a story that says nothing." }
+
+    StoryState:
+      type: object
+      description: A story's state at a message.
+      properties:
+        message_id: { type: integer, description: "The message it was made at." }
+        update: { type: [object, "null"], description: "What the review there reported, its empty values left out; null where no model made the state." }
+        record: { type: object, description: "The state there, every key of the supervisor's schema, the author's edits laid on." }
+        overrides: { type: object, description: "The author's edits; {} for none." }
+        portraits:
+          type: object
+          description: Who is on the record's stage, each with the portrait of the library card its character is linked to; null for none.
+          additionalProperties:
+            oneOf:
+              - $ref: "#/components/schemas/CardPicture"
+              - type: "null"
+        updated_at: { type: string, description: "When it was last written — display alone." }
 
     StorySummary:
       type: object

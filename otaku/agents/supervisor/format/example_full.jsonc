@@ -2,14 +2,16 @@
   "setting": {  // what has changed in the scene overall, in a few words; leave out what did not change
     "place": "The crypt",  // if the story has moved to a new place, provide its name
     "look": "Pitch dark, the torch gone out",  // if the place stayed the same but its look has changed, or the place itself is new
-    "time": "Third night, near midnight"  // the day and the time of day in the story — with the date, or just the season, where the story has given one — if they changed, e.g. "Day 3, late evening" or "12 March 1891, just after noon"
+    "day": 3,  // the story's day by your count, its first day 1 — give it only where a new day has begun
+    "time": "night",  // the time of day now, roughly — morning, day, evening or night, say — if it changed
+    "new_day": false  // whether a new day has begun since this state — after a night, or a skip in time
   },
   "stage": {  // leave out what did not change
     "characters": ["Ilse", "Mara", "Tomas"],  // who is in the scene, each by name — or "unknown" for anyone not named yet
     "left": [],  // who has left — "unknown" too, once everyone on stage has a name
     "joined": ["Tomas"]  // who has joined, each by name — or "unknown" for anyone not named yet; one named at last joins by name
   },
-  "story_trackers": {  // how each item stands now, in a few words; leave out the items that did not change
+  "world_trackers": {  // how each item stands now, in a few words; leave out the items that did not change
     "Who is lying": "Mara, about the letter",
     "Days until the ritual": "3"
   },
@@ -30,12 +32,6 @@
     "addressed": "Mara",  // who was addressed last
     "next": "Tomas",  // the one character most likely to speak next
     "intervene": "Mara"  // the one character most likely to intervene, if anyone
-  },
-  "illustrator": {
-    "draw": true,  // whether the latest moment is worth a picture
-    "aspect": "",
-    "moment": "Tomas on the stair, his lantern the only light",  // the moment to draw, in one sentence
-    "rating": "general"  // the picture's rating, judging the moment and its details together: general for anyone's eyes, mature for nudity, implied sex or wounds, explicit for sex or graphic violence shown
   },
   "question": ""  // one question to the author where an important detail is unclear; else empty
 }
