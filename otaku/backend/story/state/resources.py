@@ -2,7 +2,8 @@
 (`StoryStateResource`), as it stood at a message (`MessageStateResource`,
 held by the messages) and the author's edits of that one
 (`StateOverridesResource`); the review that makes it, started, read until
-done, given up (`ReviewResource`). The work is the domain's
+done, given up (`ReviewResource`); and the state schema a state is
+laid out by (`StateSchemaResource`). The work is the domain's
 (`story.state.services`)."""
 
 from collections.abc import Mapping
@@ -11,12 +12,11 @@ from typing import Any
 
 from otaku.agents.base.job import AgentJobStatus
 from otaku.agents.supervisor.job import SupervisorMode
-from otaku.agents.supervisor.state import apply_overrides
 from otaku.backend.app.core.services import App
 from otaku.backend.base import Changed, Resource, any_thread
 from otaku.backend.errors import NotFound
 from otaku.backend.story.state import services as domain_state
-from otaku.backend.story.state.schemas import Review, StoryState
+from otaku.backend.story.state.schemas import Review, StateSchema, StoryState
 from otaku.store.schema import State
 
 
@@ -101,6 +101,17 @@ class ReviewResource(Resource):
         return Changed(None, domain_state.delete_review(self._app, story_id))
 
 
+class StateSchemaResource(Resource):
+    """/state-schema — the state schema, as a reader lays a
+    state out by it."""
+
+    def get(self) -> StateSchema:
+        """Its outline: the top-level keys in the schema's order, each
+        section's own keys, none for a tracker, None for a key that is no
+        section — the same for every story and every state."""
+        return StateSchema(domain_state.get_outline())
+
+
 def _found(app: App, story_id: int, message_id: int | None = None) -> State:
     """The stored state at `message_id`, or as the story stands; NotFound
     where none was made by then."""
@@ -113,7 +124,7 @@ def _found(app: App, story_id: int, message_id: int | None = None) -> State:
 def _story_state(app: App, story_id: int, state: State) -> StoryState:
     """A stored state as a frontend reads it: its record as the author's
     edits leave it."""
-    record = apply_overrides(state.record, state.overrides)
+    record = domain_state.get_record(state)
     return StoryState(
         state.message_id,
         state.update,

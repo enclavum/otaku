@@ -1,0 +1,11 @@
+{{#if scene_facts || character_facts}}
+((OOC:
+{{~#if scene_facts}} Consider the current scene facts while generating the response:
+{{~#each scene_facts}} {{@key}}: {{this}}{{#unless @last}},{{/unless}}{{/each}}.
+{{~/if}}
+{{~#if character_facts}} Current character facts:
+{{~#each character_facts}} {{@key}}:
+{{~#each this}} {{@key}}: {{this}}{{#unless @last}},{{/unless}}{{/each}}
+{{~#unless @last}};{{/unless}}{{/each}}.
+{{~/if}}))
+{{~/if}}

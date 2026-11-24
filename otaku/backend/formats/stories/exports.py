@@ -1,6 +1,8 @@
-"""The export side: a story out of the store, into the document."""
+"""The export side: a story out of the store, into the document, and its
+states into a states file."""
 
 import json
+from typing import Any
 
 from otaku.backend.formats.stories import (
     EXPORT_FORMAT_VERSION,
@@ -151,6 +153,33 @@ def render_story(export: ExportedStory, *, otaku_version: str, model: str, expor
             header += f" · {json.dumps(message.template, ensure_ascii=False)}"
         out += [header, _escape(message.body), ""]
     return "\n".join(out).rstrip() + "\n"
+
+
+def export_states(store: Store, story_id: int) -> str:
+    """The states file of the story's current chain (see the package
+    docstring): its supervisor's states as a JSON list, each at its
+    message's number as `read_story` numbers the messages — a tool's
+    turns not counted, and a state at one left out — in the chain's
+    order, the update, the edits and who made it left out where it has
+    none."""
+    messages = [m for m in store.stories.get_messages(story_id) if m.role != "tool"]
+    rows: list[dict[str, Any]] = []
+    for number, message in enumerate(messages, 1):
+        state = store.states.get(message.id)
+        if state is None:
+            continue
+        row: dict[str, Any] = {"message": number}
+        if state.update is not None:
+            row["update"] = state.update
+        row["record"] = state.record
+        if state.overrides:
+            row["overrides"] = state.overrides
+        if state.provider is not None:
+            row["provider"] = state.provider
+        if state.model is not None:
+            row["model"] = state.model
+        rows.append(row)
+    return json.dumps(rows, ensure_ascii=False, indent=2) + "\n"
 
 
 def _escape(text: str) -> str:

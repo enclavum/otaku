@@ -13,13 +13,15 @@ shape too (TypeError). `injection` is what a switched-on setting sends:
 a tool's prompt and a reminder alike enclosed out of character in chat
 and bare in the system message, nothing while off or empty. The
 emulation setting is off until a story switches it on, as every switch
-is but the agents' — the extractor's and the warm-up's, on until the
-story says otherwise — and gated: it injects in story mode over the chat
-wire alone. The layout and the supervisor are values, not switches: the
-supervisor reads the whole story until the story says otherwise, follows
-the sections switched on and the author's items for its two trackers
-(`config`), and injects the state it tracked at most three replies back,
-as much of it as rides the request (`injection`). A story's settings
+is but the agents' — the extractor's, the supervisor's and the
+warm-up's, on until the story says otherwise — and gated: it injects in story mode over the chat
+wire alone. The layout is a value, not a switch. The supervisor's switch
+is on until the story says otherwise; beside it, the model it asks (none
+for the one that wrote the reply), the sections switched on and the
+author's items for its two trackers, parted by commas or lines
+(`config`); and it injects the state it tracked at most three replies
+back, as much of it as rides the request, the author's edits laid on
+(`injection`). A story's settings
 as they stand (`StorySettings`) say whose calls a reader is shown
 (`shown_tools`), which tools' calls go on the wire (`tool_set`), what
 the switched-on ones send (`injections`) and what the supervisor reads.
@@ -34,8 +36,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from otaku.agents.supervisor.job import SupervisorMode
-from otaku.agents.supervisor.state import StoryStateConfig, sections
+from otaku.agents.supervisor.state import StoryStateConfig, section_title, sections
 from otaku.backend.app.models.services import CompletionType, ModelFacts
 from otaku.backend.errors import Refused
 from otaku.backend.story.settings.services import (
@@ -62,6 +63,7 @@ from otaku.backend.story.settings.services import (
 from otaku.context.injections import Injection, InjectionPosition
 from otaku.prompts import Prompts
 from otaku.providers.openai.templates import PLAIN, TEXT_TEMPLATES, TextTemplate
+from otaku.settings.state import ModelRef
 from otaku.store.story import StorySettingDB
 
 PROMPTS = replace(
@@ -168,7 +170,7 @@ class TestAsItStands:
             assert not setting.enabled, setting.name
 
     def test_the_agents_switches_start_on_until_the_story_says_otherwise(self) -> None:
-        for cls in (StorySettingExtractor, StorySettingWarmUp):
+        for cls in (StorySettingExtractor, StorySettingWarmUp, StorySettingSupervisor):
             assert cls().enabled, cls.__name__
             assert not cls(db(cls.name, enabled=False)).enabled, cls.__name__
 
@@ -194,8 +196,8 @@ class TestAsItStands:
         assert names(StorySettingEmulateTextCompletion) == ("position",)
         assert names(StorySettingLayout) == ("layout",)
         assert names(StorySettingSupervisor) == (
-            "mode",
-            "story_trackers",
+            "model",
+            "world_trackers",
             "character_trackers",
             "sections",
         )
@@ -352,81 +354,121 @@ class TestLayoutNames:
 
 
 class TestSupervisorSetting:
-    def test_a_story_that_stored_nothing_has_it_reading_the_whole_story_every_section_on(
+    def test_a_story_that_stored_nothing_has_it_on_asking_the_replys_model_every_section_on(
         self,
     ) -> None:
         found = supervisor()
-        assert (found.enabled, found.supervisor_mode) == (True, SupervisorMode.FULL)
+        assert (found.enabled, found.model) == (True, None)
         assert found.config == StoryStateConfig(sections=dict.fromkeys(sections(), True))
 
-    def test_it_is_off_while_it_reads_nothing(self) -> None:
-        found = supervisor(db("supervisor", mode="off"))
-        assert (found.enabled, found.supervisor_mode) == (False, SupervisorMode.OFF)
-        # the stored switch says nothing: the mode is what decides
-        assert supervisor(db("supervisor", enabled=False)).enabled
-        assert not supervisor(db("supervisor", enabled=True, mode="off")).enabled
+    def test_its_switch_is_its_own(self) -> None:
+        assert not supervisor(db("supervisor", enabled=False)).enabled
+        assert supervisor(db("supervisor", enabled=True)).enabled
+        assert supervisor().to_db(enabled=False) == db("supervisor", enabled=False)
+
+    def test_its_model_is_a_spec_and_none_for_the_one_that_wrote_the_reply(self) -> None:
+        assert supervisor(db("supervisor", model="omlx/judge")).model == ModelRef("omlx", "judge")
+        assert supervisor(db("supervisor", model="")).model is None
 
     def test_its_config_holds_the_sections_and_each_trackers_items(self) -> None:
         stored = db(
             "supervisor",
             sections={"stage": False, "unknown": False},
-            story_trackers="Mood\n\n  Mood\n Weather ",
+            world_trackers="Mood\n\n  Mood\n Weather ",
         )
         config = supervisor(stored).config
         assert config.sections == {section: section != "stage" for section in sections()}
-        assert (config.story_trackers, config.character_trackers) == (["Mood", "Weather"], [])
+        assert (config.world_trackers, config.character_trackers) == (["Mood", "Weather"], [])
 
-    def test_its_values_are_written_as_values_and_it_has_no_switch(self) -> None:
-        row = supervisor().to_db(values={"mode": SupervisorMode.TAIL, "story_trackers": "Keys."})
-        assert row == db("supervisor", enabled=True, mode="tail", story_trackers="Keys.")
-        assert supervisor().to_db(values={"mode": "off"}).enabled is False
-        with pytest.raises(Refused):
-            supervisor().to_db(enabled=True)
+    def test_its_items_are_parted_by_commas_or_lines(self) -> None:
+        stored = db("supervisor", character_trackers="Health, Mood\nWearing,, Health ,")
+        assert supervisor(stored).config.character_trackers == ["Health", "Mood", "Wearing"]
+
+    def test_its_values_are_written_as_values_beside_its_switch(self) -> None:
+        values = {"model": "generic/judge", "world_trackers": "Keys."}
+        row = supervisor().to_db(values=values)
+        assert row == db("supervisor", enabled=True, model="generic/judge", world_trackers="Keys.")
         with pytest.raises(TypeError):
-            supervisor().to_db(values={"mode": "sometimes"})
+            supervisor().to_db(values={"model": 3})
 
     def test_a_section_written_keeps_the_others_as_they_stood(self) -> None:
         held = supervisor(db("supervisor", sections={"stage": False}))
-        row = held.to_db(values={"sections": {"illustrator": False}})
+        row = held.to_db(values={"sections": {"conversation": False}})
         assert row.values["sections"] == {
-            section: section not in ("stage", "illustrator") for section in sections()
+            section: section not in ("stage", "conversation") for section in sections()
         }
         with pytest.raises(KeyError):
             held.to_db(values={"sections": {"weather": True}})
+        with pytest.raises(KeyError):
+            held.to_db(values={"sections": {"world": True}})  # on while it lists items
 
-    def test_its_standing_names_what_it_reads(self) -> None:
-        assert supervisor(db("supervisor", mode="tail")).standing().endswith("tail")
+    def test_the_lists_and_the_flags_are_named_by_their_sections_titles(self) -> None:
+        labels = {value.name: value.label for value in StorySettingSupervisor.values}
+        assert labels["world_trackers"] == section_title("world")
+        assert labels["character_trackers"] == section_title("characters")
+        flags = next(value for value in StorySettingSupervisor.values if isinstance(value, Flags))
+        assert [(flag.name, flag.label) for flag in flags.choices] == [
+            (section, section_title(section)) for section in sections()
+        ]
 
 
 class TestSupervisorInjection:
-    """The state the supervisor tracked, as a request carries it: right
-    after the reply it tracked, at most three replies back, as much of it
-    as rides the request."""
+    """The state the supervisor tracked, as a request carries it: after
+    the reader's newest line, at depth 0 — the state of the reply that line
+    answers, else of one up to three replies back — as much of it as rides
+    the request, the author's edits laid on."""
 
-    def test_the_state_of_the_reply_the_newest_line_answers_rides_before_that_line(
+    def test_the_state_of_the_reply_the_newest_line_answers_rides_after_that_line(
         self,
     ) -> None:
         store = StatesAt({8: PLACED})
         found = supervisor().injection(store, "At {{state.setting.place}}.", CHAIN)
-        assert found == Injection(StorySettingSupervisor.label, "At the inn.", InjectionPosition(1))
+        assert found == Injection(StorySettingSupervisor.label, "At the inn.", InjectionPosition(0))
 
-    def test_an_older_reply_s_state_rides_at_its_depth_up_to_three_back(self) -> None:
+    def test_an_older_replys_state_rides_after_the_newest_line_too_up_to_three_back(self) -> None:
         assert supervisor().injection(StatesAt({6: PLACED}), "x", CHAIN) == Injection(
-            StorySettingSupervisor.label, "x", InjectionPosition(2)
+            StorySettingSupervisor.label, "x", InjectionPosition(0)
         )
         assert supervisor().injection(StatesAt({4: PLACED}), "x", CHAIN) is not None
         assert supervisor().injection(StatesAt({2: PLACED}), "x", CHAIN) is None
 
-    def test_nothing_rides_where_no_section_the_request_carries_is_followed(self) -> None:
-        unsaid = supervisor(db("supervisor", sections={"setting": False, "stage": False}))
-        assert unsaid.injection(StatesAt({8: PLACED}), "x", CHAIN) is None
-        listing = db(
-            "supervisor", sections={"setting": False, "stage": False}, story_trackers="Keys."
-        )
-        assert supervisor(listing).injection(StatesAt({8: PLACED}), "x", CHAIN) is not None
+    def test_the_authors_edits_are_laid_on_what_rides(self) -> None:
+        store = StatesAt({8: PLACED}, overrides={8: {"setting": {"place": "the mill"}}})
+        found = supervisor().injection(store, "At {{state.setting.place}}.", CHAIN)
+        assert found is not None and found.text == "At the mill."
 
-    def test_nothing_while_it_reads_nothing(self) -> None:
-        off = supervisor(db("supervisor", mode="off"))
+    def test_what_it_follows_is_read_by_the_framing(self) -> None:
+        stored = db("supervisor", enabled=True, sections={"stage": False})
+        template = "{{#if tracked.stage}}stage{{else}}no stage{{/if}}"
+        found = supervisor(stored).injection(StatesAt({8: PLACED}), template, CHAIN)
+        assert found is not None and found.text == "no stage"
+
+    def test_nothing_rides_where_no_section_the_request_carries_is_followed(self) -> None:
+        quiet = {"setting": False, "stage": False}
+        unsaid = supervisor(db("supervisor", enabled=True, sections=quiet))
+        assert unsaid.injection(StatesAt({8: PLACED}), "x", CHAIN) is None
+        listing = db("supervisor", enabled=True, sections=quiet, world_trackers="Keys.")
+        tracked = StatesAt({8: {"world": {"Keys.": "Lost"}}})
+        assert supervisor(listing).injection(tracked, "x", CHAIN) is not None
+
+    def test_the_framing_lists_the_scenes_and_each_characters_facts(self) -> None:
+        listing = db("supervisor", enabled=True, world_trackers="Keys", character_trackers="Health")
+        record = {
+            "setting": {"place": "The inn", "time": "night"},
+            "stage": {"characters": ["Ilse"]},
+            "world": {"Keys": "Lost"},
+            "characters": {"Ilse": {"Health": "Bruised"}},
+        }
+        template = (
+            "{{#each scene_facts}}{{@key}}={{this}};{{/each}}"
+            "{{#each character_facts}}{{@key}}:{{#each this}}{{@key}}={{this}}{{/each}}{{/each}}"
+        )
+        found = supervisor(listing).injection(StatesAt({8: record}), template, CHAIN)
+        assert found is not None
+        assert found.text == "place=The inn;time=night;Keys=Lost;Ilse:health=Bruised"
+
+    def test_nothing_while_it_is_off(self) -> None:
+        off = supervisor(db("supervisor", enabled=False))
         assert off.injection(StatesAt({8: PLACED}), "x", CHAIN) is None
 
 
@@ -524,8 +566,9 @@ class TestStorySettings:
         assert held.shown_tools == frozenset()
         assert held.tool_set.on == frozenset()
         assert held.injections == ()
-        assert (held.layout, held.supervisor_mode) == (Layout.MANUSCRIPT, SupervisorMode.FULL)
-        assert held.extractor.enabled and held.warm_up.enabled
+        assert held.layout is Layout.MANUSCRIPT
+        assert held.extractor.enabled and held.warm_up.enabled and held.supervisor.enabled
+        assert held.supervisor.model is None
 
     def test_the_tools_switched_on_go_on_the_wire_by_their_tags(self) -> None:
         rows = (db("questions", enabled=True), db("system_info", enabled=True))
@@ -547,9 +590,11 @@ class TestStorySettings:
         assert as_stored == [(each.name, each.enabled) for each in story_settings(())]
 
     def test_the_supervisor_reads_what_the_story_set(self) -> None:
-        held = story_settings((db("supervisor", mode="tail", character_trackers="Keys."),))
-        assert held.supervisor_mode is SupervisorMode.TAIL
+        row = db("supervisor", enabled=True, model="omlx/judge", character_trackers="Keys.")
+        held = story_settings((row,))
+        assert held.supervisor.model == ModelRef("omlx", "judge")
         assert held.supervisor.config.character_trackers == ["Keys."]
+        assert not story_settings((db("supervisor", enabled=False),)).supervisor.enabled
 
 
 class TestWireTemplate:
@@ -650,11 +695,18 @@ def facts(template: TextTemplate | None, *, text_completion: bool = True) -> Mod
 
 class StatesAt:
     """A stand-in store holding a state's record at each message id
-    given."""
+    given, and the author's edits of it where given."""
 
-    def __init__(self, records: dict[int, dict[str, object]]) -> None:
+    def __init__(
+        self,
+        records: dict[int, dict[str, object]],
+        overrides: dict[int, dict[str, object]] | None = None,
+    ) -> None:
+        edits = overrides or {}
         self.states = SimpleNamespace(
             get=lambda message_id: (
-                SimpleNamespace(record=records[message_id]) if message_id in records else None
+                SimpleNamespace(record=records[message_id], overrides=edits.get(message_id, {}))
+                if message_id in records
+                else None
             )
         )

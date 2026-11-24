@@ -130,12 +130,12 @@ class TestStatusOf:
         assert status_of(ended, report).state is AgentJobState.CANCELLED
 
     def test_the_states_are_the_words_the_wire_holds(self) -> None:
-        assert [state.value for state in AgentJobState] == [
+        assert {state.value for state in AgentJobState} == {
             "running",
             "done",
             "cancelled",
             "failed",
-        ]
+        }
 
 
 def future(job: Job | None = None) -> AgentJobFuture:

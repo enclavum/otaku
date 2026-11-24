@@ -9,8 +9,10 @@ its section's. A record makes the three scopes (`scope_in`, `scope_out`,
 (`apply_update`): the update reports changes against the record, never
 the state over again. No section is named here but in special cases,
 each in its own function: the stage (`_stage_schema`, `_staged`), the
-trackers, whose keys are the author's items (`_tracker_properties`), and
-the day, counted by the model and corrected here (`_counted_day`). One
+trackers, whose keys are the author's items (`_tracker_properties`) and
+which a record holds only while listed (`_drop_unlisted`), the day, counted by
+the model and corrected here (`_counted_day`), and what the play is told
+listed as facts (`facts_of`). One
 not named yet is "unknown": never tracked, never renamed. The author's
 edits of a state are laid on its record wherever it is read
 (`apply_overrides`); the record stays as the review made it.
@@ -66,17 +68,19 @@ _JOINED = "joined"
 # Who is on stage with no name yet, one or more: never tracked.
 _UNKNOWN = "unknown"
 
-# The day: the setting's count of the story's days, and whether a new one
-# has begun, which moves it.
+# The setting: its place, opening on a capital as it is saved, and its
+# day — the count of the story's days, and whether a new one has begun,
+# which moves it.
 _SETTING = "setting"
+_PLACE = "place"
 _DAY = "day"
 _NEW_DAY = "new_day"
 
 # The tracker sections: on while the author lists items for them, their
 # keys made each call — the world's an item each, the characters' one
 # per character on stage, each holding the items.
-_WORLD_TRACKERS = "world_trackers"
-_CHARACTER_TRACKERS = "character_trackers"
+_WORLD = "world"
+_CHARACTERS = "characters"
 
 # The question to the author, which a run hands back beside the state.
 QUESTION = "question"
@@ -89,11 +93,11 @@ def _load() -> Mapping[str, Schema]:
     properties: Mapping[str, Schema] = json.loads(
         (folder / "schema.json").read_text(encoding="utf-8")
     )["properties"]
-    names = (_WORLD_TRACKERS, _CHARACTER_TRACKERS, QUESTION, _STAGE, _SETTING)
+    names = (_WORLD, _CHARACTERS, QUESTION, _STAGE, _SETTING)
     missing = [name for name in names if name not in properties]
     inside = {
         _STAGE: (_ON_STAGE, _LEFT, _JOINED),
-        _SETTING: (_DAY, _NEW_DAY),
+        _SETTING: (_PLACE, _DAY, _NEW_DAY),
     }
     for section, keys in inside.items():
         held = properties.get(section, {}).get("properties", {})
@@ -141,7 +145,7 @@ def section_title(section: str) -> str:
 def sections() -> tuple[str, ...]:
     """The sections a story switches on or off, in the schema's order:
     every one but the two trackers, which are on while they list items."""
-    trackers = (_WORLD_TRACKERS, _CHARACTER_TRACKERS)
+    trackers = (_WORLD, _CHARACTERS)
     return tuple(section for section in _SECTIONS if section not in trackers)
 
 
@@ -194,6 +198,20 @@ def scope_prompt(record: Record, config: StoryStateConfig) -> Record:
     return pruned(_filled(_schemas(record, config, "prompt"), record))
 
 
+def facts_of(told: Record) -> tuple[dict[str, Any], dict[str, dict[str, Any]]]:
+    """What the play is told of a state (`scope_prompt`'s) as facts, for
+    a framing to list: the scene's — the setting's, then the world's
+    items — and each character's items by character, an item's name as a
+    sentence reads it, its first letter lowercase; a character with none
+    left out."""
+    scene = {**_mapping(told.get(_SETTING)), **_mapping(told.get(_WORLD))}
+    characters = {
+        name: {item[:1].lower() + item[1:]: value for item, value in _mapping(items).items()}
+        for name, items in _mapping(told.get(_CHARACTERS)).items()
+    }
+    return scene, {name: items for name, items in characters.items() if items}
+
+
 # ---------- the update ----------
 
 
@@ -201,17 +219,18 @@ def apply_update(record: Record, update: Record, config: StoryStateConfig) -> Re
     """The record once `update` (`read_update`'s, requested of `record`)
     is applied: a `delta` key's value replacing what stands only where
     it says something, a `full` one's always, the stage's characters
-    moved (`_staged`) and the day counted (`_counted_day`). A key the
-    update was not requested for is kept as it stood — a character off
-    stage, a section switched off, a key this build does not know."""
-    applied = _merged(record, update, _schemas(record, config, "out"))
+    moved (`_staged`) and the day counted (`_counted_day`). A tracker's
+    item the author no longer lists leaves it (`_drop_unlisted`); any other key
+    the update was not requested for is kept as it stood — a character
+    off stage, a section switched off, a key this build does not know."""
+    applied = _normalize_fields(_merged(record, update, _schemas(record, config, "out")))
     if _STAGE in update:
         applied[_STAGE] = _staged(_mapping(record.get(_STAGE)), _mapping(update.get(_STAGE)))
     if _SETTING in update:
         before = _mapping(record.get(_SETTING)).get(_DAY)
         day = _counted_day(before, _mapping(update.get(_SETTING)))
         applied[_SETTING] = {**_mapping(applied.get(_SETTING)), _DAY: day}
-    return applied
+    return _drop_unlisted(applied, config)
 
 
 def apply_overrides(record: Record, overrides: Record) -> dict[str, Any]:
@@ -222,8 +241,20 @@ def apply_overrides(record: Record, overrides: Record) -> dict[str, Any]:
 
 def merge_overrides(overrides: Record, patch: Record | None) -> dict[str, Any]:
     """The author's `overrides` once `patch` is merged in (`_merge_patch`),
-    `null` taking one edit back. No patch at all takes every edit back."""
-    return _merge_patch(overrides, patch) if patch is not None else {}
+    `null` taking one edit back — each field in its one form
+    (`_normalize_fields`). No patch at all takes every edit back."""
+    return _normalize_fields(_merge_patch(overrides, patch)) if patch is not None else {}
+
+
+def _normalize_fields(values: dict[str, Any]) -> dict[str, Any]:
+    """`values` — a record, or the author's edits of one — with each field
+    in the one form every reader shows it in, made so as it is saved, the
+    rest as written: the setting's place opening on a capital letter."""
+    setting = values.get(_SETTING)
+    place = setting.get(_PLACE) if isinstance(setting, Mapping) else None
+    if not isinstance(setting, Mapping) or not isinstance(place, str) or not place[:1].islower():
+        return values
+    return {**values, _SETTING: {**setting, _PLACE: place[:1].upper() + place[1:]}}
 
 
 def read_update(text: str, schema: Schema) -> Record:
@@ -322,9 +353,33 @@ def _moved(on_stage: Sequence[str], left: Sequence[str], joined: Sequence[str]) 
 def _tracker_items(config: StoryStateConfig) -> dict[str, list[str]]:
     """The author's items by tracker section."""
     return {
-        _WORLD_TRACKERS: config.world_trackers,
-        _CHARACTER_TRACKERS: config.character_trackers,
+        _WORLD: config.world_trackers,
+        _CHARACTERS: config.character_trackers,
     }
+
+
+def _drop_unlisted(record: Record, config: StoryStateConfig) -> dict[str, Any]:
+    """`record` holding the tracker items the author lists now, and no
+    other: one no longer listed leaves it — every character's, on stage
+    or off — and a tracker left with none, its section. The states made
+    before keep theirs."""
+    kept = dict(record)
+    items = _tracker_items(config)
+    world = _mapping(kept.get(_WORLD))
+    listed: dict[str, dict[str, Any]] = {
+        _WORLD: {name: value for name, value in world.items() if name in items[_WORLD]},
+        _CHARACTERS: {},
+    }
+    for character, held in _mapping(kept.get(_CHARACTERS)).items():
+        own = {name: value for name, value in _mapping(held).items() if name in items[_CHARACTERS]}
+        if own:
+            listed[_CHARACTERS][character] = own
+    for section, values in listed.items():
+        if values:
+            kept[section] = values
+        else:
+            kept.pop(section, None)
+    return kept
 
 
 def _tracker_properties(
@@ -334,7 +389,7 @@ def _tracker_properties(
     world's, and for the characters' one object of those per character
     on stage but "unknown"."""
     texts: dict[str, Schema] = {item: {"type": "string"} for item in items}
-    if section == _WORLD_TRACKERS or not texts:
+    if section == _WORLD or not texts:
         return texts
     return {name: {"type": "object", "properties": texts} for name in _named(on_stage)}
 

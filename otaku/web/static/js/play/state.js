@@ -27,7 +27,7 @@ const transcript = $(".otk-transcript");
 const BLANK = " ";
 
 let story = null; // the story the answers below are about
-let following = { enabled: false }; // its supervisor setting
+let following = { enabled: false, stateStored: false }; // its supervisor setting, and whether a state stands
 const answers = new Map(); // a message's id → the state as it stood there, or null
 let at; // the message the line was last read at
 let shown = null; // the state drawn, and the one before it
@@ -96,11 +96,14 @@ async function follow() {
     story = id;
     answers.clear();
     at = undefined;
-    following = id === null ? { enabled: false } : await supervisorOf(id);
+    following = id === null ? { enabled: false, stateStored: false } : await supervisorOf(id);
     if (story !== id) return;
   }
-  wrap.hidden = !following.enabled;
-  if (wrap.hidden) return;
+  // the supervisor off, nothing is asked where the story has no state at all
+  if (!following.enabled && !following.stateStored) {
+    wrap.hidden = true;
+    return;
+  }
   const message = lowestMessage();
   if (message === at) return;
   at = message;
@@ -108,11 +111,18 @@ async function follow() {
   const previous = state === null ? null : await previousOf(state);
   if (at !== message || editing) return;
   draw(state, previous);
+  // no state at the reader's place, no line: the transcript takes its room,
+  // held in place by the wrap's resize watch (`wire`)
+  wrap.hidden = state === null;
 }
 
+/** The story's supervisor setting, and — asked only while it is off,
+    once a story — whether a state stands on its chain. */
 async function supervisorOf(id) {
   const setting = await api.stories.settings.get(id, "supervisor");
-  return { enabled: !setting.refused && setting.enabled };
+  const enabled = !setting.refused && setting.enabled;
+  const stateStored = enabled || !(await api.stories.state.get(id)).refused;
+  return { enabled, stateStored };
 }
 
 /** The lowest stored message the transcript shows, by its id; null for
@@ -167,14 +177,14 @@ function draw(state, previous) {
   // the full state first, every section of it whatever the story follows:
   // the scene is where the line's facts are edited
   sheet.replaceChildren(sceneSection(state, previous), worldSection(state, previous), castSection(state, previous));
-  const before = new Set(onStage(previous?.record).map((name) => name.casefold()));
+  const before = new Set(onStage(previous?.record).map((name) => name.toLowerCase()));
   faces.replaceChildren(
     ...onStage(record).map((name) => {
       const portrait = state.portraits?.[name] ?? null;
       const face = element("button", portrait ? "otk-svface" : "otk-svface otk-svface--none");
       face.dataset.svChar = name;
       face.dataset.svDropTo = name;
-      if (previous && !before.has(name.casefold())) face.dataset.arrived = "true";
+      if (previous && !before.has(name.toLowerCase())) face.dataset.arrived = "true";
       face.title = portrait ? name : `${name} · no card picture`;
       face.setAttribute("aria-label", `${name}: show in the state`);
       const picture = span("otk-svface__pic");
@@ -201,23 +211,22 @@ function sceneSection({ record, overrides }, previous) {
   );
   unit.append(
     item(["setting", "place"], "place", ...said(value("place"), previous), { valueClass: "otk-sv__place" }),
-    item(["setting", "look"], "look", ...said(value("look"), previous)),
     pair,
   );
   return unit;
 }
 
 function worldSection({ record, overrides }, previous) {
-  const tracked = Object.entries(record.world_trackers ?? {});
+  const tracked = Object.entries(record.world ?? {});
   const unit = section("world", "World", tracked.length);
   unit.dataset.svWorld = "";
   if (!tracked.length) unit.append(nothingFound());
   for (const [name, value] of tracked) {
-    const was = previous?.record.world_trackers?.[name];
+    const was = previous?.record.world?.[name];
     const one = item(
-      ["world_trackers", name],
+      ["world", name],
       name,
-      ...said([value, was, overrides.world_trackers?.[name]], previous),
+      ...said([value, was, overrides.world?.[name]], previous),
       { withVerbs: true },
     );
     one.dataset.svEdit = "";
@@ -240,9 +249,9 @@ function castSection({ record, overrides, portraits = {} }, previous) {
     const charhead = element("div", "otk-sv__charhead");
     charhead.append(span("otk-sv__name", name), verbs());
     const facts = element("dl", "otk-sv__facts");
-    const was = previous?.record.character_trackers?.[name];
-    for (const [key, value] of Object.entries(record.character_trackers?.[name] ?? {})) {
-      facts.append(fact(name, key, value, was, overrides.character_trackers?.[name]?.[key], previous));
+    const was = previous?.record.characters?.[name];
+    for (const [key, value] of Object.entries(record.characters?.[name] ?? {})) {
+      facts.append(fact(name, key, value, was, overrides.characters?.[name]?.[key], previous));
     }
     row.append(face, charhead, facts);
     cast.append(row);
@@ -282,7 +291,7 @@ function item(path, label, value, was, isSet, options = {}) {
 
 /** One of a character's trackers, as `item` is but in the cast's columns. */
 function fact(name, key, value, was, set, previous) {
-  const path = ["character_trackers", name, key];
+  const path = ["characters", name, key];
   const [drawn, before] = said([value, was?.[key], set], previous);
   const one = element("div", "otk-sv__fact");
   marked(one, path, drawn, before, set !== undefined);

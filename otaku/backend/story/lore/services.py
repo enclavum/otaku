@@ -270,6 +270,7 @@ def update_scene(
         # Extraction refuses to commit exactly this state.
         raise Invalid("An emptied summary would swallow its scene — not saved.")
     app._store.scenes.update(scene_id, title=title, summary=summary)
+    AgentOrchestrator(app).on_request_changed("a scene was edited", story_id=story_id)
     return "Saved."
 
 
@@ -300,6 +301,7 @@ def update_character(
         app._store.characters.set_description(character_id, description)
     if profile is not None:
         app._store.characters.set_profile(character_id, profile)
+        AgentOrchestrator(app).on_request_changed("a character's card changed", story_id=story_id)
     return "Saved."
 
 
@@ -319,6 +321,7 @@ def update_profile(app: App, story_id: int, character_id: int, changes: Mapping[
         raise Invalid(f"{character.name} has no card to correct.")
     corrected = library_cards.corrected_profile(profile, changes)
     app._store.characters.set_profile(character_id, corrected.to_toml())
+    AgentOrchestrator(app).on_request_changed("a character's card changed", story_id=story_id)
     return "Saved."
 
 
@@ -352,6 +355,7 @@ def set_portrait_sent(app: App, story_id: int, character_id: int, sent: bool) ->
         pictures = tuple(Attachment.of(picture) for picture in card.portraits[:1])
     for row_id in rows:
         app._store.messages.set_attachments(row_id, pictures)
+    AgentOrchestrator(app).on_request_changed("a card's picture changed", story_id=story_id)
     return "Saved."
 
 

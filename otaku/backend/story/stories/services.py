@@ -196,6 +196,7 @@ def update_story(
     if premise is not None:
         app._store.stories.set_system(story_id, premise)
         said.append(_premise_notice(premise))
+        AgentOrchestrator(app).on_request_changed("the premise changed", story_id=story_id)
     return " ".join(said)
 
 

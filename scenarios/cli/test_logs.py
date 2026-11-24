@@ -5,7 +5,6 @@ empty log exits 1."""
 
 import pytest
 
-from otaku.agents.supervisor.job import SupervisorMode
 from scenarios.support.harness import App, run_otaku
 
 pytestmark = pytest.mark.cli
@@ -95,5 +94,4 @@ class TestSystem:
 def unreviewed(app: App) -> None:
     """The chat's story with the supervisor off: the newest request is
     always a turn's own."""
-    off = {"mode": SupervisorMode.OFF}
-    app.api.stories.settings.update(app.ensure_story(), "supervisor", values=off)
+    app.api.stories.settings.update(app.ensure_story(), "supervisor", enabled=False)

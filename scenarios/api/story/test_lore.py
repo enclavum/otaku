@@ -1090,6 +1090,7 @@ class TestCastDuringAPass:
         assert twin not in [c.id for c in app.store.characters.list(story_id)]
 
 
+@pytest.mark.usefixtures("shallow_warm_ups")
 class TestWarmUp:
     """The post-close prompt warm-up exists for a LOCAL server's prefix
     cache. A cloud provider has no per-session cache the request could

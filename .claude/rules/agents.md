@@ -33,7 +33,7 @@ touches an agent itself. What the agents do is decided in ONE place, the
 story's orchestrator (`backend.story.agents.AgentOrchestrator`), whose
 docstring is the decision table: its story hooks (`on_…`), called once
 something has happened — a turn begun or ended, an undo or a revert, a
-deletion; its agent timers, one per agent that defers, each started
+deletion, a write changing what the next request reads; its agent timers, one per agent that defers, each started
 whenever one of that agent's jobs is deferred — submitted so, or put
 back so by the runner after a user call — and releasing that agent's
 alone once its time is up — the user gone idle, a review's
@@ -45,6 +45,19 @@ end posted to the app's thread, never waited on by the agents', and
 what follows is built from the story as it stands then. What it
 remembers this launch the app keeps for it (`App._slot`), so it is
 made where it is used, over the app.
+
+The warm-up has ONE rule (`AgentOrchestrator._warm_up_decision`): the
+story's next request, as a turn would send it, is warmed where it first
+differs from what its engine last read more than `_WARM_UP_DEPTH` (20)
+turns before its end — a nearer change the next turn reads again
+itself. What an engine last read is kept by provider (`LastPlayRequests`): a
+turn and a warm-up write it; anything else read there — a review of the
+last messages, a pass, dictation, a card from pictures, a model loaded
+or unloaded — leaves it unknown, which counts as differing from the
+start. The rule is asked at a turn's end — at the end of the review
+that follows it, where one does, since that review reads on the same
+engine — at a pass's or a review's end, and by `on_request_changed`
+for the story the engine last served.
 
 The user's own calls come first: the reader's turn, a card from
 pictures and dictation each run inside `AgentRunner.give_way`,

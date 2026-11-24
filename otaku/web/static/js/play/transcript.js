@@ -2050,6 +2050,9 @@ function endTurn(turn) {
         : null);
     if (landed) {
       turn.block.replaceWith(replyReader(landed, { posed: Boolean(turn.call) }));
+      // the stored row's id, as a turn drawn from the store carries it
+      // (`drawTurn`): the state panel reads the reply's state by it
+      if (turn.reply?.id != null) turn.article.dataset.message = turn.reply.id;
       dropCap(turn.article);
     } else turn.block.remove();
     // a reply that never arrived leaves no empty block behind

@@ -805,6 +805,9 @@ _PAGE = {
     "browser": {"dom", "status"},
     # The microphone, opened and read: a recording and its level.
     "microphone": set(),
+    # Where a picture's main face stands, found by the vendored detector:
+    # a leaf, the page's alone.
+    "faces": set(),
     # A turn's pictures: the tiles and the lightbox, drawn by the
     # transcript and by the dossier's reader alike, so below both.
     "pictures": {"api", "dom"},
@@ -827,9 +830,14 @@ _PAGE = {
         "prose",
         "status",
     },
+    # The story's state at the lowest message on screen, under the running
+    # head and unfolding from it: `faces` for who is in the scene, `format`
+    # for a value's first letter.
+    "state": {"api", "dom", "faces", "format", "held", "status"},
     # The frame around the transcript — the layout switch, the facts, the
-    # watch — `format` for the runhead's story name, `browser` for `guard`.
-    "shell": {"api", "browser", "dom", "format", "held", "status", "transcript"},
+    # watch — `format` for the runhead's story name, `browser` for `guard`,
+    # `state` told what the agents' heartbeat says of the supervisor.
+    "shell": {"api", "browser", "dom", "format", "held", "state", "status", "transcript"},
     # ---- screens: what opens over the page
     # Help and the support docket its footer opens.
     "help": {"api", "browser", "dom", "language"},
@@ -864,12 +872,15 @@ _PAGE = {
         "shell",
         "transfer",
     },
-    # The dossier's fifth tab in a module of its own. `models` for the
-    # mask a set key reads behind, as a provider's does.
-    "tools": {"api", "browser", "dom", "models", "shell"},
+    # The dossier's Tools and Agents tabs in a module of their own.
+    # `models` for the mask a set key reads behind, as a provider's does;
+    # `format` for how long ago the newest state was made; `state` read
+    # again after a write, for the supervisor's switch and sections.
+    "tools": {"api", "browser", "dom", "format", "models", "shell", "state"},
     "stories": {"api", "browser", "dom", "dossier", "format", "held", "shell", "transfer"},
-    # `format` for a model's size and window, written as the catalogs write them.
-    "models": {"api", "browser", "dom", "format", "shell"},
+    # `format` for a model's size and window, written as the catalogs write
+    # them; `held` for the story whose supervisor the Supervisor role sets.
+    "models": {"api", "browser", "dom", "format", "held", "shell"},
     # `shell` to draw the story's facts and context use again after a
     # setting that changes them.
     "settings": {"api", "browser", "dom", "shell"},
@@ -911,6 +922,7 @@ _PAGE = {
         "language",
         "login",
         "shell",
+        "state",
         "transcript",
     },
 }

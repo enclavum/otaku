@@ -14,6 +14,7 @@ stands again."""
 from otaku import prompts as prompts_file
 from otaku.backend.app.core.services import App
 from otaku.backend.errors import NotFound, Unavailable
+from otaku.backend.story.agents import AgentOrchestrator
 from otaku.backend.story.settings.services import InjectingSetting, StorySettings, ToolSetting
 from otaku.backend.story.tools import TOOLS
 
@@ -57,6 +58,7 @@ def update_prompt(app: App, key: str, text: str) -> tuple[str, str]:
     if not text:
         return delete_prompt(app, key)
     _write(app, key, text)
+    AgentOrchestrator(app).on_request_changed(f"the {key} changed")
     return text, "Prompt saved."
 
 
@@ -64,6 +66,7 @@ def delete_prompt(app: App, key: str) -> tuple[str, str]:
     """The prompt dropped from the file, so the built-in stands again —
     answered as it now stands, with the sentence."""
     _write(app, key, "")
+    AgentOrchestrator(app).on_request_changed(f"the {key} changed")
     return str(getattr(prompts_file.Prompts(), key)), "Prompt restored to the built-in."
 
 
@@ -79,6 +82,7 @@ def update_shared_reminder(app: App, text: str) -> str:
     if not text.strip():
         return _clear_shared_reminder(app)
     app._store.settings.set_shared_reminder(text.strip())
+    AgentOrchestrator(app).on_request_changed("the shared reminder changed")
     return "Shared reminder saved."
 
 
@@ -86,6 +90,7 @@ def _clear_shared_reminder(app: App) -> str:
     """The shared reminder cleared — a story that switched it on is sent
     nothing for it — and the sentence."""
     app._store.settings.set_shared_reminder("")
+    AgentOrchestrator(app).on_request_changed("the shared reminder changed")
     return "Shared reminder cleared."
 
 

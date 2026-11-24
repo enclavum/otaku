@@ -46,7 +46,7 @@ from otaku.backend.story.stories.schemas import Story
 from otaku.context.assembler import JoinType, estimate_tokens
 from otaku.settings import models as models_file
 from otaku.store.schema import Message
-from otaku.terminal.commands import SHORTCUTS
+from otaku.terminal.commands import FULL_SCREEN, SHORTCUTS
 from otaku.terminal.prompt.lines import Carry, LineAssembler
 from otaku.terminal.prompt.session import build_prompt
 from otaku.terminal.tty import render
@@ -1772,6 +1772,7 @@ class Prompting:
                 story=lambda: chat.story_id,
                 can_attach=lambda: chat.can_attach,
                 shortcuts=SHORTCUTS,
+                full_screen=FULL_SCREEN,
                 status_line=chat.status_line,
             )
             answers.top_row = top_row

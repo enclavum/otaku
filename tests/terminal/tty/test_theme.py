@@ -8,6 +8,9 @@ back to its default. Whatever goes in comes back resolved into every
 form the app paints with at once — the foreground escape, the background
 escape, and the name prompt_toolkit wants — because they are one decision.
 
+`blend` is the shade a share of the way from one exact color to
+another, the first where either is no #rrggbb.
+
 `use` settles the session's theme: the background's own with the user's
 `[terminal]` colors laid over it, and a setting that is not a color leaving its
 slot alone.
@@ -31,6 +34,7 @@ from otaku.terminal.tty.theme import (
     LIGHT,
     Color,
     Theme,
+    blend,
     color,
     theme,
     use,
@@ -115,6 +119,27 @@ class TestThemes:
         # no background changes.
         for role in ("panel", "text", "title", "muted"):
             assert getattr(LIGHT, role) == getattr(DARK, role) == color("default"), role
+
+    def test_the_pulses_two_ends_are_exact_colors_on_both(self) -> None:
+        # an agent's dot eases between them, which only an exact color can
+        for shipped in (LIGHT, DARK):
+            assert shipped.pulse.style.startswith("#") and shipped.ok.style.startswith("#")
+
+
+class TestBlend:
+    def test_its_ends_are_the_two_colors(self) -> None:
+        start, end = color("#000000"), color("#ffffff")
+        assert blend(start, end, 0) == start
+        assert blend(start, end, 1) == end
+
+    def test_between_them_each_channel_moves_its_share(self) -> None:
+        mixed = blend(color("#000000"), color("#c86432"), 0.5)
+        assert mixed == color("#643219")
+        assert mixed.fg == "\x1b[38;2;100;50;25m"
+
+    def test_a_color_that_is_no_hex_has_no_shade_between(self) -> None:
+        for start, end in ((color("red"), color("#ffffff")), (color("#000000"), color("default"))):
+            assert blend(start, end, 0.5) == start
 
 
 def _fg(spec: str) -> str:

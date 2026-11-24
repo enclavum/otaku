@@ -156,6 +156,7 @@ const ROUTES = {
   },
   "GET /api/stories/{story}/review": (p) => store.review(num(p.story)),
   "DELETE /api/stories/{story}/review": (p) => changed(store.stopReview(num(p.story))),
+  "GET /api/state-schema": () => store.stateSchema(),
   "GET /api/stories/{story}/context": (p) => store.context(num(p.story)),
   "GET /api/stories/{story}/context/fill": (p) => store.fill(num(p.story)),
   "POST /api/stories/{story}/cards": (p, q, b, ask) => card(num(p.story), q, b, ask),

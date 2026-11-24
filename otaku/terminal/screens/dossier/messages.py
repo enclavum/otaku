@@ -18,6 +18,7 @@ from otaku.terminal.screens.base import (
     wrap_text,
 )
 from otaku.terminal.screens.dossier.base import DossierBase, made_by
+from otaku.terminal.screens.state import StateBox
 
 # What a pin does to the message it is on, dim under it in the preview —
 # the page's sentence, copied (`web/static/js/screens/dossier.js`
@@ -107,6 +108,28 @@ class MessagesTab(DossierBase):
         if m.role == "assistant":
             out += made_by(m.provider, m.model, width)
         return out
+
+    def _open_state_box(self) -> None:
+        """The state box over the list (`k`), at the message under the
+        cursor, stepping through the messages the list shows, by their
+        numbers — the list's cursor following it."""
+        if not self.turn_filtered:
+            return
+        messages = [(self.msgs[i].id, str(self.numbers[i] or "*")) for i in self.turn_filtered]
+        self.state_box = StateBox(
+            self.api,
+            self.story_id,
+            messages=messages,
+            at=self.cursor,
+            on_close=self._close_state_box,
+            on_move=self._follow_state_box,
+        )
+
+    def _follow_state_box(self, at: int) -> None:
+        self.cursor = at
+
+    def _close_state_box(self) -> None:
+        self.state_box = None
 
     def _toggle_pin(self) -> None:
         """Space: the message under the cursor pinned, or unpinned — sent

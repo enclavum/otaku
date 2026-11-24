@@ -37,9 +37,9 @@ class StorySetting(Schema):
     own); and the values it takes beside its switch, in the order its
     class declares them — where its text rides ("position"), the story's
     own reminder ("reminder_text"), whether the notes are shown
-    ("display_notes"), the layout ("layout"), what the supervisor reads
-    ("mode") and what of the state it follows — a setting holding only
-    its own."""
+    ("display_notes"), the layout ("layout"), the model the supervisor
+    asks ("model"), its trackers' items and the sections it follows — a
+    setting holding only its own."""
 
     name: str
     label: str

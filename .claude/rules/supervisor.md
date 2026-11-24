@@ -84,8 +84,8 @@ A review the reader forces at a message (`api.stories.review`,
 `AgentOrchestrator.force_review`) reads the story the way it is asked
 to, else as the story's reviews do. Reading the whole story, it goes on
 from the request the play sends for the message — the story up to the
-one before it, as it stands, the state just made injected — never a
-request reaching past the message. Reviews forced one after another
+one before it, as it stands — never a request reaching past the
+message: the state just made rides after the line the review cuts at. Reviews forced one after another
 reuse the engine's cache by themselves: each request begins as the one
 before it did, up to that one's cut.
 
@@ -111,7 +111,10 @@ cache lost with it.
 ## The response and the record
 
 The model reports CHANGES against a record — who left, who joined — and
-code makes the new record of the two (`apply_update`). What it writes is
+code makes the new record of the two (`apply_update`). A place opens on a
+capital as it is saved — in the record a review makes and in the
+author's edit alike (`_normalize_fields`) — the rest as written, so
+every reader shows it so without a rule of its own. What it writes is
 most of a call's time, so a key requesting the delta is optional, left
 out where nothing changed, while one requested in full is required
 (`scope_out`; the engine's strict mode only where every key is). A text
@@ -171,7 +174,9 @@ on an empty stage, a first call's among them, else who left or joined,
 which move its characters (`_staged`) — and the two TRACKERS' keys are
 made each call (`_tracker_properties`) — the world's one per item the
 author lists, the characters' one per character on stage holding those
-items; a tracker is followed while it lists items, and has no flag. The
+items; a tracker is followed while it lists items, and has no flag. A
+record holds the items the author lists as it is made (`_drop_unlisted`): one
+no longer listed leaves the states made after, never those before. The
 DAY is the model's count corrected by code (`_counted_day`): the model
 says whether a new day has begun (`setting.new_day`, always) and counts
 the day (`setting.day`); the record's day is a first state's count (1
@@ -212,12 +217,17 @@ edited one are never made again.
 
 Where the story has a supervisor, the request carries what of a reply's
 record rides it — its `prompt` keys that hold something
-(`state.scope_prompt`), as `state_framing`'s `state`, beside `tracked` —
-right after that reply, before the reader's line that answered it
-(`StorySettingSupervisor.injection`): the reply the reader's newest line
-answers, else the one before, three replies back at most — none where
+(`state.scope_prompt`; the setting's day is no such key), as
+`state_framing`'s `state`, and listed as facts for `{{#each}}` to walk
+(`state.facts_of`): `scene_facts`, the setting's and the world trackers'
+items, and `character_facts`, each character's items, their names'
+first letter lowercase — beside `tracked` —
+after the reader's newest line, at depth 0
+(`StorySettingSupervisor.injection`): the state of the reply that line
+answers, else of the one before, three replies back at most — none where
 none of them has a state, or none of its keys rides. A turn's tool rows
-sit after the reader's line, so they never move it.
+sit after the reader's line, so they never move it; a review cuts at the
+line, so it never carries it.
 
 ## What a reader meets
 
@@ -241,15 +251,19 @@ on its stage is linked to (`portraits`), and edited there. The page
 shows the state at the lowest message on screen, following the reader's
 scroll (`js/play/state.js`): a line under the running head, and the full
 state unfolding from it, where the author edits it. The terminal shows
-it too: Ctrl+K at the prompt opens the newest in a box over the
-transcript, laid out as the page's full state — the same sections, the
+it too, in a box — Ctrl+K at the prompt opens it over the transcript,
+at the newest message; `k` in the dossier's messages tab, over the list,
+at the message picked — Shift+↑/↓ stepping to the message before or
+after, the box showing the state as it stood there (`StateBox`) and the
+list's selection moving with it; laid out as the page's full state — the same sections, the
 same marks, an edited value saying "edited" — every value edited where
 it stands (Enter) and an edit taken back (`r`; on the page "revert",
 offered while the value is open for editing),
 both frontends writing the same merge patch (`screens.state`). Neither
 takes a character off the stage. The dossier's States tab — there only
 while `[terminal] show_states_tab` is on — shows, reply by reply, the record a review there started from, the update it
-reported and the record it made, side by side; `g` on a reply there runs
+reported and the record it made, side by side, laid out by the
+state schema (`api.state_schema`, its outline); `g` on a reply there runs
 a review at it — reading the whole story or its last messages as its
 dialog's method says, and, ticked to go on, one at every reply after it
 in turn, the cursor and the columns moving onto each reply once its
@@ -257,12 +271,14 @@ state is made. The dialog closes as the run starts, the help row
 showing the backend's sentence meanwhile, or why the run stopped; Esc
 gives the run up, the dossier staying. What the dialog was set to is
 kept while otaku runs.
-While a call runs, it says so (`AgentRunContext.say`), and both
-frontends show the line of an agent at work, else the extractor's
-(`api.app.status`): the terminal's status row, naming "supervisor" in
-the cell a tool's call is named in beside it, and the page's status
-line, which asks every second for a while after a landing and as long
-as an agent runs. A call that failed, or was skipped for want of room,
+While a call runs, it says so (`AgentRunContext.say`, the Agents tab's
+status), but a status line draws only the extractor's line, a pass
+running long (`api.app.status`): the terminal's status row names the
+agents at work in the cell a tool's call is named in and shows the
+extractor's line alone; the page's status line says which agent is
+running ("Supervisor is running", the extractor with its line), else the
+extractor's line, held or failed, and asks every second for a while
+after a landing and as long as an agent runs. A call that failed, or was skipped for want of room,
 leaves the supervisor in `error` there, its message saying why, until
 its next call — drawn by neither frontend yet. Each way of reading files
 its requests and its usage under a purpose of its own

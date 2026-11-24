@@ -5,9 +5,9 @@ pending under its agent and its key, a newer job of the same key
 replacing it — its future finished as dropped, what its agent keeps of
 it kept (`Agent.merged`), and due at once where it was. A pending job is
 due at once, or deferred until `release`, which makes every deferred job
-due; whoever releases them is told whenever one is deferred
-(`on_deferred`), at its submission or put back after a user call. Of the
-jobs due, the highest
+due — one agent's alone where it names one; whoever releases them is
+told, by the agent's name, when a deferred one is deferred again, put
+back after a user call (`on_put_back`). Of the jobs due, the highest
 priority (the smallest number) runs first, and an agent's own in the
 order of their keys. While a user call holds an engine (`give_way`) —
 as long as the longest of the calls on it lasts — no job starts on it,
@@ -336,13 +336,29 @@ class TestPending:
         assert [future.result(PATIENCE).tag for future in futures] == ["a", "b"]
         assert runner.release() == 0
 
-    def test_whoever_releases_is_told_of_every_deferral_and_of_nothing_else(self, log) -> None:
+    def test_release_naming_an_agent_makes_its_deferred_jobs_due_alone(self, log, started) -> None:
+        agent, other = Holding(), Other()
+        agent.gate("a").go.set()
+        other.gate("b").go.set()
+        runner = start(started, runner_of(agent, other, log=log))
+        mine = runner.submit(Job(tag="a"), deferred=True)
+        theirs = runner.submit(OtherJob(tag="b"), deferred=True)
+        assert runner.release("other") == 1
+        assert theirs.result(PATIENCE) == Result(tag="b")
+        time.sleep(0.1)
+        assert not mine.done() and agent.ran == []
+        assert runner.release("other") == 0
+        assert runner.release("holding") == 1
+        assert mine.result(PATIENCE) == Result(tag="a")
+
+    def test_a_submission_deferred_or_not_tells_whoever_releases_nothing(self, log) -> None:
+        # whoever defers a job at its submission knows it already
         runner = runner_of(Holding(), log=log)
         told: list[str] = []
-        runner.on_deferred = lambda: told.append("deferred")
+        runner.on_put_back = told.append
         runner.submit(Job(tag="a"))
         runner.submit(Job(story_id=2, tag="b"), deferred=True)
-        assert told == ["deferred"]
+        assert told == []
 
     def test_drop_pending_drops_a_storys_waiting_jobs_and_counts_them(self, log) -> None:
         runner = runner_of(Holding(), Other(), log=log)
@@ -503,7 +519,7 @@ class TestGiveWay:
         agent = Holding()
         runner = start(started, runner_of(agent, log=log))
         told: list[str] = []
-        runner.on_deferred = lambda: told.append("deferred")
+        runner.on_put_back = told.append
         future = runner.submit(Job(tag="a"), deferred=True)
         runner.release()
         assert agent.gate("a").began.wait(PATIENCE)
@@ -511,7 +527,7 @@ class TestGiveWay:
             pass
         time.sleep(0.15)
         assert agent.ran == ["a"]  # deferred again, until the next release
-        assert told == ["deferred", "deferred"]
+        assert told == ["holding"]
         agent.gate("a").go.set()
         runner.release()
         assert future.result(PATIENCE) == Result(tag="a")
@@ -520,12 +536,35 @@ class TestGiveWay:
     def test_a_job_due_at_once_is_put_back_due_at_once(self, log, started) -> None:
         agent = Holding()
         runner = start(started, runner_of(agent, log=log))
+        told: list[str] = []
+        runner.on_put_back = told.append
         future = runner.submit(Job(tag="a"))
         assert agent.gate("a").began.wait(PATIENCE)
         with runner.give_way("omlx"):
             agent.gate("a").go.set()
         assert future.result(PATIENCE) == Result(tag="a")
         assert agent.ran == ["a", "a"]
+        assert told == []  # nothing waits to be released
+
+    def test_whoever_releases_failing_to_hear_of_a_put_back_stops_nothing(
+        self, log, started
+    ) -> None:
+        agent = Holding()
+        runner = start(started, runner_of(agent, log=log))
+
+        def deaf(name: str) -> None:
+            raise RuntimeError("not listening")
+
+        runner.on_put_back = deaf
+        future = runner.submit(Job(tag="a"), deferred=True)
+        runner.release()
+        assert agent.gate("a").began.wait(PATIENCE)
+        with runner.give_way("omlx"):
+            pass
+        agent.gate("a").go.set()
+        wait_until(lambda: any(line.startswith("put back") for line in log.said("holding")))
+        runner.release()
+        assert future.result(PATIENCE) == Result(tag="a")
 
     def test_a_job_put_back_can_be_cancelled_before_it_runs_again(self, log, started) -> None:
         agent = Holding()

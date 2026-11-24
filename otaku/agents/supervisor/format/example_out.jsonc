@@ -1,12 +1,11 @@
 {
   "setting": {  // what has changed in the scene overall, in a few words; leave out what did not change
-    "look": "Pitch dark, the torch gone out",  // if the place stayed the same but its look has changed, or the place itself is new
     "new_day": false  // whether a new day has begun since this state — after a night, or a skip in time
   },
   "stage": {  // leave out what did not change
     "joined": ["Tomas"]  // who has joined, each by name — or "unknown" for anyone not named yet; one named at last joins by name
   },
-  "character_trackers": {  // how each item stands now for each character on stage, never "unknown", in a few words; leave out what did not change
+  "characters": {  // how each item stands now for each character on stage, never "unknown", in a few words; leave out what did not change
     "Mara": {
       "Trust": "Starting to trust Ilse"
     }

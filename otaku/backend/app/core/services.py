@@ -489,6 +489,8 @@ def dictate(app: App, audio: bytes, audio_format: str) -> str:
             return client.dictation.transcribe(model.name, audio, audio_format)
     except ProviderError as e:
         raise Unavailable(str(e)) from e
+    finally:
+        app._slot(models.LastPlayRequests).forget(model.provider)
 
 
 def _dictation_client(app: App) -> tuple[ModelRef, OpenAIClient]:

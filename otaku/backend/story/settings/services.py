@@ -29,6 +29,7 @@ from typing import Any, ClassVar, Self
 from otaku.agents.supervisor.state import (
     StoryStateConfig,
     apply_overrides,
+    facts_of,
     scope_prompt,
     section_title,
     sections,
@@ -69,9 +70,9 @@ _REMINDER_POSITIONS: tuple[InjectionPosition, ...] = tuple(
     InjectionPosition(depth) for depth in range(1, _DEEPEST_POSITION + 1)
 )
 _TOOL_POSITIONS: tuple[InjectionPosition, ...] = (InjectionPosition(), *_REMINDER_POSITIONS)
-# How many replies back the supervisor's state may stand to be injected:
-# the one the reader's newest line answers, else the one before it, else
-# the one before that, and no older.
+# How many replies back the supervisor's state may stand to be injected
+# after the reader's newest line: the one that line answers, else the one
+# before it, else the one before that, and no older.
 _MAX_STATE_LOOK_BACK = 3
 # What parts the author's items in a tracker's text: a comma, or a line
 # break.
@@ -587,8 +588,8 @@ class StorySettingSupervisor(StorySetting):
     enabled = True
     values = (
         Text("model", label="Model"),
-        Text("world_trackers", label=section_title("world_trackers")),
-        Text("character_trackers", label=section_title("character_trackers")),
+        Text("world_trackers", label=section_title("world")),
+        Text("character_trackers", label=section_title("characters")),
         Flags(
             "sections",
             label="Sections",
@@ -617,25 +618,33 @@ class StorySettingSupervisor(StorySetting):
 
     def injection(self, store: Store, template: str, chain: Sequence[Message]) -> Injection | None:
         """The state the supervisor tracked, as a request over `chain`
-        carries it: right after the reply it tracked and before the
-        reader's line that answered it — the reply the reader's newest line
-        answers where it has a state, else the reply before, up to
-        `_MAX_STATE_LOOK_BACK` replies; none where none of them has one. Only
+        carries it: after the reader's newest line, at depth 0 — the state
+        of the reply that line answers where it has one, else of the reply
+        before, up to `_MAX_STATE_LOOK_BACK` replies; none where none of
+        them has one. Only
         while the story has a supervisor, and only what of the record rides
-        the request (`scope_prompt`): none where nothing does, and an empty
-        `template` sends nothing."""
+        the request (`scope_prompt`) — as it is (`state`), and listed as
+        the scene's facts and each character's (`facts_of`): none where
+        nothing does, and an empty `template` sends nothing."""
         if not self.enabled:
             return None
         config = self.config
         lines = [at for at, row in enumerate(chain) if row.role == "user"]
-        for depth, at in enumerate(reversed(lines[-_MAX_STATE_LOOK_BACK:]), 1):
+        for at in reversed(lines[-_MAX_STATE_LOOK_BACK:]):
             state = store.states.get(chain[at - 1].id) if at else None
             if state is not None:
                 told = scope_prompt(apply_overrides(state.record, state.overrides), config)
                 if not told:
                     return None
-                text = render(template, state=told, tracked=config.tracked)
-                return Injection(self.label, text, InjectionPosition(depth))
+                scene_facts, character_facts = facts_of(told)
+                text = render(
+                    template,
+                    state=told,
+                    tracked=config.tracked,
+                    scene_facts=scene_facts,
+                    character_facts=character_facts,
+                )
+                return Injection(self.label, text, InjectionPosition(0))
         return None
 
     def checked(self, app: App, values: Mapping[str, object]) -> Mapping[str, object]:
@@ -848,7 +857,11 @@ def update_setting(
     `to_db`): Invalid for what the setting does not take, NotFound for
     what it names that the app has not, KeyError for a value it does not
     declare, TypeError for one of the wrong shape."""
+    # Imported here, not above: the orchestrator reads the settings.
+    from otaku.backend.story.agents import AgentOrchestrator
+
     found = get_setting(app, story_id, name)
     checked = found.checked(app, values or {})
     app._store.stories.set_setting(story_id, found.to_db(enabled=enabled, values=checked))
+    AgentOrchestrator(app).on_request_changed(f"the {name} setting changed", story_id=story_id)
     return get_setting(app, story_id, name).standing()

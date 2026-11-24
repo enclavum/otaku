@@ -399,9 +399,16 @@ function modelRow(state, entry) {
   const lamp = span("otk-row__lamp", "");
   const managed = entry.provider.capabilities?.model_management;
   if (managed && entry.model.loaded) lamp.append(span("otk-dot otk-dot--sm", ""));
+  // What the model is to otaku — each role it is set for, the story's
+  // supervisor among them — as tags against the figures, beside the size.
+  const spec = specOf(entry);
+  const tags = _ROLES.filter((role) => state.panel?.[role.name] === spec).map((role) =>
+    span("otk-tag otk-tag--role", role.label),
+  );
   const button = row(
     lamp,
     span("otk-row__title", entry.model.name),
+    ...tags,
     span("otk-row__num otk-row__num--size", entry.model.size),
     // what a request would get: the running instance's size while one
     // runs, the model's own otherwise

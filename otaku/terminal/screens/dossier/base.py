@@ -30,6 +30,7 @@ from otaku.terminal.screens.base import (
     run_screen,
     wrap_text,
 )
+from otaku.terminal.screens.state import StateBox
 from otaku.terminal.tty import BOLD
 from otaku.terminal.tty.render import message as render_message
 from otaku.terminal.tty.render import pictures_note
@@ -122,6 +123,8 @@ class DossierBase(ListScreen):
         # subclass starts on its list level instead).
         self.dossier_on: bool = False
         self.story_id: int = 0
+        # The state box over the messages tab, while Ctrl+K holds it open.
+        self.state_box: StateBox | None = None
         self.tab: Tab = "messages"
         self.tabs: dict[Tab, _TabState] = {}
         # The tabs the strip shows and ←/→ cycles: the States tab only
@@ -163,6 +166,8 @@ class DossierBase(ListScreen):
         self.web_search = WebSearch(False)
         self.prompts: dict[str, str] = {}  # each injection setting's prompt, by its name
         self.shown_tools: frozenset[str] = frozenset()
+        # the model each agent asks of its own, by its setting's name, "" for the writing one
+        self.agent_models: dict[str, str] = {}
         self.in_panel: bool = False
         self.field: int = 0
         self.choosing: bool = False

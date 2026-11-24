@@ -1,7 +1,9 @@
 """The supervisor's question to the author, and the author's answer;
-the story's state as it stood at a message (`get_state`), the faces of
-who is on its stage (`get_portraits`), and the author's edits of it
-(`update_overrides`); and a review the reader asks for at a
+the story's state as it stood at a message (`get_state`), its record as
+read, the author's edits laid on (`get_record`), the faces of who is on
+its stage (`get_portraits`), and the author's edits of it
+(`update_overrides`); the state schema as a reader lays a state
+out by it (`get_outline`); and a review the reader asks for at a
 message (`create_review`), watched and given up as the newest review is
 (`get_review`, `delete_review`).
 
@@ -30,7 +32,13 @@ from otaku.agents.supervisor.job import (
     SupervisorResult,
     SupervisorStatus,
 )
-from otaku.agents.supervisor.state import QUESTION, merge_overrides, on_stage
+from otaku.agents.supervisor.state import (
+    QUESTION,
+    apply_overrides,
+    merge_overrides,
+    on_stage,
+    outline,
+)
 from otaku.backend.app.core.services import App
 from otaku.backend.errors import NO_SUCH_MESSAGE, NO_SUCH_STORY, Conflict, Invalid, NotFound
 from otaku.backend.story.agents import AgentOrchestrator
@@ -48,6 +56,7 @@ _ANSWERED_REPORTS = {
     SupervisorStatus.DONE: "The story's state is tracked with your answer.",
     SupervisorStatus.NOTHING_PLAYED: "Nothing was played since the state was last tracked.",
     SupervisorStatus.NO_ROOM: "The question no longer fits the context; nothing was stored.",
+    SupervisorStatus.NOT_LOADED: "The supervisor's model is not loaded; nothing was stored.",
     SupervisorStatus.CANCELLED: "The supervisor gave way; nothing was stored.",
     SupervisorStatus.FAILED: "The supervisor's call failed; nothing was stored.",
 }
@@ -55,6 +64,7 @@ _REPORTS = {
     SupervisorStatus.DONE: "The story's state is stored.",
     SupervisorStatus.NOTHING_PLAYED: "Nothing was played since the state was last tracked.",
     SupervisorStatus.NO_ROOM: "The question does not fit the context; nothing was stored.",
+    SupervisorStatus.NOT_LOADED: "The supervisor's model is not loaded; nothing was stored.",
     SupervisorStatus.CANCELLED: "Cancelled; nothing was stored.",
     SupervisorStatus.FAILED: "The supervisor's call failed; nothing was stored.",
 }
@@ -122,6 +132,18 @@ def get_state(app: App, story_id: int, message_id: int | None = None) -> State |
             raise NotFound(NO_SUCH_MESSAGE)
         chain = chain[: chain.index(message_id) + 1]
     return app._store.states.get_latest(story_id, chain)
+
+
+def get_record(state: State) -> dict[str, Any]:
+    """The record of `state` as every reader reads it: the author's edits
+    laid on (`apply_overrides`)."""
+    return apply_overrides(state.record, state.overrides)
+
+
+def get_outline() -> dict[str, tuple[str, ...] | None]:
+    """The state schema as a reader lays a state out by it
+    (`outline`): the same for every story and every state."""
+    return outline()
 
 
 def get_portraits(

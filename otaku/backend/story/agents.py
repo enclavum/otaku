@@ -13,7 +13,6 @@ from otaku.agents.extractor.job import (
     ExtractionSettings,
     ExtractorJob,
     ExtractorResult,
-    ExtractorStatus,
 )
 from otaku.agents.runner import EXTRACTOR, SUPERVISOR, WARM_UP
 from otaku.agents.supervisor.job import (
@@ -24,15 +23,14 @@ from otaku.agents.supervisor.job import (
     SupervisorSettings,
     SupervisorStatus,
 )
-from otaku.agents.warmup.job import WarmUpJob
+from otaku.agents.warmup.job import WarmUpJob, WarmUpResult, WarmUpStatus
 from otaku.backend.app.core.services import App
-from otaku.backend.app.models.services import CompletionType
+from otaku.backend.app.models.services import CompletionType, LastPlayRequest, LastPlayRequests
 from otaku.backend.library.cards import services as library_cards
 from otaku.backend.story.request import assemble
 from otaku.backend.story.settings.services import StorySettings, settings_of
 from otaku.context import assembler
-from otaku.context.assembler import summarized_scenes
-from otaku.context.prompt import AssembledPrompt, Provenance, estimate_tokens
+from otaku.context.prompt import AssembledPrompt, WireTurn, estimate_tokens
 from otaku.providers import Locality
 from otaku.settings.state import ModelRef, ModelRole
 from otaku.store.schema import Message
@@ -44,9 +42,15 @@ _FOLLOW_UP = "agents follow-up"
 # How long a turn's review waits before it may run, in seconds: a line
 # sent meanwhile cancels it, and the next turn's review covers both.
 _SUPERVISOR_DELAY = 3.0
-# The reader's longest lines the next turn's layout is weighed against
-# (`_is_next_prompt_different`): a line about as long as the longest of these.
+# How far back from its end the next request must differ from what its
+# engine last read for a warm-up, in chat turns: a nearer change the next
+# turn reads again itself, at little cost.
+_WARM_UP_DEPTH = 20
+# The reader's lines the next request is weighed against (`_warm_up_has_room`): a
+# line about as long as the longest of these.
 _RECENT_LINES = 20
+# How a review ended where it sent its request: the engine read it.
+_REVIEW_SENT = (SupervisorStatus.DONE, SupervisorStatus.FAILED, SupervisorStatus.CANCELLED)
 
 
 class AgentOrchestrator:
@@ -66,13 +70,19 @@ class AgentOrchestrator:
     - A turn begins — a line, a continue, a regenerate: every warm-up
       not ended is cancelled, and the story's review not ended, waiting
       or running (`on_turn_started`).
-    - A turn ends (`on_turn_ended`): clean and no regenerate, the
-      supervisor where the story has one, reading the whole story or its
-      last messages (`_supervisor_mode`), deferred until its delay is
-      over; clean, the warm-up where the next prompt differs from this
-      one before its end and the story's warm-up is on; with a reply
-      landed, the extractor where extraction and the story's extractor
-      are on, deferred until the user is idle.
+    - A turn ends (`on_turn_ended`): its request is what its engine holds
+      now (`LastPlayRequests`). Clean and no regenerate, the supervisor where
+      the story has one, reading the whole story or its last messages
+      (`_supervisor_mode`), deferred until its delay is over; clean and
+      no review following, the warm-up where the next request differs far
+      back (`_warm_up_decision`) — a review following decides at its end,
+      for its call reads on the same engine; with a reply landed, the
+      extractor where extraction and the story's extractor are on,
+      deferred until the user is idle.
+    - Something the next request reads is changed — a premise, a
+      setting, a prompt, an earlier message, a scene, a character's
+      card: the warm-up where the request now differs far back, for the
+      story the turns' engine last served (`on_request_changed`).
     - The story moves back — an undo, a revert: its waiting jobs are
       dropped (`on_story_moved_back`).
     - The story is deleted: its jobs are dropped, waiting or running
@@ -102,16 +112,30 @@ class AgentOrchestrator:
     Agent hooks — a job's end, handed to the app's thread, never waited
     on by the agents':
 
-    - A pass that closed a scene, or asked a model other than the turns',
-      is followed by the warm-up where the story's is on, cut to the
-      window the last turn ran at (`_on_extractor_ended`).
+    - A pass that asked a model leaves its engine holding something else,
+      and is followed by the warm-up where the next request differs far
+      back (`_on_extractor_ended`).
     - A review that stored a state has its job kept for the author's
-      answer (`_on_supervisor_ended`).
+      answer; one that read the story's last messages leaves its engine
+      holding something else — one reading the whole story, the turn's
+      own request up to its cut, a difference near its end; and the
+      warm-up follows where the next request differs far back
+      (`_on_supervisor_ended`).
+    - A warm-up that warmed leaves its engine holding the next request
+      (`_on_warm_up_ended`).
+
+    The warm-up's one rule (`_warm_up_decision`): the next request as a
+    turn would send it, first differing from what its engine last read
+    more than `_WARM_UP_DEPTH` turns before its end — a change to the
+    system message, an old message, the recap, another model or level,
+    something else read meanwhile; a nearer one the next turn reads
+    again itself.
 
     It keeps nothing itself, so it is made where it is used, over the
     app; what must outlast a call this launch — the review that last
     stored each story's state, the window each model's last turn was cut
-    to — the app holds for it (`_OrchestratorMemory`, `App._slot`)."""
+    to, what each engine last read — the app holds for it
+    (`_OrchestratorMemory`, `LastPlayRequests`, `App._slot`)."""
 
     def __init__(self, app: App) -> None:
         self._app = app
@@ -145,35 +169,38 @@ class AgentOrchestrator:
         is_regen: bool,
     ) -> None:
         """Every agent job a turn calls for, submitted at its end — which
-        of them runs first is the runner's. On a clean end but a
-        regenerate's, the supervisor's, over the request the turn ended on
-        (`sent`) and the story's rows as they stand, waiting
-        `_SUPERVISOR_DELAY` — a reply cut, failed or taken again is covered
-        by the next turn's review. On a clean end, where the story's
-        warm-up is on, the warm-up's where the next prompt differs from
-        this one before its end (`_is_next_prompt_different`). Wherever a
-        reply landed, the extractor's, where extraction and the story's
-        extractor are on: what landed is story. The window the turn was
-        cut to is kept for a warm-up after a pass."""
+        of them runs first is the runner's. The request the turn ended on
+        (`sent`) is what its engine holds now, whatever the end. On a
+        clean end but a regenerate's, the supervisor's, over that request
+        and the story's rows as they stand, waiting `_SUPERVISOR_DELAY` — a
+        reply cut, failed or taken again is covered by the next turn's
+        review. On a clean end no review follows, the warm-up's where the
+        next request differs far back (`_warm_up_decision`); a review that
+        follows decides at its end. Wherever a reply landed, the
+        extractor's, where extraction and the story's extractor are on:
+        what landed is story. The window the turn was cut to is kept for
+        the warm-ups after it."""
         app = self._app
         settings = settings_of(app, story_id)
         self._memory.turn_windows[model] = context_window
+        is_chat = self._wire(settings) is CompletionType.CHAT
+        level = app._model_settings(model.name).level
+        # the text wire's one text has no turns to weigh: held unknown
+        turns = tuple(sent.as_chat()) if is_chat else None
+        app._slot(LastPlayRequests).set(
+            model.provider, LastPlayRequest(story_id, model.name, level, turns)
+        )
+        supervisor_job = None
         if clean and not is_regen:
             supervisor_job = self._build_supervisor_job(
                 story_id, model, sent, chain, context_window
             )
             if supervisor_job is not None:
                 self._submit(supervisor_job, reason="a turn ended clean", deferred=True)
-        if (
-            clean
-            and settings.warm_up.enabled
-            and self._is_next_prompt_different(story_id, sent, chain)
-        ):
-            warm_up = self._build_warm_up_job(story_id, context_window, chain)
-            if warm_up is not None:
-                self._submit(
-                    warm_up, reason="the next request summarizes a scene the last one sent verbatim"
-                )
+        if clean and supervisor_job is None:
+            decision = self._warm_up_decision(story_id, chain)
+            if decision.job is not None:
+                self._submit(decision.job, reason=decision.reason)
         if landed and app._config().lore_enabled and settings.extractor.enabled:
             self._submit(
                 self._build_extractor_job(story_id), reason="a reply landed", deferred=True
@@ -192,6 +219,23 @@ class AgentOrchestrator:
         dropped = self._app._agents_runner.drop_story(story_id)
         if dropped:
             self._record(f"drops {dropped} job(s) (story {story_id}): the story was deleted")
+
+    def on_request_changed(self, reason: str, *, story_id: int | None = None) -> None:
+        """Something the next request reads was changed — `reason` says
+        what — of the story `story_id`, or of every story where None (a
+        prompt, the shared reminder): the warm-up of
+        the story the turns' engine last served, where its next request
+        now differs far back (`_warm_up_decision`) — none for another
+        story, which that engine does not hold."""
+        writing = self._app._model(ModelRole.WRITING)
+        if writing is None:
+            return
+        last = self._app._slot(LastPlayRequests).get(writing.provider)
+        if last is None or story_id not in (None, last.story_id):
+            return
+        decision = self._warm_up_decision(last.story_id)
+        if decision.job is not None:
+            self._submit(decision.job, reason=f"{reason}: {decision.reason}")
 
     # ---------- agent timers ----------
 
@@ -315,6 +359,9 @@ class AgentOrchestrator:
             decision = self._on_extractor_ended(job, result)
         elif isinstance(job, SupervisorJob) and isinstance(result, SupervisorResult):
             decision = self._on_supervisor_ended(job, result)
+        elif isinstance(job, WarmUpJob) and isinstance(result, WarmUpResult):
+            self._on_warm_up_ended(job, result)
+            decision = None
         else:
             decision = None
         if decision is None:
@@ -336,78 +383,134 @@ class AgentOrchestrator:
     def _on_extractor_ended(
         self, job: ExtractorJob, result: ExtractorResult
     ) -> "_OrchestratorDecision | None":
-        """The warm-up of the story as it stands now, cut to the window the
-        turns last ran at, where the pass left the next turn's prompt
-        stale — it closed a scene — or may have pushed the turns' model
-        out of an engine's memory — it asked another model. Nothing
-        follows one that asked the turns' own model and closed none, nor
-        where the story is gone, the turns have no model or no window
-        this launch — no turn was played on it, and the first one warms
-        the engine itself — or the next request cannot be built; a pass
-        that asked no model has nothing to weigh."""
-        app = self._app
-        closed = result.status is ExtractorStatus.DONE
-        if not (closed or result.asked):
+        """A pass that asked a model leaves its engine holding something
+        else, and the story's next request may read otherwise — it closed
+        a scene: the warm-up where that request now differs far back
+        (`_warm_up_decision`). A pass that asked no model has nothing to
+        weigh; one stopped, a turn's to follow."""
+        if not result.asked:
             return None
-        writing = app._model(ModelRole.WRITING)
-        if writing is None:
-            return _OrchestratorDecision(None, "the turns have no model")
-        if not closed and (job.provider, job.model) == (writing.provider, writing.name):
-            return _OrchestratorDecision(
-                None, "the pass closed no scene and asked the turns' model"
-            )
-        if not app._store.stories.exists(job.story_id):
-            return _OrchestratorDecision(None, "the story is gone")
-        if not settings_of(app, job.story_id).warm_up.enabled:
-            return _OrchestratorDecision(None, "the story's warm-up is off")
-        windows = self._memory.turn_windows
-        if writing not in windows:
-            return _OrchestratorDecision(
-                None, "the turns' window is unknown: no turn was played on it"
-            )
-        warm_up = self._build_warm_up_job(job.story_id, windows[writing])
-        if warm_up is None:
-            return _OrchestratorDecision(None, "the next request cannot be built")
-        reason = "the pass closed a scene" if closed else "the pass asked another model"
-        return _OrchestratorDecision(warm_up, reason)
+        self._app._slot(LastPlayRequests).forget(job.provider)
+        if result.cancelled:
+            return _OrchestratorDecision(None, "the pass was stopped")
+        return self._warm_up_decision(job.story_id)
 
     def _on_supervisor_ended(
         self, job: SupervisorJob, result: SupervisorResult
     ) -> "_OrchestratorDecision | None":
         """A review that stored a state has its job kept as the story's last
-        — the input an answer asks again with; nothing follows it yet."""
+        — the input an answer asks again with. One that sent its request
+        reading the story's last messages leaves its engine holding
+        something else; one reading the whole story sent the turn's own
+        request up to its cut, which differs near its end alone. Then the
+        warm-up where the story's next request differs far back
+        (`_warm_up_decision`) — the decision a turn's end leaves to the
+        review that follows it; none after a review given up, or cut by a
+        turn beginning."""
         if result.status is SupervisorStatus.DONE:
             self._memory.supervisor_jobs[job.story_id] = job
-        return None
+        if result.status in _REVIEW_SENT and job.settings.mode is SupervisorMode.TAIL:
+            self._app._slot(LastPlayRequests).forget(job.provider)
+        if result.cancelled:
+            return _OrchestratorDecision(None, "the review was stopped")
+        return self._warm_up_decision(job.story_id)
+
+    def _on_warm_up_ended(self, job: WarmUpJob, result: WarmUpResult) -> None:
+        """A warm-up that warmed leaves its engine holding the request it
+        sent; nothing follows it."""
+        if result.status is WarmUpStatus.DONE:
+            last = LastPlayRequest(
+                job.story_id, job.model, job.thinking_level, tuple(job.prompt.as_chat())
+            )
+            self._app._slot(LastPlayRequests).set(job.provider, last)
+
+    # ---------- the warm-up's rule ----------
+
+    def _warm_up_decision(
+        self, story_id: int, chain: Sequence[Message] | None = None
+    ) -> "_OrchestratorDecision":
+        """The warm-up of the story's next request — `chain` its rows where
+        the caller holds them — where its engine would read it otherwise
+        far back: the request first differing from what that engine last
+        read (`LastPlayRequests`, `_warm_up_divergence`) more than `_WARM_UP_DEPTH`
+        turns before its end. None where the story is gone or its warm-up
+        is off, where the turns have no model, one not on this machine or
+        no window this launch — no turn was played on it, and the first
+        warms the engine itself — where the story goes as one text, which
+        the warm-up never sends, and where the request cannot be built or
+        nears its limit, so the reader's next line may lay it out
+        otherwise (`_warm_up_has_room`)."""
+        app = self._app
+        if not app._store.stories.exists(story_id):
+            return _OrchestratorDecision(None, "the story is gone")
+        settings = settings_of(app, story_id)
+        if not settings.warm_up.enabled:
+            return _OrchestratorDecision(None, "the story's warm-up is off")
+        writing = app._model(ModelRole.WRITING)
+        if writing is None:
+            return _OrchestratorDecision(None, "the turns have no model")
+        client = app._providers.get(writing.provider)
+        if client is None or client.locality_of(writing.name) is not Locality.LOCAL:
+            return _OrchestratorDecision(None, "the turns' model is not on this machine")
+        if self._wire(settings) is not CompletionType.CHAT:
+            return _OrchestratorDecision(None, "the story goes as one text")
+        windows = self._memory.turn_windows
+        if writing not in windows:
+            return _OrchestratorDecision(
+                None, "the turns' window is unknown: no turn was played on it"
+            )
+        rows = app._store.stories.get_messages(story_id) if chain is None else chain
+        warm_up = self._build_warm_up_job(story_id, windows[writing], rows)
+        if warm_up is None:
+            return _OrchestratorDecision(None, "the next request cannot be built")
+        if not self._warm_up_has_room(warm_up.prompt, rows):
+            return _OrchestratorDecision(None, "the next request nears its limit")
+        turns = warm_up.prompt.as_chat()
+        last = app._slot(LastPlayRequests).get(writing.provider)
+        reading = (story_id, writing.name, warm_up.thinking_level)
+        depth = len(turns) - self._warm_up_divergence(last, reading, turns)
+        if depth <= _WARM_UP_DEPTH:
+            return _OrchestratorDecision(
+                None, f"the next request differs {depth} turn(s) before its end"
+            )
+        return _OrchestratorDecision(
+            warm_up, f"the next request differs {depth} turns before its end"
+        )
+
+    @staticmethod
+    def _warm_up_divergence(
+        last: LastPlayRequest | None,
+        reading: tuple[int, str, str | None],
+        turns: Sequence[WireTurn],
+    ) -> int:
+        """Where `turns` — a request of the story, model and level `reading`
+        names — first differ from what the engine last read (`last`): the
+        index of the first turn they do not share, each its role, its text
+        and its pictures; 0 where it read another story, model or level, or
+        something else since."""
+        if last is None or last.turns is None:
+            return 0
+        if (last.story_id, last.model, last.thinking_level) != reading:
+            return 0
+        for at, (ours, theirs) in enumerate(zip(turns, last.turns, strict=False)):
+            if (ours.role, ours.body, ours.images) != (theirs.role, theirs.body, theirs.images):
+                return at
+        return min(len(turns), len(last.turns))
+
+    @staticmethod
+    def _warm_up_has_room(prompt: AssembledPrompt, rows: Sequence[Message]) -> bool:
+        """Whether `prompt`, the next request up to the reader's line, leaves
+        room for a line about as long as the reader's longest lately: one
+        nearer its limit is laid out by the line it is sent with."""
+        lines = [row.body for row in rows[-_RECENT_LINES:] if row.role == "user"]
+        needed = max(map(estimate_tokens, lines), default=0)
+        return prompt.limit - prompt.total_tokens >= needed
+
+    def _wire(self, settings: StorySettings) -> CompletionType:
+        """The wire the story goes over on the model in use."""
+        return settings.layout.completion_type(self._app._model_facts().can_complete_text)
 
     # ---------- the jobs it builds ----------
-
-    def _is_next_prompt_different(
-        self, story_id: int, sent: AssembledPrompt, chain: Sequence[Message]
-    ) -> bool:
-        """Whether the next prompt differs from the one just sent before its
-        end: it summarizes a scene this one sent verbatim, its text from
-        that scene on another, which the engine holds nothing of. Which
-        scenes a request summarizes is decided by count
-        (`summarized_scenes`): the next one holds the rows as they stand
-        plus the reader's line, whatever its length. Only where the
-        request just sent left room for the reply and a line as long as
-        the reader's longest lately: one nearer its limit is laid out by
-        tokens too, and the next line's length decides — left alone."""
-        if any(piece.metadata.provenance is Provenance.HISTORY for piece in sent.pieces):
-            return False  # laid out by tokens already
-        config = self._app._config()
-        ids = [row.id for row in chain if row.id]
-        scenes = self._app._store.scenes.get_current(story_id, ids)
-        head, tail = config.head_messages, config.min_tail_messages
-        before = summarized_scenes(ids[:-1], scenes, head_messages=head, tail_target=tail)
-        # The reader's line, not stored yet: id 0.
-        after = summarized_scenes([*ids, 0], scenes, head_messages=head, tail_target=tail)
-        if [scene.id for scene in after] == [scene.id for scene in before]:
-            return False
-        lines = [row.body for row in chain[-_RECENT_LINES:] if row.role == "user"]
-        needed = estimate_tokens(chain[-1].body) + max(map(estimate_tokens, lines), default=0)
-        return sent.limit - sent.total_tokens >= needed
 
     def _build_extractor_job(self, story_id: int, *, force: bool = False) -> ExtractorJob:
         """The extractor agent's job for a story as it stands: the story,
@@ -577,8 +680,8 @@ class _OrchestratorMemory:
     """What the orchestrator remembers this launch (`App._slot`): by story
     id, the supervisor job that last stored the story's state — the input
     an answer asks again with; by the turns' model, the window its last
-    turn was cut to (None where the engine stated none) — what a warm-up
-    after a pass is cut to, the model perhaps unloaded by then; and by an
+    turn was cut to (None where the engine stated none) — what the
+    warm-ups after it are cut to, the model perhaps unloaded by then; and by an
     agent's name, the timer that releases its deferred jobs (`_AgentTimer`),
     once a job is deferred."""
 

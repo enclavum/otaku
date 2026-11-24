@@ -11,7 +11,6 @@ import urllib.request
 
 import pytest
 
-from otaku.agents.supervisor.job import SupervisorMode
 from otaku.backend.app.settings.schemas import Settings
 from otaku.backend.errors import Invalid
 from otaku.backend.story.messages.schemas import Done
@@ -118,8 +117,7 @@ class TestMaxContext:
     def test_a_story_over_the_cap_declines_with_the_sentence(self, app: App, capsys) -> None:
         # the supervisor off: a review of the last turn would reach the
         # server after the count
-        off = {"mode": SupervisorMode.OFF}
-        app.api.stories.settings.update(app.ensure_story(), "supervisor", values=off)
+        app.api.stories.settings.update(app.ensure_story(), "supervisor", enabled=False)
         for i in range(8):
             app.play(f"Turn number {i}. " + "x" * 8000)
         app.play("/set max_context 2000")

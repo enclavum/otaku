@@ -125,7 +125,7 @@ class TestWarmUp:
     def test_the_turns_request_is_sent_with_one_token_at_the_turns_level(self) -> None:
         engine = Engine()
         result, _, _ = run(engine)
-        assert result.status is WarmUpStatus.WARMED
+        assert result.status is WarmUpStatus.DONE
         (asked,) = engine.asked
         assert asked["wire"] == list(PROMPT.as_chat())
         assert asked["params"] == {"temperature": 0, "max_tokens": 1}
@@ -152,7 +152,7 @@ class TestWarmUp:
         assert logged == ["skipped (story 3): the window is 4096, the request was cut to 8192"]
 
     def test_a_window_neither_side_knows_is_the_same_window(self) -> None:
-        assert run(Engine(window=None), window=None)[0].status is WarmUpStatus.WARMED
+        assert run(Engine(window=None), window=None)[0].status is WarmUpStatus.DONE
 
     def test_a_cancel_during_the_load_sends_nothing(self) -> None:
         cancel = threading.Event()

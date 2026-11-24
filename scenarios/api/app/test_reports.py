@@ -4,7 +4,6 @@ what each account has left, /info what otaku knows of this run.
 
 import re
 
-from otaku.agents.supervisor.job import SupervisorMode
 from otaku.backend.app.reports.schemas import InfoReport
 from otaku.formatting import format_context
 from scenarios.support import server as scripted
@@ -18,8 +17,7 @@ class TestUsage:
         # and on which model, and the captions those purposes are drawn
         # with are copy (`backend.api.app.reports.USAGE_PURPOSES`). The
         # supervisor off: its reviews would land in the report as they end.
-        off = {"mode": SupervisorMode.OFF}
-        app.api.stories.settings.update(app.ensure_story(), "supervisor", values=off)
+        app.api.stories.settings.update(app.ensure_story(), "supervisor", enabled=False)
         for i in range(3):
             app.play(f"Turn number {i}.")
         app.play("/extract")

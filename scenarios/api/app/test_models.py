@@ -714,7 +714,7 @@ class TestManagedPicker:
         app = launch(tmp_path / "state", server, spec="ollama/alpha")
         return app, server
 
-    def settled_pick(self, app: App) -> str | None:
+    def settled_pick(self, app: App, story_id: int | None = None) -> str | None:
         """`pick`, but not run until its rows are in. The picker lists
         every provider in the background now, and `run_screen` queues its
         keys before the app starts — so a key would otherwise act on an
@@ -723,7 +723,12 @@ class TestManagedPicker:
         queued keys wait in the pipe meanwhile."""
         providers = list(app.api.providers.list(probe=False).providers)
         picker = screen_models.ModelPicker(
-            app.api, providers, [], initial_spec="ollama/alpha", fetch=["ollama"]
+            app.api,
+            providers,
+            [],
+            initial_spec="ollama/alpha",
+            fetch=["ollama"],
+            story_id=story_id,
         )
         deadline = time.monotonic() + 5
         while picker.pending and time.monotonic() < deadline:
@@ -790,6 +795,31 @@ class TestManagedPicker:
                 run_screen(_DOWN + "x" + ESC, lambda: self.settled_pick(app), patience=_SETTLING)
             assert _saved(app, ModelRole.EXTRACTION) == ""
             assert _model(app) == "alpha"  # the story's model never moved
+        finally:
+            app.close()
+            server.close()
+
+    def test_s_sets_the_storys_supervisor_model_and_again_unsets_it(self, tmp_path) -> None:
+        # the held story's setting, never a role of the app's: the story's
+        # model and the extraction pin stay where they stood
+        app, server = self.launch_managed(tmp_path)
+        try:
+            story = app.ensure_story()
+            with contextlib.suppress(EOFError):
+                run_screen(
+                    _DOWN + "s" + ESC,
+                    lambda: self.settled_pick(app, story),
+                    patience=_SETTLING,
+                )
+            assert _supervisor_model(app, story) == "ollama/beta"
+            with contextlib.suppress(EOFError):
+                run_screen(
+                    _DOWN + "s" + ESC,
+                    lambda: self.settled_pick(app, story),
+                    patience=_SETTLING,
+                )
+            assert _supervisor_model(app, story) == ""
+            assert _model(app) == "alpha" and _saved(app, ModelRole.EXTRACTION) == ""
         finally:
             app.close()
             server.close()
@@ -953,6 +983,12 @@ class TestManagedPicker:
         finally:
             app.close()
             server.close()
+
+
+def _supervisor_model(app: App, story_id: int) -> object:
+    """The model a story's supervisor asks, as its setting holds it."""
+    setting = app.api.stories.settings.get(story_id, "supervisor")
+    return next(value.value for value in setting.values if value.name == "model")
 
 
 def _settled(done, deadline: float = 5.0) -> None:

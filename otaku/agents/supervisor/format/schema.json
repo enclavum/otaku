@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$comment": "The supervisor's state at a message, the whole of it, as the states table stores it. A section's `title` is what a frontend calls it, never sent to an engine. Two keywords are otaku's own. `scope`: `in`, included in the current state for the supervisor run; `out`, requested in the supervisor's output; `prompt`, the output is additionally included in the play context. `request`: for a field we request (`out`, `prompt`), whether we request the delta against what stands or the full state (`delta`, `full`). A key without them takes its section's. The code makes a key requested in full required and one requesting the delta optional, left out where nothing changed — but a text the record holds empty, asked in full until it is given — a section required while a key of its is, no other key allowed, and adds the trackers' properties each call: world_trackers' one per item the author listed, character_trackers' one per character on stage, each holding the author's character items; One not named yet is `unknown`, never tracked nor renamed: a label would change from one review to the next, and neither a number nor a rename tells two of them apart for the next review; one named at last joins by name. On an empty stage it asks for stage.characters in full instead of who left or joined. It corrects setting.day: a first state's as counted (1 where none is), then never back, on by at least one where setting.new_day says a new day has begun — further where the count says so — and where it stood otherwise. The four examples beside this file show the shapes, each key with its description in a comment — example_in.jsonc a record as current_state shows it, example_out.jsonc a response, example_full.jsonc the record it makes, example_prompt.jsonc what the play is told of it — and change with it.",
+  "$comment": "The supervisor's state at a message, the whole of it, as the states table stores it. A section's `title` is what a frontend calls it, never sent to an engine. Two keywords are otaku's own. `scope`: `in`, included in the current state for the supervisor run; `out`, requested in the supervisor's output; `prompt`, the output is additionally included in the play context. `request`: for a field we request (`out`, `prompt`), whether we request the delta against what stands or the full state (`delta`, `full`). A key without them takes its section's. The code makes a key requested in full required and one requesting the delta optional, left out where nothing changed — but a text the record holds empty, asked in full until it is given — a section required while a key of its is, no other key allowed, and adds the trackers' properties each call: world's one per item the author listed, characters' one per character on stage, each holding the author's character items; One not named yet is `unknown`, never tracked nor renamed: a label would change from one review to the next, and neither a number nor a rename tells two of them apart for the next review; one named at last joins by name. On an empty stage it asks for stage.characters in full instead of who left or joined. It corrects setting.day: a first state's as counted (1 where none is), then never back, on by at least one where setting.new_day says a new day has begun — further where the count says so — and where it stood otherwise. The four examples beside this file show the shapes, each key with its description in a comment — example_in.jsonc a record as current_state shows it, example_out.jsonc a response, example_full.jsonc the record it makes, example_prompt.jsonc what the play is told of it — and change with it.",
   "type": "object",
   "properties": {
     "setting": {
@@ -12,11 +12,8 @@
       "properties": {
         "place": {
           "type": "string",
-          "description": "if the story has moved to a new place, provide its name"
-        },
-        "look": {
-          "type": "string",
-          "description": "if the place stayed the same but its look has changed, or the place itself is new"
+          "description": "if the story has moved to a new place, provide its name",
+          "scope": ["in", "out", "prompt"]
         },
         "new_day": {
           "type": "boolean",
@@ -26,11 +23,13 @@
         },
         "day": {
           "type": "integer",
-          "description": "the story's day by your count, its first day 1 — give it only where a new day has begun"
+          "description": "the story's day by your count, its first day 1 — give it only where a new day has begun",
+          "scope": ["in", "out"]
         },
         "time": {
           "type": "string",
-          "description": "the time of day now, roughly — morning, day, evening or night, say — if it changed"
+          "description": "the time of day now, roughly — morning, day, evening or night, say — if it changed",
+          "scope": ["in", "out", "prompt"]
         }
       }
     },
@@ -38,6 +37,7 @@
       "type": "object",
       "title": "Characters on stage",
       "description": "leave out what did not change",
+      "scope": ["in", "out", "prompt"],
       "properties": {
         "characters": {
           "type": "array",
@@ -61,7 +61,7 @@
         }
       }
     },
-    "world_trackers": {
+    "world": {
       "type": "object",
       "title": "World trackers",
       "description": "how each item stands now, in a few words; leave out the items that did not change",
@@ -69,7 +69,7 @@
       "request": "delta",
       "properties": {}
     },
-    "character_trackers": {
+    "characters": {
       "type": "object",
       "title": "Character trackers",
       "description": "how each item stands now for each character on stage, never \"unknown\", in a few words; leave out what did not change",
@@ -86,19 +86,23 @@
       "properties": {
         "spoke": {
           "type": "string",
-          "description": "who spoke last"
+          "description": "who spoke last",
+          "scope": ["out"]
         },
         "addressed": {
           "type": "string",
-          "description": "who was addressed last"
+          "description": "who was addressed last",
+          "scope": ["out"]
         },
         "next": {
           "type": "string",
-          "description": "the one character most likely to speak next"
+          "description": "the one character most likely to speak next",
+          "scope": ["out"]
         },
         "intervene": {
           "type": "string",
-          "description": "the one character most likely to intervene, if anyone"
+          "description": "the one character most likely to intervene, if anyone",
+          "scope": ["out"]
         }
       }
     },

@@ -86,7 +86,9 @@ const _BOLD = {
 };
 
 /* The last place in the request, after the reader's newest message:
-   where no setting may go, drawn on the rulers and the ladder as such. */
+   where no setting here may go, drawn on the rulers and the ladder as
+   such — the supervisor's state rides there, on the ladder while the
+   supervisor is on. */
 const _LAST = 0;
 
 /* The texts the tab draws beside a reminder's: lists of items parted by
@@ -144,19 +146,27 @@ async function build(view, pane, tabNote, tab, isDrawn, target) {
     api.sharedReminder.get(),
   ]);
   const settings = listed.map(settingOf);
+  const isSupervisorOn = Boolean(settings.find((setting) => setting.name === "supervisor")?.enabled);
   const drawn = Object.keys(_ABOUT)
     .filter(isDrawn)
     .map((name) => settings.find((setting) => setting.name === name))
     .filter(Boolean);
   /* The places the rulers and the ladder show: the system message, then
      the reader's messages counted from the end, the deepest first —
-     every place a setting here may take — and last, where nothing may
-     go. */
+     every place a setting here may take — and last, where none of them
+     may go. */
   const numbered = [...new Set(drawn.flatMap((setting) => setting.allowed_positions.filter(Number.isInteger)))];
   numbered.sort((a, b) => b - a);
   const places = ["system", ...numbered, _LAST];
   const chosen = drawn.some((setting) => setting.name === target) ? target : (drawn[0]?.name ?? null);
-  const shown = { view, tab, tabNote, drawn, places, index, ladder, facts, chosen };
+  const shown = { view, tab, tabNote, drawn, places, index, ladder, facts, chosen, isSupervisorOn };
+  // the ladder follows the supervisor's switch, flipped on the Agents tab
+  if (ladder) {
+    view.supervisorSwitched = (isOn) => {
+      shown.isSupervisorOn = isOn;
+      drawLadder(shown);
+    };
+  }
   // a tab already up takes a target in place, as the others do
   view.select[tab] = (name) => {
     if (shown.pages.has(name)) pick(shown, name);
@@ -170,6 +180,8 @@ async function build(view, pane, tabNote, tab, isDrawn, target) {
     stand — after a pick, a switch, a move. */
 function redraw(shown) {
   const { view, tab, tabNote, drawn, index, ladder } = shown;
+  const supervisor = drawn.find((setting) => setting.name === "supervisor");
+  if (supervisor) view.supervisorSwitched?.(supervisor.enabled);
   const count = `${drawn.filter((setting) => setting.enabled).length} of ${drawn.length} on`;
   tabNote(view, tab, count);
   const head = element("div", "otk-index__head");
@@ -399,12 +411,18 @@ function markCell(cell, isCurrent) {
 
 /** The request top to bottom, the system message to the last of the
     reader's messages: each setting a chip on the rung it is sent at, an
-    off one dotted, keeping its place; the one picked marked. */
+    off one dotted, keeping its place; the one picked marked; and on the
+    last rung, while the supervisor is on, its state — not a setting of
+    this tab, so a label rather than a button. */
 function drawLadder(shown) {
   const placed = shown.drawn.filter((setting) => setting.position !== null);
   const rungs = shown.places.map((place) => {
     const here = placed.filter((setting) => setting.position === place);
-    const rung = element("div", here.length ? "otk-toolladder__rung" : "otk-toolladder__rung otk-toolladder__rung--empty");
+    const isStateHere = place === _LAST && shown.isSupervisorOn;
+    const rung = element(
+      "div",
+      here.length || isStateHere ? "otk-toolladder__rung" : "otk-toolladder__rung otk-toolladder__rung--empty",
+    );
     const chips = span("otk-toolladder__tools");
     for (const setting of here) {
       const chip = element("button", "otk-toolladder__chip", shortName(setting));
@@ -415,6 +433,12 @@ function drawLadder(shown) {
       if (setting.name === shown.chosen) chip.setAttribute("aria-selected", "true");
       chip.onclick = () => pick(shown, setting.name);
       chips.append(chip);
+    }
+    if (isStateHere) {
+      const state = span("otk-toolladder__chip", "Supervisor info");
+      state.dataset.text = "Supervisor info";
+      state.dataset.on = "true";
+      chips.append(state);
     }
     rung.append(span("otk-toolladder__where", placeName(place)), span("otk-toolladder__line"), chips);
     return rung;
@@ -444,11 +468,14 @@ async function drawFacts(shown) {
   const spec = (model) => (model ? `${model.provider}/${model.listed_name}` : "");
   const writing = spec(app.model);
   const setting = shown.drawn.find((each) => each.name === name);
-  const storyModel = setting.values.find((value) => value.name === "model")?.value;
-  const model = name === "extractor" ? spec(app.models.extraction) || writing : storyModel || writing;
+  const storyModel = setting.values.find((value) => value.name === "model")?.value ?? "";
+  // the agent's own model, where it asks one other than the writing model —
+  // the terminal's twin is `dossier/tools.py`'s `_agent_models`
+  const ownModel = name === "extractor" ? spec(app.models.extraction) : name === "supervisor" ? storyModel : "";
+  const model = ownModel !== writing ? ownModel : "";
   const standing = status.agents?.[_STATUS_NAME[name] ?? name];
   const lines = [
-    marginFact("model", model || "none", { isMono: true }),
+    marginFact("model", model || "uses the writing model", { isMono: Boolean(model) }),
     standing && marginFact("status", [standing.state, standing.message].filter(Boolean).join(" · ")),
   ];
   if (name === "extractor") {

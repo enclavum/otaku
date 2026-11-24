@@ -161,7 +161,6 @@
   --otk-panel-read:  1100px;   /* context: one reading column               */
   --otk-dialog-w:    440px;    /* every dialog                             */
   --otk-docket-w:    488px;    /* a slip: usage, settings                   */
-  --otk-sv-key-w:     74px;    /* state: a character tracker's name column  */
   --otk-sv-mark:       6px;    /* state: the square that marks a change     */
   --otk-docket-h:    390px;    /* a slip torn to a set length: balance      */
 
@@ -1601,9 +1600,10 @@ button.otk-toolruler__cell:hover .otk-toolruler__mark { border-color: var(--otk-
 .otk-toolladder__chip[data-on="false"] { padding-left: 9px; border: var(--otk-hair) dotted var(--otk-line); color: var(--otk-faint); font-weight: 500; }
 .otk-toolladder__chip[aria-selected="true"] { border-color: var(--otk-accent); border-left-color: var(--otk-accent); background: var(--otk-accent-tint); }
 /* a panel's margin folds away on a narrow window; this one is the tab's map,
-   so it stacks under the page at its full height instead */
+   and the Agents tab's is the agent's model and standing, so they stack under
+   the page at their full height instead */
 @media (max-width: 1100px), (pointer: coarse) and (max-height: 540px) {
-  .otk-margin.otk-toolladder { display: flex; flex: 0 0 auto; overflow: visible; border-left: 0; border-top: var(--otk-hair) solid var(--otk-line); }
+  .otk-margin.otk-toolladder, .otk-margin[data-agent-facts] { display: flex; flex: 0 0 auto; overflow: visible; border-left: 0; border-top: var(--otk-hair) solid var(--otk-line); }
 }
 .otk-field--tall { min-height: 378px; resize: vertical; line-height: 1.55; }
 
@@ -2584,9 +2584,11 @@ button.otk-toolruler__cell:hover .otk-toolruler__mark { border-color: var(--otk-
 .otk-svhead__when { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 10px; min-width: 0; font-family: var(--otk-font-prose); font-size: var(--otk-size-note); color: var(--otk-muted); }
 .otk-svhead__when > * { white-space: nowrap; }
 .otk-svhead__text:hover .otk-svhead__place { text-decoration: underline dotted var(--otk-line); text-underline-offset: 4px; }
+/* a phone keeps the faces beside the place and the time, the text the wider
+   share; with no running head above it, the line stands off the bar */
 @media (max-width: 720px) {
-  .otk-svhead { flex-wrap: wrap; row-gap: 10px; }
-  .otk-svhead__text { flex-basis: 100%; }
+  .otk-svhead { padding-top: 12px; }
+  .otk-svhead__text { min-width: 50%; }
 }
 .otk-sv__lamp { width: 7px; height: 7px; border-radius: 50%; background: var(--otk-ok); flex: none; }
 body[data-supervisor="reading"] .otk-sv__lamp { background: var(--otk-accent); animation: otk-blink 1.1s steps(1, end) infinite; }
@@ -2597,8 +2599,12 @@ body[data-supervisor="reading"] .otk-sv__lamp { background: var(--otk-accent); a
 .otk-svface { display: flex; flex-direction: column; width: 30px; }
 .otk-svface__name { display: none; }
 .otk-sv__face, .otk-svface__pic { display: block; position: relative; aspect-ratio: 1; border: var(--otk-hair) solid var(--otk-line-soft); background: repeating-linear-gradient(135deg, var(--otk-band) 0 5px, var(--otk-well) 5px 10px); }
-.otk-sv__face--none, .otk-svface--none .otk-svface__pic { background: none; border-style: dashed; border-color: var(--otk-line); }
+.otk-sv__face--none, .otk-svface--none .otk-svface__pic { border-style: dashed; border-color: var(--otk-line); }
 .otk-svface:hover .otk-svface__pic { border-color: var(--otk-ink); }
+/* on a phone, beside the text: many faces wrap in their own share */
+@media (max-width: 720px) {
+  .otk-svfaces { flex: 0 1 auto; min-width: 0; flex-wrap: wrap; justify-content: flex-end; }
+}
 .otk-svface[data-arrived="true"] .otk-svface__pic::after { content: ""; position: absolute; right: -4px; bottom: -4px; width: var(--otk-sv-mark); height: var(--otk-sv-mark); background: var(--otk-accent); box-shadow: 0 0 0 2px var(--otk-paper); }
 
 /* -- full: a section outranks what is under it — display face over an ink
@@ -2663,7 +2669,12 @@ body[data-supervisor="reading"] .otk-sv__lamp { background: var(--otk-accent); a
 .otk-sv__charhead, .otk-sv__facts { grid-column: 2; }
 .otk-sv__charhead { display: flex; align-items: baseline; gap: 9px; min-height: 22px; min-width: 0; }
 .otk-sv__name { font-family: var(--otk-font-display); font-size: var(--otk-size-note); font-weight: 600; color: var(--otk-ink); }
-.otk-sv__facts { margin: 0; display: grid; grid-template-columns: var(--otk-sv-key-w) minmax(0, 1fr); gap: 5px 12px; align-items: baseline; }
+/* a character's trackers: the name and the value each as wide as it reads in
+   full where both fit; where they do not, the room is shared evenly — the one
+   needing less than half keeps its width — the name cut, the value wrapped.
+   Both columns grow from nothing, equally, each stopping at its content (the
+   grid's own sizing), and are never stretched past it */
+.otk-sv__facts { margin: 0; display: grid; grid-template-columns: auto auto; justify-content: start; gap: 5px 12px; align-items: baseline; }
 .otk-sv__fact { display: contents; }
 .otk-sv__facts dt { font-family: var(--otk-font-mono); font-size: var(--otk-size-label); letter-spacing: 0.1em; text-transform: uppercase; color: var(--otk-faint); }
 .otk-sv__facts dd { margin: 0; min-width: 0; }
@@ -2674,8 +2685,6 @@ body[data-supervisor="reading"] .otk-sv__lamp { background: var(--otk-accent); a
       the line itself and down over the transcript to the composer -- */
 .otk-svwrap { position: relative; z-index: 4; flex: none; }
 .otk-svwrap .otk-svhead { position: relative; }
-/* no state stands at the reader's place: the line holds its height, empty */
-.otk-svwrap[data-sv-state="none"] .otk-svhead > * { visibility: hidden; }
 
 /* the pull: a tab hanging from the rule. Closed it hangs from the short line and
    points down; open it hangs from the foot of the full state and points up. */
@@ -2815,6 +2824,17 @@ body[data-supervisor="reading"] .otk-sv__lamp { background: var(--otk-accent); a
 @media (max-width: 720px), (pointer: coarse) and (max-height: 540px) {
   .otk-panel__body--models { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto minmax(0, 1fr); }
   .otk-inuse__model { display: none; }
+  /* the roles' words alone scroll sideways, as the tabs do, where they outrun
+     the screen: Settings is the last */
+  .otk-panel__body--models > .otk-inuse { overflow-x: auto; }
+  .otk-panel__body--models > .otk-inuse::-webkit-scrollbar { display: none; }
+  /* a model's tags go on a line of their own under its name, which keeps its
+     line with the figures and shortens only where it is long */
+  .otk-panel__body--models .otk-row__title { min-width: 0; }
+  .otk-panel__body--models .otk-row:has(> .otk-tag) { flex-wrap: wrap; row-gap: 3px; }
+  .otk-panel__body--models .otk-row:has(> .otk-tag)::after { content: ""; order: 1; flex-basis: 100%; }
+  .otk-panel__body--models .otk-row > .otk-tag { order: 2; margin-top: 0; }
+  .otk-panel__body--models .otk-row > .otk-row__lamp + .otk-row__title + .otk-tag { margin-left: calc(var(--otk-col-lamp) + 14px); }
   .otk-panel__body--models[data-page="models"] > .otk-provs,
   .otk-panel__body--models:not([data-page="models"]) > .otk-models:not([data-searching="true"]) { display: none; }
   .otk-panel__body--models[data-kind="settings"] > .otk-provs { display: none; }
@@ -2926,6 +2946,10 @@ body[data-supervisor="reading"] .otk-sv__lamp { background: var(--otk-accent); a
   /* the story's name and count above the transcript cost a phone a line of
      story; the story browser still says both */
   .otk-runhead { display: none; }
+  /* the page lies flush under the bar, so the full state's top pull hangs
+     over the bar instead of being cut at the page's edge; the transcript
+     scrolls within itself, so nothing else leaves the page */
+  .otk-page { overflow: visible; }
 }
 @media print {
   .otk-spine, .otk-rail, .otk-composer, dialog { display: none !important; }

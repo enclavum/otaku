@@ -20,6 +20,7 @@ from otaku.context.prompt import AssembledPrompt, PromptPiece, Provenance, estim
 from otaku.formatting import printable
 from otaku.providers import Locality, ModelInfo, ModelState
 from otaku.settings.state import ModelRole
+from otaku.store.schema import Message
 
 
 @dataclass(frozen=True)
@@ -102,10 +103,15 @@ def get_context_fill(app: App, story_id: int | None) -> tuple[int, int] | None:
 
 def _preview(app: App, story_id: int, found: ModelInfo | None) -> Preview:
     """A story's next request over the model's row as the caller found
-    it — the one computation both reports read their figure from.
-    Raises `ContextOverflowError` for a story that cannot fit."""
+    it — the one computation both reports read their figure from — up to
+    the reader's line, as the warm-up sends it. Raises
+    `ContextOverflowError` for a story that cannot fit."""
     context_window = found.context_window if found else None
-    prompt = request.assemble(app, story_id, context_window)
+    # The reader's line, empty: every injection rides where the next turn
+    # puts it, and the state of the reply it answers with them; a piece
+    # with no words, it never reaches the wire.
+    chain = [*app._store.stories.get_messages(story_id), Message(role="user", body="")]
+    prompt = request.assemble(app, story_id, context_window, chain)
     settings = settings_of(app, story_id)
     # Rendered as the turn renders it: over the text wire the request is
     # one text, and its pieces are cut out of it.

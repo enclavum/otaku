@@ -2,7 +2,7 @@
 story's messages on top, a few rows of them, ↑/↓ stepping from reply to
 reply; below, side by side, the record a review at the reply started
 from — the newest state before it — the update the review reported, and
-the record it made, a line each where the supervisor's schema puts it
+the record it made, a line each where the state schema puts it
 (`state_table`, `aligned`): a section a line of its own, each key under
 it a `- key = value` line cut to the column, a list's items sorted and
 joined, a character's tracker dotted, a blank line after each section,
@@ -28,9 +28,6 @@ from typing import Any, Literal
 
 from prompt_toolkit.formatted_text import StyleAndTextTuples
 
-# The schema read straight from the supervisor, past the interface — for
-# now, while the tab is a test view.
-from otaku.agents.supervisor.state import outline
 from otaku.formatting import truncate
 from otaku.terminal.api import NotFound, Refused, StoryState, SupervisorMode
 from otaku.terminal.screens.base import term_cols
@@ -148,7 +145,14 @@ class StatesTab(DossierBase):
             here.update if here is not None else None,
             here.record if here is not None else None,
         )
-        return aligned(state_table(columns, outline()), self._state_column_width())
+        return aligned(state_table(columns, self._outline), self._state_column_width())
+
+    @functools.cached_property
+    def _outline(self) -> Mapping[str, tuple[str, ...] | None]:
+        """The state schema the columns are laid out by
+        (`api.state_schema`), read once: it is the same for every
+        state."""
+        return self.api.state_schema.get().outline
 
     def _states_shown(self) -> tuple[StoryState | None, StoryState | None]:
         """The states the columns show: the newest before the reply at the
@@ -355,7 +359,7 @@ def state_table(
 ) -> list[tuple[RowKind, tuple[str, ...]]]:
     """`columns` — records or updates, None for a column with nothing — as
     one table, a row a line, each cell a column's, every line where the
-    schema's `outline` puts it: a section's line, then a `- key = value`
+    schema's outline puts it: a section's line, then a `- key = value`
     line for each of its keys — a tracker's in the order first seen left
     to right, a character's dotted — and a blank row after it; a key that
     is no section one line, `key: value`. A cell is empty where its column
@@ -396,8 +400,7 @@ def state_table(
 
 
 def _spaced(name: str) -> str:
-    """A schema's name as the table reads it: `world_trackers` as
-    "world trackers"."""
+    """A schema's name as the table reads it: `new_day` as "new day"."""
     return name.replace("_", " ")
 
 

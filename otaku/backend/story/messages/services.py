@@ -12,6 +12,7 @@ from dataclasses import dataclass, replace
 
 from otaku.backend.app.core.services import App
 from otaku.backend.errors import NO_SUCH_MESSAGE, NO_SUCH_STORY, Invalid, NotFound
+from otaku.backend.story.agents import AgentOrchestrator
 from otaku.backend.story.chain import forget_search_index, reply_start_index
 from otaku.backend.story.play import CallPiece as CallPiece
 from otaku.backend.story.play import Declined as Declined
@@ -140,6 +141,7 @@ def update_message(app: App, story_id: int, message_id: int, *, body: str) -> st
     stored = get_message(app, story_id, message_id)
     app._store.messages.update(message_id, _with_edges_of(stored.body, body))
     forget_search_index(app)
+    AgentOrchestrator(app).on_request_changed("a message was edited", story_id=story_id)
     return "Message edited."
 
 
@@ -155,6 +157,7 @@ def set_pinned(app: App, story_id: int, message_id: int, pinned: bool) -> str:
     if pinned and not can_pin(stored):
         raise Invalid("A card or a tool result can't be pinned.")
     app._store.messages.set_pinned(message_id, pinned)
+    AgentOrchestrator(app).on_request_changed("a message's pin changed", story_id=story_id)
     return "Message pinned." if pinned else "Message unpinned."
 
 

@@ -1300,6 +1300,20 @@ paths:
                   - $ref: "#/components/schemas/Changed"
                   - properties: { value: { type: "null" } }
 
+  /api/state-schema:
+    get:
+      operationId: getStateSchema
+      tags: [State]
+      summary: The state schema a state is laid out by
+      description: Its outline — the top-level keys in the schema's order, each section's own keys, none for a tracker, whose keys are the author's items, and null for a key that is no section. The same for every story and every state.
+      responses:
+        default: { $ref: "#/components/responses/Failed" }
+        "200":
+          description: The outline.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/StateSchema" }
+
   # ---------- Transfer ----------
 
   /api/imports:
@@ -2904,8 +2918,8 @@ components:
             properties:
               label: { type: string }
               position:
-                oneOf: [{ type: string, enum: [system] }, { type: integer, minimum: 1 }]
-              position_text: { type: string, description: '"system", "2nd last" …' }
+                oneOf: [{ type: string, enum: [system] }, { type: integer, minimum: 0 }]
+              position_text: { type: string, description: '"system", "last", "2nd last" …' }
               tokens: { type: integer }
         parts:
           type: array
@@ -3448,6 +3462,19 @@ components:
       properties:
         text: { type: string, description: '"" for none.' }
 
+    StateSchema:
+      type: object
+      description: The state schema, as a reader lays a state out by it.
+      properties:
+        outline:
+          type: object
+          description: The top-level keys in the schema's order — a section with its own keys in theirs, [] for a tracker, null for a key that is no section.
+          additionalProperties:
+            oneOf:
+              - type: array
+                items: { type: string }
+              - type: "null"
+
     Status:
       type: object
       properties:
@@ -3593,7 +3620,7 @@ components:
       properties:
         message_id: { type: integer, description: "The message it was made at." }
         update: { type: [object, "null"], description: "What the review there reported, its empty values left out; null where no model made the state." }
-        record: { type: object, description: "The state there, every key of the supervisor's schema, the author's edits laid on." }
+        record: { type: object, description: "The state there, every key of the state schema, the author's edits laid on." }
         overrides: { type: object, description: "The author's edits; {} for none." }
         portraits:
           type: object

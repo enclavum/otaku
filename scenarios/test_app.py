@@ -30,11 +30,11 @@ import otaku
 from otaku import encryption, envvars, home_folder
 from otaku import logging as otaku_logging
 from otaku import prompts as prompts_mod
-from otaku.agents.supervisor.job import SupervisorMode
 from otaku.backend import launch as backend_launch
 from otaku.backend.api import Api, ModelRef, ModelRole
 from otaku.backend.app.paths import Paths
 from otaku.backend.app.pictures import services as backend_files
+from otaku.backend.story import agents as story_agents
 from otaku.backend.story.messages.schemas import RawFile
 from otaku.encryption import Cipher, EncryptionError, PlainCipher
 from otaku.formatting import toml_string
@@ -447,8 +447,7 @@ class TestRequestLog:
 
     def test_the_newest_requests_read_back_with_their_answers_and_a_summary(self, app: App) -> None:
         # no review beside the turns: the newest request is the turn's own
-        off = {"mode": SupervisorMode.OFF}
-        app.api.stories.settings.update(app.ensure_story(), "supervisor", values=off)
+        app.api.stories.settings.update(app.ensure_story(), "supervisor", enabled=False)
         app.play("I enter the hall.")
         app.play("I go up.")
         shown = backend_launch.request_log(app.paths.root).render(1)
@@ -1003,6 +1002,11 @@ class TestSchemaMigration:
             store.states.set(story, said, record={"setting": {"place": "the gate"}})
             made = store.states.get_latest(story, [said])
             assert made is not None and made.record == {"setting": {"place": "the gate"}}
+            # the author's edits have their column there too
+            assert made.overrides == {}
+            assert store.states.set_overrides(said, {"setting": {"place": "the wall"}})
+            edited = store.states.get(said)
+            assert edited is not None and edited.overrides == {"setting": {"place": "the wall"}}
         finally:
             store.close()
 
@@ -1376,6 +1380,38 @@ class TestConfigMigration:
         assert len(backups) == 1
         assert "[terminal]" not in backups[0].read_text(encoding="utf-8")
 
+    def test_an_old_terminal_section_gains_the_states_tab_row_off(
+        self, server: ModelServer, tmp_path
+    ) -> None:
+        """0.11.0 hides the dossier's States tab until asked: a config from
+        before comes out with the row under `show_thinking`, off, a hand's
+        `true` read as on, and a second launch changes nothing."""
+        app = launch(tmp_path / "state", server)
+        app.close()
+        config_file = app.paths.config_file
+        old = "\n".join(
+            line
+            for line in config_file.read_text(encoding="utf-8").splitlines()
+            if not line.startswith("show_states_tab")
+        )
+        config_file.write_text(old + "\n", encoding="utf-8")
+
+        cfg, _providers = load_config(app.paths)
+        migrated = config_file.read_text(encoding="utf-8")
+        rows = [line.split(" ")[0] for line in migrated.splitlines()]
+        assert rows.index("show_states_tab") == rows.index("show_thinking") + 1
+        assert cfg.show_states_tab is False
+        load_config(app.paths)
+        assert config_file.read_text(encoding="utf-8") == migrated
+        config_file.write_text(
+            migrated.replace("show_states_tab = false", "show_states_tab = true"), encoding="utf-8"
+        )
+        app = launch(tmp_path / "state", server)
+        try:
+            assert app.api.settings.terminal.get().show_states_tab is True
+        finally:
+            app.close()
+
     def test_an_old_config_gains_the_logs_section_below_database(
         self, server: ModelServer, tmp_path
     ) -> None:
@@ -1576,6 +1612,59 @@ class TestConfigMigration:
             app.play("/you Elara")
             played = [scripted.content_text(m) for m in server.requests[-1]["messages"]]
             assert "<<play Elara>>" in played
+        finally:
+            app.close()
+
+    def test_a_supervisor_prompt_without_its_rules_or_its_split_mark_is_said_and_passed_over(
+        self, server: ModelServer, tmp_path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A template must include the partial its built-in includes, and
+        hold a split mark where its built-in holds one: one writing its
+        messages as a plain tag would put no message in the request."""
+        monkeypatch.setattr(story_agents, "_SUPERVISOR_DELAY", 0.05)
+        paths = Paths.resolve(tmp_path / "state")
+        paths.prompts_file.parent.mkdir(parents=True, exist_ok=True)
+        paths.prompts_file.write_text(
+            "supervisor_full_prompt = '''ASK {{current_state}} {{*new_messages}}'''\n"
+            "supervisor_tail_prompt = '''ASK {{current_state}} {{new_messages}}\n"
+            "{{> supervisor_rules}}'''\n",
+            encoding="utf-8",
+        )
+        app = launch(tmp_path / "state", server)
+        try:
+            notices = app.api.app.get().launch_facts.notices
+            full = [notice for notice in notices if "supervisor_full_prompt" in notice]
+            tail = [notice for notice in notices if "supervisor_tail_prompt" in notice]
+            assert len(full) == 1 and "{{> supervisor_rules}}" in full[0]
+            assert len(tail) == 1 and "{{*new_messages}}" in tail[0]
+            # passed over: the review (of the last messages, on this
+            # engine) asks as the built-in does, its line a turn of its own
+            app.play("I push the door.")
+            _wait(lambda: len(server.requests) == 2)
+            review = server.requests[-1]["messages"]
+            assert not any(scripted.content_text(m).startswith("ASK") for m in review)
+            assert any(scripted.content_text(m).endswith("I push the door.") for m in review)
+        finally:
+            app.close()
+
+    def test_a_partial_of_the_files_is_read_in_every_template_including_it(
+        self, server: ModelServer, tmp_path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr(story_agents, "_SUPERVISOR_DELAY", 0.05)
+        paths = Paths.resolve(tmp_path / "state")
+        paths.prompts_file.parent.mkdir(parents=True, exist_ok=True)
+        paths.prompts_file.write_text(
+            "supervisor_rules_partial = '''MY RULES {{#each clarifications}}{{/each}}"
+            "{{response_json}}'''\n",
+            encoding="utf-8",
+        )
+        app = launch(tmp_path / "state", server)
+        try:
+            assert not app.api.app.get().launch_facts.notices
+            app.play("I push the door.")
+            _wait(lambda: len(server.requests) == 2)
+            review = server.requests[-1]["messages"]
+            assert any("MY RULES" in scripted.content_text(m) for m in review)
         finally:
             app.close()
 
@@ -1982,6 +2071,14 @@ def set_encryption(root, key: str) -> None:
         root,
         encryption=config_mod.Encryption(provider="command", retrieve_command=f"echo {key}"),
     )
+
+
+def _wait(condition, timeout: float = 10.0) -> None:
+    """Until `condition()` holds — the agents work on a thread of their own."""
+    deadline = time.monotonic() + timeout
+    while not condition():
+        assert time.monotonic() < deadline, "it never came"
+        time.sleep(0.05)
 
 
 def _v1_database(root) -> Paths:

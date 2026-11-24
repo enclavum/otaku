@@ -46,7 +46,8 @@ updates this file in the same commit.
 - The supervisor agent tracks the story's state; one act of tracking is a
   review.
 - The warm-up agent warms the engine's cache for the story's next
-  request; one act of it is a warm-up.
+  request; one act of it is a warm-up. It is sent where that request
+  differs far back from what the engine last read — what it holds.
 
 ## The state
 
@@ -60,6 +61,8 @@ updates this file in the same commit.
 - The author's edits of a state are its overrides, laid on its record
   wherever it is read; the next review starts from the record they
   make.
+- A state is laid out by the state schema's outline: its sections
+  and their keys, by name.
 
 ## The context
 

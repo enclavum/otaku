@@ -1,19 +1,23 @@
-"""The story's state in a box on a screen of its own, opened by Ctrl+K at
-the prompt (`prompt.keys.STATE_SCREEN`) and closed by it or Esc. Behind
-it the screen as it stood is drawn again, dimmed, from the copy otaku
-keeps of it (`tty.shadow`), so it reads as a box over the transcript,
-which the terminal gives back as it was.
+"""The story's state in a box, closed by Esc or Ctrl+K: opened by Ctrl+K
+at the prompt (`prompt.keys.STATE_SCREEN`) on a screen of its own, at the
+story's newest message — behind it the screen as it stood, drawn again,
+dimmed, from the copy otaku keeps of it (`tty.shadow`), so it reads as a
+box over the transcript, which the terminal gives back as it was — and
+by `k` in the dossier's messages tab over the list, at the message under
+its cursor (`StateBox`, floated by the dossier). Shift+↑/↓ step to the
+message before or after, the box showing the state as it stood there.
 
-In the box, the story's newest state as the page's full state shows it
-(`web/static/js/play/state.js`): the scene — place, look, day, time — the
+In the box, that state as the page's full state shows it
+(`web/static/js/play/state.js`): the scene — place, day, time — the
 world's trackers, and who is in the scene with each one's trackers; a
 value the author edited says so, one the last review changed is marked.
 Every value is edited where it stands, and an edit taken back, each
 written as a merge patch on the state's edits
 (`api.stories.messages.state.overrides`)."""
 
+import re
 import shutil
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
@@ -58,8 +62,9 @@ _TRACKER_INDENT = 4
 _NOTHING = "Nothing found"
 _EDITED = "edited"
 # The help row, by what the box is doing.
-_HELP = "↑↓ move · enter edit · esc close"
-_HELP_EDITED = "↑↓ move · enter edit · r revert · esc close"
+_HELP = "↑↓ move · ⇧↑↓ message · enter edit · esc close"
+_HELP_EDITED = "↑↓ move · ⇧↑↓ message · enter edit · r revert · esc close"
+_HELP_ABSENT = "⇧↑↓ message · esc close"
 _HELP_EDITING = "enter save · esc cancel"
 
 
@@ -102,12 +107,9 @@ _Row = _Value | _Character | _Head | _Nothing
 
 def show(backdrop: StyleAndTextTuples, api: Api, story_id: int | None) -> None:
     """The box over `backdrop` — the screen as it stood, row for row,
-    dimmed — holding the story's newest state, until Ctrl+K or Esc
-    closes it."""
-    size = shutil.get_terminal_size()
-    width = min(_WIDTH, size.columns - 2 * _MARGIN)
-    height = min(_HEIGHT, size.lines - _MARGIN)
-    box = _StateBox(api, story_id, width - _FRAME_COLUMNS, height - _FRAME_ROWS)
+    dimmed — at the story's newest message, until Ctrl+K or Esc closes
+    it."""
+    box = StateBox(api, story_id)
     behind = Window(
         FormattedTextControl(backdrop, show_cursor=False),
         always_hide_cursor=True,
@@ -115,27 +117,42 @@ def show(backdrop: StyleAndTextTuples, api: Api, story_id: int | None) -> None:
         # reads as the screen it stands for
         style="dim bg:default",
     )
-    frame = bordered_box(
-        FormattedTextControl(box.text),
-        width=width,
-        height=height,
-        style="class:dialog.body",
-        border_style="class:dialog.border",
-    )
-    content = FloatContainer(content=behind, floats=[Float(content=frame)])
-    style = Style.from_dict({**base_style(), **_style()})
-    run_screen(screen_application(content, box.keys(), style))
+    content = FloatContainer(content=behind, floats=[Float(content=box.frame)])
+    style = Style.from_dict({**base_style(), **box_style()})
+    run_screen(screen_application(content, box.bindings, style))
 
 
-class _StateBox:
-    """The state, its rows, the cursor on them, and the one value being
-    edited or the one character being asked about."""
+class StateBox:
+    """The state as it stood at one of `messages` — those Shift+↑/↓ step
+    through, each with the number it is read by, the story's chain where
+    none are given — `at` the one it stands at, the newest where none is:
+    its rows, the cursor on them, and the one value being edited. `frame`
+    draws it and `bindings` are its keys; Esc and Ctrl+K close it,
+    through `on_close` where its screen goes on under it, and each step
+    is told to `on_move`, by the message's place in `messages`."""
 
-    def __init__(self, api: Api, story_id: int | None, width: int, height: int) -> None:
+    def __init__(
+        self,
+        api: Api,
+        story_id: int | None,
+        *,
+        messages: Sequence[tuple[int, str]] | None = None,
+        at: int | None = None,
+        on_close: Callable[[], None] | None = None,
+        on_move: Callable[[int], None] | None = None,
+    ) -> None:
+        size = shutil.get_terminal_size()
+        width = min(_WIDTH, size.columns - 2 * _MARGIN)
+        height = min(_HEIGHT, size.lines - _MARGIN)
         self.api = api
         self.story_id = story_id
-        self.width = max(20, width)
-        self.height = max(3, height)  # the rows the body is drawn in
+        self.width = max(20, width - _FRAME_COLUMNS)
+        self.height = max(3, height - _FRAME_ROWS)  # the rows the body is drawn in
+        self.messages = list(messages) if messages is not None else self._chain()
+        last = len(self.messages) - 1
+        self.at = last if at is None else min(max(0, at), last)
+        self.on_close = on_close
+        self.on_move = on_move
         self.state: StoryState | None = None
         self.absent = ""  # why there is no state, as the backend says it
         self.items: list[_Row] = []
@@ -144,18 +161,39 @@ class _StateBox:
         self.editing = False
         self.notice = ""  # what the last write said, or why it was refused
         self.buffer = Buffer(multiline=False)
+        self.bindings = self._keys()
+        self.frame = bordered_box(
+            FormattedTextControl(self.text),
+            width=width,
+            height=height,
+            style="class:dialog.body",
+            border_style="class:dialog.border",
+        )
         self._read()
 
     # ---------- reading ----------
 
+    def _chain(self) -> list[tuple[int, str]]:
+        """The story's messages along its chain, each by its number."""
+        if self.story_id is None:
+            return []
+        listed = self.api.stories.messages.list(self.story_id)
+        return [(message.id, str(number)) for number, message in enumerate(listed, 1)]
+
     def _read(self) -> None:
-        """The story's newest state and the one before it along the chain,
-        what its changes are told against, laid out as rows."""
-        self.state, self.items = None, []
+        """The state as it stood at the message the box stands at, and the
+        one before it along the chain, what its changes are told against,
+        laid out as rows."""
+        self.state, self.items, self.absent = None, [], ""
         if self.story_id is None:
             return
         try:
-            state = self.api.stories.state.get(self.story_id)
+            if self.messages:
+                state = self.api.stories.messages.state.get(
+                    self.story_id, self.messages[self.at][0]
+                )
+            else:
+                state = self.api.stories.state.get(self.story_id)
         except NotFound as e:
             self.absent = str(e)
             return
@@ -174,6 +212,15 @@ class _StateBox:
         except NotFound:
             return None
         return before if before.message_id != state.message_id else None
+
+    def _step(self, by: int) -> None:
+        """The box moved `by` messages, the cursor kept where it can be."""
+        at = min(max(0, self.at + by), len(self.messages) - 1)
+        if at != self.at:
+            self.at, self.notice = at, ""
+            self._read()
+            if self.on_move is not None:
+                self.on_move(at)
 
     def _stops(self) -> list[int]:
         """The rows the cursor stops on: the values."""
@@ -227,9 +274,14 @@ class _StateBox:
     def text(self) -> StyleAndTextTuples:
         """The box's text: its title, the state's rows scrolled to keep the
         cursor in sight — or why there is none — and its help row."""
-        out: StyleAndTextTuples = [("class:dialog.title", _TITLE + "\n\n")]
+        title = f"{_TITLE} · message {self.messages[self.at][1]}" if self.messages else _TITLE
+        out: StyleAndTextTuples = [("class:dialog.title", title + "\n\n")]
         if self.state is None:
-            out.append(("class:dialog.muted", "\n".join(wrap_text(self.absent, self.width))))
+            absent = wrap_text(self.absent, self.width)
+            for sentence in absent:
+                out += [("class:dialog.muted", sentence), ("", "\n")]
+            out += [("", "\n" * (self.height - len(absent) + 1))]
+            out.append(("class:dialog.muted", _HELP_ABSENT[: self.width]))
             return out
         body, at = self._body()
         first, last = at
@@ -291,7 +343,7 @@ class _StateBox:
         """A value: the pointer, the changed mark, its name, then its text
         wrapped under itself — or the editor, while it is open — and "set
         by you" after it where the author set it."""
-        mark = ("class:state.mark", "■ ") if row.is_changed else ("", "  ")
+        mark = ("class:state.mark", "* ") if row.is_changed else ("", "  ")
         head: StyleAndTextTuples = [
             ("class:dialog.body", pointer + " " * row.indent),
             mark,
@@ -330,7 +382,7 @@ class _StateBox:
 
     # ---------- keys ----------
 
-    def keys(self) -> KeyBindingsBase:
+    def _keys(self) -> KeyBindingsBase:
         idle = Condition(lambda: not self.editing)
         editing = Condition(lambda: self.editing)
         keys = KeyBindings()
@@ -338,7 +390,18 @@ class _StateBox:
         @keys.add("escape", eager=True, filter=idle)
         @keys.add("c-k", filter=idle)
         def _close(event: Any) -> None:
-            event.app.exit()
+            if self.on_close is not None:
+                self.on_close()
+            else:
+                event.app.exit()
+
+        @keys.add("s-up", filter=idle)
+        def _earlier(event: Any) -> None:
+            self._step(-1)
+
+        @keys.add("s-down", filter=idle)
+        def _later(event: Any) -> None:
+            self._step(1)
 
         @keys.add("up", filter=idle)
         def _up(event: Any) -> None:
@@ -413,8 +476,9 @@ def _editing_keys(buffer: Buffer, editing: Condition) -> KeyBindings:
     return keys
 
 
-def _style() -> dict[str, str]:
-    """The box's own entries beside the screens' shared ones."""
+def box_style() -> dict[str, str]:
+    """The box's own entries beside the screens' shared ones — merged by
+    every screen it is drawn on."""
     colors = theme()
     raised = f"bg:{colors.raised.style}"
     return {
@@ -456,24 +520,23 @@ def _rows(state: StoryState, previous: StoryState | None) -> list[_Row]:
     rows: list[_Row] = [
         _Head("Scene"),
         value(("setting", "place"), "place"),
-        value(("setting", "look"), "look"),
         value(("setting", "day"), "day", shown=_day_text(setting.get("day"))),
         value(("setting", "time"), "time", shown=_capitalized(_text(setting.get("time")))),
     ]
-    world = _mapping(record.get("world_trackers"))
+    world = _mapping(record.get("world"))
     rows.append(_Head("World", len(world)))
-    rows += [value(("world_trackers", name), name) for name in world] or [_Nothing()]
+    rows += [value(("world", name), name) for name in world] or [_Nothing()]
     names = [
         name
         for name in _mapping(record.get("stage")).get("characters") or []
         if isinstance(name, str)
     ]
     rows.append(_Head("In the scene", len(names)))
-    trackers = _mapping(record.get("character_trackers"))
+    trackers = _mapping(record.get("characters"))
     for name in names:
         rows.append(_Character(name))
         rows += [
-            value(("character_trackers", name, key), key, indent=_TRACKER_INDENT)
+            value(("characters", name, key), key, indent=_TRACKER_INDENT)
             for key in _mapping(trackers.get(name))
         ]
     if not names:
@@ -498,12 +561,12 @@ def _laid(path: Sequence[str], value: object) -> dict[str, Any]:
 
 
 def _typed_value(path: Sequence[str], typed: str) -> object:
-    """What a typed value is written as: the day its number where it holds
-    one, every other value as typed — as the page writes it."""
+    """What a typed value is written as: the day its first number where it
+    holds one, every other value as typed — as the page writes it."""
     if tuple(path) != ("setting", "day"):
         return typed
-    digits = "".join(ch for ch in typed if ch.isdigit())
-    return int(digits) if digits else typed
+    number = re.search(r"\d+", typed)
+    return int(number.group()) if number else typed
 
 
 def _mapping(value: object) -> Mapping[str, Any]:

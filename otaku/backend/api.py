@@ -57,6 +57,7 @@ from otaku.backend.story.prompts.resources import (
     ToolsResource,
 )
 from otaku.backend.story.settings.services import Layout
+from otaku.backend.story.state.resources import StateSchemaResource
 from otaku.backend.story.stories.resources import StoriesResource
 from otaku.backend.story.transfer.resources import ImportsResource
 from otaku.context.injections import InjectionPosition
@@ -90,6 +91,7 @@ class Api:
         self.history = HistoryResource(app)
         self.integrations = IntegrationsResource(app)
         self.language = LanguageResource(app)
+        self.state_schema = StateSchemaResource(app)
 
 
 __all__ = [

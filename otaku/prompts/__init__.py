@@ -160,9 +160,14 @@ class Prompts:
         optional=("world_trackers", "character_trackers", "tracked", "cast"),
     )
     # The state the supervisor tracked, framed for the narrator after the reply
-    # it tracked: `{{state}}` what of its record the narrator is told,
+    # it tracked: `{{state}}` what of its record the narrator is told, and the
+    # same listed as facts — `{{scene_facts}}` the scene's and the world's,
+    # `{{character_facts}}` each character's — for `{{#each}}` to walk;
     # `{{tracked}}` as the rules have it; empty, it is not sent.
-    state_framing: str = template("state_framing", optional=("state", "tracked"))
+    state_framing: str = template(
+        "state_framing",
+        optional=("state", "tracked", "scene_facts", "character_facts"),
+    )
     # A library card written from its pictures, every one riding the request;
     # `{{name}}` the card's name, empty while it has none of its own yet, and
     # not required: a template may leave the naming to the model; nor is

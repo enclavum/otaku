@@ -293,10 +293,12 @@ export function watchServer(boot) {
       const beat = await api.app.status.get();
       const agents = Object.values(beat.agents ?? {});
       isAnyRunning = agents.some((agent) => agent.state === "running");
-      // the line of an agent at work, else the extractor's, held or failed —
-      // a lowercase fragment, drawn here with a capital
-      const atWork = agents.find((agent) => agent.state === "running" && agent.message);
-      const line = capitalized(atWork?.message ?? beat.agents?.extractor?.message ?? "");
+      // the agent at work by name — the extractor with its line, a pass
+      // running long — else the extractor's line, held or failed, a
+      // lowercase fragment drawn here with a capital
+      const [name, atWork] = Object.entries(beat.agents ?? {}).find(([, agent]) => agent.state === "running") ?? [];
+      const doing = name === "extractor" && atWork.message ? `: ${atWork.message}` : "";
+      const line = atWork ? `${capitalized(name)} is running${doing}` : capitalized(beat.agents?.extractor?.message ?? "");
       /* Every sentence of the beat, not the last: the beat DRAINS the
          server's mailbox, so one shown is the rest lost forever. One
          line holds them ellipsised, and hovering reads them whole

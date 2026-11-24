@@ -49,6 +49,11 @@ from scenarios.support.screens import (
 
 # The ask instruction the settings stories put into prompts.toml.
 EMULATION = "emulate_text_completion"
+# The agents' switches, on until the story says otherwise.
+AGENTS = ("extractor", "supervisor", "warm_up")
+# Where the Agents & Tools tab draws a row, counted from its first: the
+# three agents, the two reminders, the four tools, the emulation.
+STORY_REMINDER, QUESTIONS, NOTES, LAST = 3, 5, 8, 9
 
 
 class TestMode:
@@ -296,98 +301,125 @@ class TestSettingsOfReminders:
 
 
 class TestToolsTab:
-    """The dossier's Tools tab: one row per captioned setting — Space
-    checks and unchecks it — with the setting's fields in the panel
-    beside: Enter or Tab moves in, ↑/↓ walk the fields, Enter acts on
-    one (a checkbox toggles, the depth opens its dropdown, a reminder's
-    text edits in place, the instructions open the prompt over the
-    panel), Esc returns to the list. Every change lands through
-    `backend.api`, so the store is what the keys are held against."""
+    """The dossier's Agents & Tools tab: one row per captioned setting —
+    the agents, the reminders, the tools, the canvas's own; Space checks
+    and unchecks it — with the setting's fields in the panel beside:
+    Enter or Tab moves in, ↑/↓ walk the fields, Enter acts on one (a
+    checkbox toggles, the depth opens its dropdown, a reminder's text and
+    the supervisor's lists of items edit in place, the instructions open
+    the prompt over the panel), Esc returns to the list. Every change
+    lands through `backend.api`, so the store is what the keys are held
+    against."""
 
     def test_space_checks_and_unchecks_a_setting(self, app: App) -> None:
         app.play("I push the door.")
-        self.tools(app, SPACE + ESC)
+        self.tools(app, DOWN * QUESTIONS + SPACE + ESC)
         assert self.setting(app, "questions").enabled
-        self.tools(app, SPACE + ESC)
+        self.tools(app, DOWN * QUESTIONS + SPACE + ESC)
         assert not self.setting(app, "questions").enabled
+
+    def test_an_agents_row_is_its_switch_on_until_the_story_says_otherwise(self, app: App) -> None:
+        app.play("I push the door.")
+        assert all(self.setting(app, name).enabled for name in ("extractor", "supervisor"))
+        # the extractor first, the supervisor second
+        self.tools(app, SPACE + DOWN + SPACE + ESC)
+        assert not self.setting(app, "extractor").enabled
+        assert not self.setting(app, "supervisor").enabled
+        self.tools(app, DOWN + SPACE + ESC)
+        assert self.setting(app, "supervisor").enabled
+
+    def test_the_supervisors_lists_of_items_edit_in_place(self, app: App) -> None:
+        app.play("I push the door.")
+        # its fields are the world's items, then the characters': Enter
+        # edits where it stands, Ctrl+S saves
+        self.tools(app, DOWN + ENTER + ENTER + "the weather, the key" + CTRL_S + ESC + ESC)
+        self.tools(app, DOWN + ENTER + DOWN + ENTER + "health" + CTRL_S + ESC + ESC)
+        supervisor = self.setting(app, "supervisor")
+        assert value_of(supervisor, "world_trackers") == "the weather, the key"
+        assert value_of(supervisor, "character_trackers") == "health"
+        # the sections it follows and its model are neither the tab's to change
+        assert all(value_of(supervisor, "sections").values())  # type: ignore[attr-defined]
+        assert value_of(supervisor, "model") == ""
 
     def test_the_depth_is_picked_from_the_dropdown(self, app: App) -> None:
         app.play("I push the door.")
         # questions: Enter into the panel lands on the instructions; ↓ to
         # the depth; Enter opens the closed list, ↓ picks the next place,
         # Enter sets it; Esc back to the list, Esc quits.
-        self.tools(app, ENTER + DOWN + ENTER + DOWN + ENTER + ESC + ESC)
+        self.tools(app, DOWN * QUESTIONS + ENTER + DOWN + ENTER + DOWN + ENTER + ESC + ESC)
         assert value_of(self.setting(app, "questions"), "position") == InjectionPosition(6)
         # Tab is the other way in, and never a way back
-        self.tools(app, TAB + DOWN + ENTER + DOWN + ENTER + ESC + ESC)
+        self.tools(app, DOWN * QUESTIONS + TAB + DOWN + ENTER + DOWN + ENTER + ESC + ESC)
         assert value_of(self.setting(app, "questions"), "position") == InjectionPosition(7)
 
     def test_the_story_reminder_edits_in_place(self, app: App) -> None:
         app.play("I push the door.")
-        # fifth row, after the four tools; its first field is the text:
-        # Enter edits, Ctrl+S saves
-        self.tools(app, DOWN * 4 + ENTER + ENTER + "Rain." + CTRL_S + ESC + ESC)
+        # the first reminder, after the three agents; its first field is
+        # the text: Enter edits, Ctrl+S saves
+        self.tools(app, DOWN * STORY_REMINDER + ENTER + ENTER + "Rain." + CTRL_S + ESC + ESC)
         assert value_of(self.setting(app, "story_reminder"), "reminder_text") == "Rain."
 
     def test_the_shared_reminder_is_every_storys(self, app: App) -> None:
         app.play("I push the door.")
-        self.tools(app, DOWN * 5 + ENTER + ENTER + "Stay grim." + CTRL_S + ESC + ESC)
+        keys = DOWN * (STORY_REMINDER + 1) + ENTER + ENTER + "Stay grim." + CTRL_S + ESC + ESC
+        self.tools(app, keys)
         assert app.api.shared_reminder.get().text == "Stay grim."
 
     def test_the_notes_display_is_a_checkbox_in_the_panel(self, app: App) -> None:
         app.play("I push the door.")
-        # fourth row: Space in the panel toggles the display; Space on the
-        # list, after Esc, checks the tool itself
-        self.tools(app, DOWN * 3 + ENTER + SPACE + ESC + SPACE + ESC)
+        # the last tool: Space in the panel toggles the display; Space on
+        # the list, after Esc, checks the tool itself
+        self.tools(app, DOWN * NOTES + ENTER + SPACE + ESC + SPACE + ESC)
         notes = self.setting(app, "notes")
         assert (notes.enabled, value_of(notes, "display_notes")) == (True, False)
 
     def test_the_web_search_key_is_typed_in_place_and_delete_forgets_it(self, app: App) -> None:
         app.play("I push the door.")
-        # second row; its fields are the instructions, the key, the depth:
-        # the key is typed over where it stands and saved with Ctrl+S
-        self.tools(app, DOWN + ENTER + DOWN + ENTER + "tvly-abc" + CTRL_S + ESC + ESC)
+        # the second tool; its fields are the instructions, the key, the
+        # depth: the key is typed over where it stands and saved with Ctrl+S
+        keys = DOWN * (QUESTIONS + 1) + ENTER + DOWN + ENTER + "tvly-abc" + CTRL_S + ESC + ESC
+        self.tools(app, keys)
         assert app.api.integrations.web_search.get() == WebSearch(True)
         raw = app.paths.integrations_file.read_text(encoding="utf-8")
         assert "tvly-abc" not in raw  # never plain in the file
         assert tomllib.loads(raw)["web_search"]["api_key"].startswith("sealed:")
         # Delete on the field forgets it, file and app both
-        self.tools(app, DOWN + ENTER + DOWN + DELETE + ESC + ESC)
+        self.tools(app, DOWN * (QUESTIONS + 1) + ENTER + DOWN + DELETE + ESC + ESC)
         assert app.api.integrations.web_search.get() == WebSearch(False)
         file = tomllib.loads(app.paths.integrations_file.read_text(encoding="utf-8"))
         assert file["web_search"]["api_key"] == ""
 
     def test_the_emulation_is_the_last_row_its_instructions_then_its_depth(self, app: App) -> None:
         app.play("I push the door.")
-        # seventh row, after the reminders: off until checked
-        self.tools(app, DOWN * 6 + SPACE + ESC)
+        # the last row, after the tools: off until checked
+        self.tools(app, DOWN * LAST + SPACE + ESC)
         assert self.setting(app, EMULATION).enabled
         # its fields are its instructions, then the depth: the dropdown's
         # next place after the system message is before the reader's
         # latest message
-        self.tools(app, DOWN * 6 + ENTER + DOWN + ENTER + DOWN + ENTER + ESC + ESC)
+        self.tools(app, DOWN * LAST + ENTER + DOWN + ENTER + DOWN + ENTER + ESC + ESC)
         assert value_of(self.setting(app, EMULATION), "position") == InjectionPosition(1)
         # the instructions are its prompt, edited over the panel
-        self.tools(app, DOWN * 6 + ENTER + ENTER + "Go on. " + CTRL_S + ESC + ESC)
+        self.tools(app, DOWN * LAST + ENTER + ENTER + "Go on. " + CTRL_S + ESC + ESC)
         assert prompt_of(app, EMULATION).startswith("Go on. ")
 
     def test_the_instructions_row_edits_the_tools_prompt(self, app: App) -> None:
         app.play("I push the door.")
         shipped = prompt_of(app, "questions")
         # the row opens the prompt over the panel; typed at its start
-        self.tools(app, ENTER + ENTER + "Be brief. " + CTRL_S + ESC + ESC)
+        self.tools(app, DOWN * QUESTIONS + ENTER + ENTER + "Be brief. " + CTRL_S + ESC + ESC)
         assert prompt_of(app, "questions") == "Be brief. " + shipped
         # Esc in the editor writes nothing
-        self.tools(app, ENTER + ENTER + "Dropped. " + ESC + ESC + ESC)
+        self.tools(app, DOWN * QUESTIONS + ENTER + ENTER + "Dropped. " + ESC + ESC + ESC)
         assert prompt_of(app, "questions") == "Be brief. " + shipped
-        # the notes tool's instructions are its own: the fourth row, the
-        # field after its display checkbox
-        self.tools(app, DOWN * 3 + ENTER + DOWN + ENTER + "Short. " + CTRL_S + ESC + ESC)
+        # the notes tool's instructions are its own: the field after its
+        # display checkbox
+        self.tools(app, DOWN * NOTES + ENTER + DOWN + ENTER + "Short. " + CTRL_S + ESC + ESC)
         assert prompt_of(app, "notes").startswith("Short. ")
 
     def test_the_prompts_file_holds_what_was_saved(self, app: App) -> None:
         app.play("I push the door.")
-        self.tools(app, ENTER + ENTER + "Be brief. " + CTRL_S + ESC + ESC)
+        self.tools(app, DOWN * QUESTIONS + ENTER + ENTER + "Be brief. " + CTRL_S + ESC + ESC)
         text = app.paths.prompts_file.read_text(encoding="utf-8")
         assert "Be brief. " in text
 
@@ -435,12 +467,15 @@ class TestSettingsAreTheStorys:
         finally:
             app.close()
 
-    def test_a_new_story_starts_with_every_switch_off(self, app: App) -> None:
+    def test_a_new_story_starts_with_every_switch_off_but_the_agents(self, app: App) -> None:
         app.api.stories.settings.update(app.ensure_story(), "questions", enabled=True)
         app.api.stories.settings.update(app.ensure_story(), EMULATION, enabled=True)
+        app.api.stories.settings.update(app.ensure_story(), "supervisor", enabled=False)
         app.play("I push the door.")
         app.play("/new")
         assert not any(each.enabled for each in switches(app))
+        # the agents' are on until the story says otherwise
+        assert all(setting(app, name).enabled for name in AGENTS)
         # the one value among them starts at its default: a story is
         # always read in a layout
         assert value_of(setting(app, "layout"), "layout") is Layout.MANUSCRIPT
@@ -500,8 +535,13 @@ class TestSettingsRefused:
         ):
             with pytest.raises(Refused):
                 app.api.stories.settings.update(story, name, values=values)
+        # A model that is no spec, or none a provider configured lists.
+        for model in ("test-model", "nowhere/test-model"):
+            with pytest.raises(Refused):
+                app.api.stories.settings.update(story, "supervisor", values={"model": model})
         # Nothing was written by a refusal.
         assert not any(each.enabled for each in switches(app))
+        assert value_of(setting(app, "supervisor"), "model") == ""
 
     def test_a_value_a_setting_does_not_declare_is_a_callers_mistake(self, app: App) -> None:
         # A frontend draws the values each setting declares, and no other:
@@ -525,11 +565,14 @@ class TestSettingsRefused:
 
 
 def switches(app: App) -> list[StorySetting]:
-    """The story's settings that are switches — every one but the
-    layout, which is a value and always in force."""
+    """The story's settings that are switches off until the story says
+    otherwise — every one but the layout, which is a value and always in
+    force, and the agents'."""
     assert app.story_id is not None
     return [
-        each for each in app.api.stories.settings.list(app.story_id) if each.name != LAYOUT_SETTING
+        each
+        for each in app.api.stories.settings.list(app.story_id)
+        if each.name != LAYOUT_SETTING and each.name not in AGENTS
     ]
 
 
@@ -541,4 +584,4 @@ def setting(app: App, name: str) -> StorySetting:
 
 def value_of(setting: StorySetting, name: str) -> object:
     """One of a setting's values as it stands."""
-    return setting.values[name].value
+    return next(value.value for value in setting.values if value.name == name)

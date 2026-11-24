@@ -1455,6 +1455,22 @@ export function stopReview(id) {
   throw conflict("The supervisor is not at work on this story.");
 }
 
+/* The state schema a state is laid out by: the same for every
+   story, so the product's answer, copied (`agents.supervisor.state.outline`,
+   over `agents/supervisor/format/schema.json`). */
+const OUTLINE = {
+  setting: ["place", "new_day", "day", "time"],
+  stage: ["characters", "left", "joined"],
+  world: [],
+  characters: [],
+  conversation: ["spoke", "addressed", "next", "intervene"],
+  question: null,
+};
+
+export function stateSchema() {
+  return { outline: structuredClone(OUTLINE) };
+}
+
 function closeScene(story) {
   const covered = story.lore.extracted_up_to;
   const last = story.messages.length - 2; // the settle margin: the tail stays open

@@ -133,12 +133,13 @@ class TestCardFramingRefresh:
 
 class TestRewriteNames:
     def test_a_built_in_shipped_in_single_braces_becomes_the_built_in(self) -> None:
-        # every built-in but those holding a block: what shipped before was
+        # every built-in of plain names alone — no block, partial or split
+        # mark, which no file before 0.11.0 held: what shipped before was
         # the same text, its names in single braces
         for key, current in DEFAULTS.items():
-            if "{{#" in current:
-                continue
             shipped = single_braced(current)
+            if "{{" in shipped:
+                continue
             migrated = apply_migrations(stub(key, shipped), [rewrite_names(key)])
             assert tomllib.loads(migrated)[key] == current, key
 

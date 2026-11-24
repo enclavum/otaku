@@ -209,7 +209,6 @@ so a list of mixed scripts does not ripple. Raise both together.
 | `--otk-reader-w` | the right pane, identical in every lens |
 | `--otk-measure` | a reading line, wherever prose is set |
 | `--otk-premise-w` | the premise measure |
-| `--otk-sv-key-w` | the name column of a character's trackers in the state |
 | `--otk-sv-mark` | the square that marks a value changed since the state before |
 
 ## Shell and the panel ladder
@@ -315,8 +314,8 @@ in classes, so a stylesheet can name it the same way the scripts do.
 | `data-dragging` | `.otk-toolruler` | the mark is being dragged along the ruler, snapping to the places the setting may take |
 | `aria-selected="true"` | `.otk-toolladder__chip` | the setting the page reads, on the ladder (`.otk-toolladder`: the request top to bottom, the system message to the last of the reader's messages, each setting on its rung) |
 | `data-pinned="true"` / `"false"` | `.otk-row__id` in the messages list, `.otk-detail__pin` in its reader | the message is pinned: its number shows as a filled pin, as does the reader's pin; absent on a row that may not be pinned |
-| `data-sv-state="shown"` / `"none"` | `.otk-svwrap` | the state as the story stood at the lowest message on screen, drawn — or none stands there yet, the line holding its height, empty. The line is there while the story has a supervisor |
-| `data-sv-drop="true"` / `"closing"` / `"false"` | `.otk-svwrap` | the full state is unfolded / folding back into the line's rule / folded. It opens from the rule both ways — over the short line and down over the transcript to the composer — its height set from the page as `--otk-svdrop-max`. A pull hangs from each moving edge; the line's text, a pull or a face opens it, a face scrolled to that character; Esc or a click on the story folds it |
+| `data-sv-state="shown"` / `"none"` | `.otk-svwrap` | the state as the story stood at the lowest message on screen, drawn — or none stands there yet, the line hidden. The line is asked for while the story has a supervisor, or, with it off, a state on its chain |
+| `data-sv-drop="true"` / `"closing"` / `"false"` | `.otk-svwrap` | the full state is unfolded / folding back into the line's rule / folded. It opens from the rule both ways — over the short line and down over the transcript to the composer — its height set from the page. A pull hangs from each moving edge; the line's text, a pull or a face opens it, a face scrolled to that character; Esc or a click on the story folds it |
 | `data-changed="true"` | a tracked value's wrapper (`[data-sv-key]`) in the full state | it differs from the state before: a square by its name (`.otk-sv-mark`) |
 | `data-set="you"` | the same wrapper | the author edited it in this state: "edited" shows (`.otk-sv__by`, its word `.otk-sv__edited`); while its unit is open for editing its revert (`.otk-sv__verb--revert`) stands in the word's place, taking the edit back |
 | `data-sv-edit` / `data-editing` | the scene, one world tracker, one character | a unit that edits as one: its edit verb opens all its values; a click outside it keeps what was typed, Esc or cancel gives it up |

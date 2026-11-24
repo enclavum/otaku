@@ -16,9 +16,12 @@ is written in (`prompts`) and a played turn's framing keeps
   `{{#if a || b}}` where either does, `==` taken before `||`. A text in a
   test is quoted, in double quotes or single.
 - `{{#each name}}…{{else}}…{{/each}}` repeats its part for every item of a
-  list — its names read from the item first, a mapping's keys, `{{this}}`
-  the item itself, then from the template's own values — and keeps its
-  `{{else}}` part where the list is empty.
+  list, or every entry of a mapping in its order — its names read from
+  the item first, a mapping's keys, `{{this}}` the item itself, then from
+  the template's own values — and keeps its `{{else}}` part where there is
+  none. Inside it `{{@key}}` is an entry's key, and `{{@first}}` and
+  `{{@last}}` hold on the first item and the last, for a test to read;
+  outside one they are no value.
 - `{{> name}}` includes the partial named: `include` puts its text in
   place, to be read with the template's own values — one level, a
   partial's own partials left as written. One not included renders as
@@ -84,8 +87,13 @@ _BLOCKS = ("if", "unless", "each")
 _NAME = re.compile(r"[A-Za-z_][\w-]*(?:\.[A-Za-z_][\w-]*)*")
 # The name a partial's tag includes it by, and a split mark's: no dots.
 _PLAIN_NAME = re.compile(r"[A-Za-z_][\w-]*")
+# What an `{{#each}}` tells its part of the item it is at, each a name
+# of its own (`{{@key}}`), never one of the template's values.
+_EACH_NAMES = ("@key", "@first", "@last")
 # One part of a test: a quoted text, `==`, `||`, or a name.
-_TEST_PART = re.compile(r"\s*(\"[^\"]*\"|'[^']*'|==|\|\||[A-Za-z_][\w-]*(?:\.[A-Za-z_][\w-]*)*)")
+_TEST_PART = re.compile(
+    r"\s*(\"[^\"]*\"|'[^']*'|==|\|\||@key|@first|@last|[A-Za-z_][\w-]*(?:\.[A-Za-z_][\w-]*)*)"
+)
 # A long comment's close: it may hold `}}` itself.
 _LONG_COMMENT_END = re.compile(r"--~?\}\}")
 
@@ -161,7 +169,8 @@ def _collect(nodes: Sequence[_Node], found: set[str]) -> None:
     only its list."""
     for node in nodes:
         if isinstance(node, _Var):
-            found.add(_root(node.name))
+            if node.name not in _EACH_NAMES:
+                found.add(_root(node.name))
         elif isinstance(node, SplitMark):
             found.add(node.name)
         elif isinstance(node, _Line):
@@ -308,7 +317,9 @@ class _Test:
     def names(self) -> frozenset[str]:
         """The names the test reads."""
         sides = [side for pair in self.alternatives for side in pair if side is not None]
-        return frozenset(_root(side.name) for side in sides if side.text is None)
+        return frozenset(
+            _root(side.name) for side in sides if side.text is None and side.name not in _EACH_NAMES
+        )
 
 
 @dataclass
@@ -492,7 +503,7 @@ def _read_tag(raw: str) -> _Tag:
         if not _PLAIN_NAME.fullmatch(name):
             raise TemplateError(f"{raw} names no split mark")
         return _Tag("split mark", "", name, strip_before, strip_after, raw)
-    if inner == "this" or _NAME.fullmatch(inner):
+    if inner == "this" or inner in _EACH_NAMES or _NAME.fullmatch(inner):
         return _Tag("var", "", inner, strip_before, strip_after, raw)
     raise TemplateError(f"{raw} is no tag otaku knows")
 
@@ -678,13 +689,15 @@ def _render(nodes: Sequence[_Node], scopes: list[Mapping[str, object]]) -> list[
             if any(isinstance(part, SplitMark) or part.strip() for part in inner):
                 out += [node.before, *inner, node.after]
         elif node.block == "each":
-            items = _lookup(node.name, scopes)
-            listed = _items(items)
-            if not listed:
+            entries = _entries(_lookup(node.name, scopes))
+            if not entries:
                 out += _render(node.otherwise, scopes)
-            for item in listed:
-                scope = {**item, "this": item} if isinstance(item, Mapping) else {"this": item}
-                out += _render(node.body, [scope, *scopes])
+            for at, (key, item) in enumerate(entries):
+                told: dict[str, object] = {"@first": at == 0, "@last": at == len(entries) - 1}
+                if key is not None:
+                    told["@key"] = key
+                own = dict(item) if isinstance(item, Mapping) else {}
+                out += _render(node.body, [{**own, "this": item, **told}, *scopes])
         else:
             holds = node.test is not None and _holds(node.test, scopes)
             kept = node.body if holds is (node.block == "if") else node.otherwise
@@ -731,12 +744,15 @@ def _as_text(value: object) -> str:
     return ""
 
 
-def _items(value: object) -> Sequence[object]:
-    """A value as the list an `{{#each}}` repeats over: none for a text or
-    anything that is no list."""
+def _entries(value: object) -> list[tuple[str | None, object]]:
+    """A value as what an `{{#each}}` repeats over: a mapping's entries in
+    its order, each with its key, or a list's items, with none; nothing
+    for a text or anything else."""
+    if isinstance(value, Mapping):
+        return [(str(key), item) for key, item in value.items()]
     if isinstance(value, Sequence) and not isinstance(value, str):
-        return value
-    return ()
+        return [(None, item) for item in value]
+    return []
 
 
 def _is_true(value: object) -> bool:

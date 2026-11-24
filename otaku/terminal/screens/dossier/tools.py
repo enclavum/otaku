@@ -15,11 +15,14 @@ from prompt_toolkit.formatted_text import StyleAndTextTuples
 
 from otaku.terminal.api import (
     UNCHANGED,
+    Api,
     InjectionPosition,
+    ModelRole,
     Refused,
     StorySetting,
     StorySettingValue,
 )
+from otaku.terminal.api import app as api_app
 from otaku.terminal.api import prompts as api_prompts
 from otaku.terminal.screens.base import (
     wrap_text,
@@ -148,6 +151,7 @@ class ToolsTab(DossierBase):
             if setting.prompt_name is not None
         }
         self.shown_tools = self.api.stories.get(self.story_id).shown_tools
+        self.agent_models = _agent_models(self.api, by_name)
 
     def _tool_fields(self, setting: StorySetting) -> list[_ToolField]:
         """A setting's fields as the panel walks them: the notes' display,
@@ -297,6 +301,9 @@ class ToolsTab(DossierBase):
             out += [("class:preview.body", "\n\n"), *_joined(self._tool_read(f))]
         if text is not None:
             out += [("class:preview.body", "\n\n"), *_joined(self._tool_lines(text))]
+        elif model := self._model_line(setting):
+            # no text, so nothing is drawn below: an agent's model ends this
+            out += [("class:preview.body", "\n\n"), model]
         return out
 
     def _tool_text(self) -> StyleAndTextTuples:
@@ -310,13 +317,25 @@ class ToolsTab(DossierBase):
 
     def _tool_below(self) -> StyleAndTextTuples:
         """The fields under the text — the depth, last — each after one
-        blank line."""
-        _, below, _ = self._tool_parts()
+        blank line; and an agent's model, after everything else. Drawn
+        only under a text (`_tool_has_text`)."""
+        _, below, text = self._tool_parts()
         lines: list[tuple[str, str]] = []
         for f in below:
             lines.append(("class:preview.body", ""))
             lines += self._tool_read(f)
+        model = self._model_line(self.settings[self.cursor]) if text is not None else None
+        if model is not None:
+            lines += [("class:preview.body", ""), model]
         return _joined(lines)
+
+    def _model_line(self, setting: StorySetting) -> tuple[str, str] | None:
+        """An agent's model, as the panel's last paragraph says it; None
+        for a setting that is no agent."""
+        if setting.name not in self.agent_models:
+            return None
+        model = self.agent_models[setting.name] or "uses the writing model"
+        return ("class:preview.body", f"Model: {model}")
 
     def _tool_read(self, f: _ToolField) -> list[tuple[str, str]]:
         """A field among the others: a text other than the editor's is its
@@ -437,6 +456,24 @@ def _checkbox(on: bool) -> str:
 def _values(setting: StorySetting) -> dict[str, StorySettingValue]:
     """A setting's values by the name each is stored under."""
     return {held.name: held for held in setting.values}
+
+
+def _agent_models(api: Api, by_name: Mapping[str, StorySetting]) -> dict[str, str]:
+    """The model each agent asks of its own, as "provider/name", by its
+    setting's name — the extractor the one pinned for extraction, the
+    supervisor the story's — "" where it asks the writing model, as the
+    warm-up always does; as the page's Agents tab says it
+    (`web/static/js/screens/tools.js`, `drawFacts`)."""
+    writing, pinned = api_app.specs(api)
+    supervisor = by_name.get("supervisor")
+    held = _values(supervisor).get("model") if supervisor is not None else None
+    story_model = held.value if held is not None and isinstance(held.value, str) else ""
+    owned = {"extractor": pinned.get(ModelRole.EXTRACTION, ""), "supervisor": story_model}
+    return {
+        "extractor": owned["extractor"] if owned["extractor"] != writing else "",
+        "supervisor": owned["supervisor"] if owned["supervisor"] != writing else "",
+        "warm_up": "",
+    }
 
 
 def _read_text(f: _ToolField, width: int) -> list[tuple[str, str]]:

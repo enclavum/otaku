@@ -47,6 +47,7 @@ from PIL import Image
 
 from otaku import __version__
 from otaku.backend.app.core.services import App
+from otaku.backend.app.models.services import LastPlayRequests
 from otaku.backend.app.pictures.services import IntakePicture, RawFile, read_picture, save
 from otaku.backend.errors import (
     NO_MODEL_HINT,
@@ -867,6 +868,7 @@ def generate_card(app: App, card_id: int, *, language: str = DEFAULT_LANGUAGE) -
         ):
             text, stats = _generated(asked)
     finally:
+        app._slot(LastPlayRequests).forget(asked.model.provider)
         app.run(lambda: app._slot(_Generations).by_card.pop(card_id, None))
     return app.run(lambda: _write_generated_card(app, card_id, asked, text, stats))
 

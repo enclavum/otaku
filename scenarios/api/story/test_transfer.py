@@ -13,9 +13,11 @@ typography.
 import json
 from pathlib import Path
 
+import pytest
+
 from otaku.backend.formats.stories import EXPORT_MARKER
-from otaku.backend.formats.stories.exports import read_story
-from otaku.backend.formats.stories.imports import parse_story
+from otaku.backend.formats.stories.exports import export_states, read_story
+from otaku.backend.formats.stories.imports import import_states, parse_story
 from scenarios.support import server as scripted
 from scenarios.support.harness import App
 
@@ -368,6 +370,109 @@ class TestExport:
         app.play(f"/export {target}")
         assert target.read_text(encoding="utf-8") == "precious notes"
 
+
+
+class TestStates:
+    """A story's states travel apart from its document, each at its
+    message's number — a tool's turns not counted — and land, imported
+    into the story the document makes, at the same messages."""
+
+    def test_they_land_at_the_same_messages_of_the_story_the_document_makes(
+        self, app: App, tmp_path: Path
+    ) -> None:
+        story = unsupervised(app)
+        app.play("I enter the hall.")
+        app.play("I go down.")
+        first, second = (m.id for m in app.messages if m.role == "assistant")
+        app.store.states.set(
+            story,
+            first,
+            update={"setting": {"place": "the hall"}},
+            record={"setting": {"place": "The hall"}},
+            provider="omlx",
+            model="judge",
+        )
+        app.store.states.set_overrides(first, {"setting": {"time": "dusk"}})
+        app.store.states.set(story, second, record={"setting": {"place": "The cellar"}})
+        states = export_states(app.store, story)
+        out = tmp_path / "story.md"
+        app.play(f"/export {out}")
+        app.play("/new")
+        app.play(f"/import {out}")
+        copy = app.story_id
+        assert copy != story
+        assert import_states(app.store, copy, states) == 2
+        landed = [app.store.states.get(m.id) for m in app.messages if m.role == "assistant"]
+        assert [
+            (s.update, s.record, s.overrides, s.provider, s.model) for s in landed if s is not None
+        ] == [
+            (
+                {"setting": {"place": "the hall"}},
+                {"setting": {"place": "The hall"}},
+                {"setting": {"time": "dusk"}},
+                "omlx",
+                "judge",
+            ),
+            (None, {"setting": {"place": "The cellar"}}, {}, None, None),
+        ]
+
+    def test_each_at_its_messages_number_a_tools_turn_not_counted(self, app: App) -> None:
+        story = unsupervised(app)
+        app.api.stories.settings.update(story, "system_info", enabled=True)
+        call = "```otk-system-info\n```"
+
+        def script(body: dict) -> str:  # type: ignore[type-arg]
+            newest = scripted.content_text(body["messages"][-1])
+            if "You are a story analyst" in newest or newest.startswith(("Combine", "Write ")):
+                return scripted.default_script(body)
+            return "It is late." if "Time: " in newest else call
+
+        app.server.script = script
+        app.play("What time is it?")
+        assert [m.role for m in app.messages] == ["user", "assistant", "tool", "assistant"]
+        record = {"setting": {"place": "The tower"}}
+        app.store.states.set(story, app.messages[-1].id, record=record)
+        # the line, the call, the reply that went on: the third
+        assert json.loads(export_states(app.store, story)) == [{"message": 3, "record": record}]
+
+    @pytest.mark.parametrize(
+        "text",
+        [
+            "not json",
+            '{"message": 2, "record": {}}',
+            '[{"record": {}}]',
+            '[{"message": 0, "record": {}}]',
+            '[{"message": true, "record": {}}]',
+            '[{"message": 2, "record": []}]',
+            '[{"message": 2, "record": {}, "provider": 3}]',
+            '[{"message": 2, "record": {}}, {"message": "2", "record": {}}]',
+        ],
+    )
+    def test_a_file_that_is_no_states_file_writes_nothing(self, app: App, text: str) -> None:
+        unsupervised(app)
+        app.play("I enter the hall.")
+        with pytest.raises(ValueError):
+            import_states(app.store, app.story_id, text)
+        assert all(app.store.states.get(m.id) is None for m in app.messages)
+
+    def test_a_number_no_message_has_is_passed_over_and_a_state_replaced(self, app: App) -> None:
+        story = unsupervised(app)
+        app.play("I enter the hall.")
+        reply = app.messages[-1].id
+        app.store.states.set(story, reply, record={"setting": {"place": "The old"}})
+        newer = {"message": 2, "record": {"setting": {"place": "The new"}}}
+        text = json.dumps([newer, {"message": 9, "record": {}}])
+        assert import_states(app.store, story, text) == 1
+        replaced = app.store.states.get(reply)
+        assert replaced is not None and replaced.record == {"setting": {"place": "The new"}}
+
+
+def unsupervised(app: App) -> int:
+    """The chat's story with its supervisor off, so no review writes a
+    state of its own."""
+    story = app.ensure_story()
+    app.api.stories.settings.update(story, "supervisor", enabled=False)
+    return story
 
 
 def tavern_file(tmp_path: Path) -> Path:

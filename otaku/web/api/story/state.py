@@ -1,7 +1,8 @@
 """A story's state, as the page reads and edits it — as it stands, as
 it stood at a message, the author's edits laid on it, and those edits of
-the one at a message — and the review that makes it: run at a message
-now, polled until it is done, given up."""
+the one at a message — the review that makes it: run at a message now,
+polled until it is done, given up — and the state schema a state
+is laid out by."""
 
 from typing import Any
 
@@ -54,4 +55,5 @@ ROUTES: dict[tuple[str, str], Route] = {
     ("DELETE", "/api/stories/{story}/review"): tagged(
         lambda api, ask: changed(api.stories.review.delete(ask.id("story")))
     ),
+    ("GET", "/api/state-schema"): lambda api, ask: plain(api.state_schema.get()),
 }

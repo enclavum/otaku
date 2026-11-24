@@ -8,23 +8,44 @@ holds — a text with more than whitespace, a list with anything — its
 `{{else}}` part otherwise; `{{#unless}}` the reverse; `{{else if}}`
 chains a test, the chain closed once. A test compares with `==` — a
 name's text to a quoted text or another name's — and chooses with `||`,
-`==` taken first. `{{#each}}` repeats its part for every item, its names
-read from the item, then from the values, `{{this}}` the item, its
-`{{else}}` part for an empty list. Comments are left out; `~` takes the
+`==` taken first. `{{#each}}` repeats its part for every item of a list
+or every entry of a mapping, in its order, its names read from the item,
+then from the values, `{{this}}` the item, `{{@key}}` an entry's key, and
+`{{@first}}` and `{{@last}}` holding on the first item and the last; its
+`{{else}}` part for an empty one. The `@` names are never a value's,
+never among the names a template reads. Comments are left out; `~` takes the
 whitespace on its side out; a block's tag alone on its line takes the
 line; a line of whole blocks that renders nothing takes its line and its
 line end — the last line the line end before it. Single braces, a `}}`
 closing nothing and a `{{` behind a backslash are text. One pass: a value
 is never read for tags. A malformed template is told by `check` and
-renders as its own text. `names` are the names a template reads of its
-values, a dotted one by its first; `prefill` substitutes some names and leaves every other tag;
-`migrate` reads a played turn's framing recorded in single braces as
-the double.
+renders as its own text. `{{> name}}` includes a partial: `include`
+puts its text in place as written, to be read with the template's own
+values, one level — a partial not included renders as nothing, alone on
+its line taking the line. `{{*name}}` is a split mark: `split` cuts the
+rendered template there, a text first and last, and `render` renders it
+as nothing — alone on its line it takes the line, inside a block it
+stays or goes with the block's part. `names` are the names a template
+reads of its values, a dotted one by its first, and its split marks';
+`partials` and `split_marks` the names of each; `prefill` substitutes
+some names and leaves every other tag; `migrate` reads a played turn's
+framing recorded in single braces as the double.
 """
 
 import pytest
 
-from otaku.templating import check, migrate, names, prefill, render
+from otaku.templating import (
+    SplitMark,
+    check,
+    include,
+    migrate,
+    names,
+    partials,
+    prefill,
+    render,
+    split,
+    split_marks,
+)
 
 # A mapping a template reads keys of.
 STATE = {"place": "the crypt", "daytime": "night", "who": {"name": "Ilse"}}
@@ -158,6 +179,31 @@ class TestEach:
     def test_a_text_is_no_list(self) -> None:
         assert render("{{#each xs}}[{{this}}]{{/each}}", xs="ab") == ""
 
+    def test_a_mappings_entries_in_its_order_key_and_value(self) -> None:
+        template = "{{#each facts}}{{@key}}={{this}};{{/each}}"
+        assert render(template, facts={"place": "the crypt", "time": "night"}) == (
+            "place=the crypt;time=night;"
+        )
+
+    def test_the_first_and_the_last_are_told_for_a_test_to_read(self) -> None:
+        template = (
+            "{{#each xs}}{{#if @first}}<{{/if}}{{this}}{{#unless @last}}, {{/unless}}{{/each}}."
+        )
+        assert render(template, xs=["a", "b", "c"]) == "<a, b, c."
+        assert render(template, xs=["a"]) == "<a."
+
+    def test_a_list_item_has_no_key(self) -> None:
+        assert render("{{#each xs}}[{{@key}}]{{/each}}", xs=["a", "b"]) == "[][]"
+
+    def test_an_empty_mapping_takes_the_else_part(self) -> None:
+        template = "{{#each facts}}{{this}}{{else}}none{{/each}}"
+        assert render(template, facts={}) == "none"
+
+    def test_a_nested_mapping_its_own_keys_inside(self) -> None:
+        template = "{{#each people}}{{@key}}: {{#each this}}{{@key}} {{this}}{{/each}}; {{/each}}"
+        people = {"Ilse": {"health": "bruised"}, "Mara": {"mood": "wary"}}
+        assert render(template, people=people) == "Ilse: health bruised; Mara: mood wary; "
+
     def test_nested_lists_read_the_innermost_item_first(self) -> None:
         template = "{{#each gs}}{{t}}: {{#each ms}}{{this}}@{{t}} {{/each}}| {{/each}}"
         groups = [{"t": "G1", "ms": ["m1", "m2"]}, {"t": "G2", "ms": ["m3"]}]
@@ -252,7 +298,10 @@ class TestMalformed:
             "{{#if a}}{{else}}{{else if b}}{{/if}}",
             "{{#with a}}{{/with}}",
             "{{a",
-            "{{> partial}}",
+            "{{>}}",
+            "{{> a.b}}",
+            "{{*}}",
+            "{{* a.b}}",
             "{{#if}}{{/if}}",
             "{{#if a ==}}{{/if}}",
             "{{#if a && b}}{{/if}}",
@@ -264,13 +313,24 @@ class TestMalformed:
     def test_it_is_told_and_renders_as_its_own_text(self, template: str) -> None:
         assert check(template) is not None
         assert render(template, a="x", b="y") == template
+        assert split(template, a="x") == [template]
         assert names(template) == frozenset()
+        assert partials(template) == split_marks(template) == frozenset()
+        assert include(template, {"a": "x"}) == template
 
     def test_a_well_formed_one_is_not(self) -> None:
         assert check('{{#if a == "x" || b}}{{#each c}}{{this}}{{/each}}{{/if}}') is None
 
 
 class TestNamesRead:
+    def test_an_each_blocks_own_names_are_never_a_values(self) -> None:
+        template = (
+            "{{#each xs}}{{@key}}{{#if @first}}{{this}}{{/if}}"
+            "{{#unless @last}},{{/unless}}{{/each}}"
+        )
+        assert check(template) is None
+        assert names(template) == frozenset({"xs"})
+
     def test_what_it_fills_tests_and_repeats_over(self) -> None:
         template = (
             '{{a}}{{#if b == "x" || c}}{{d}}{{else if e == f}}{{/if}}{{#each g}}{{h}}{{/each}}'
@@ -283,6 +343,94 @@ class TestNamesRead:
     def test_a_dotted_one_by_its_first(self) -> None:
         template = "{{a.b}}{{#if c.d == e.f}}{{/if}}{{#each g.h}}{{i.j}}{{/each}}"
         assert names(template) == {"a", "c", "e", "g"}
+
+
+class TestPartials:
+    def test_include_puts_the_partials_text_in_place_as_written(self) -> None:
+        template = include("A {{> rules}} B", {"rules": "R {{x}}"})
+        assert template == "A R {{x}} B"
+        assert render(template, x="1") == "A R 1 B"
+
+    def test_a_partial_reads_the_templates_own_values_in_the_same_render(self) -> None:
+        template = include(
+            "{{#each xs}}{{> item}};{{/each}}", {"item": "[{{this}}{{#if mark}}!{{/if}}]"}
+        )
+        assert render(template, xs=["a", "b"], mark="y") == "[a!];[b!];"
+
+    def test_one_level_a_partials_own_partials_left_as_written(self) -> None:
+        template = include("{{> outer}}", {"outer": "o {{> inner}}", "inner": "i"})
+        assert template == "o {{> inner}}"
+
+    def test_a_partial_not_given_is_left_as_written(self) -> None:
+        assert include("{{> rules}} {{x}}", {"other": "y"}) == "{{> rules}} {{x}}"
+
+    def test_a_tilde_on_its_tag_takes_the_whitespace_beside_it(self) -> None:
+        assert include("A \n{{~> rules~}}\n B", {"rules": "R"}) == "ARB"
+
+    def test_one_not_included_renders_as_nothing_alone_on_its_line_taking_it(self) -> None:
+        assert render("A {{> rules}} B") == "A  B"
+        assert render("A\n{{> rules}}\nB") == "A\nB"
+
+    def test_the_partials_a_template_includes(self) -> None:
+        assert partials("{{> a}} {{#if x}}{{> b}}{{/if}} {{c}}") == {"a", "b"}
+
+    def test_a_partials_name_is_no_name_the_template_reads(self) -> None:
+        assert names("{{> rules}} {{x}}") == {"x"}
+
+    def test_a_malformed_one_is_returned_as_it_is(self) -> None:
+        assert include("{{#if a}}{{> r}}", {"r": "x"}) == "{{#if a}}{{> r}}"
+
+
+class TestSplitMarks:
+    def test_split_cuts_the_rendered_template_at_its_marks_a_text_first_and_last(
+        self,
+    ) -> None:
+        parts = split("Ask {{who}}:\n{{*messages}}\nReply.", who="the model")
+        assert parts == ["Ask the model:\n", SplitMark("messages"), "Reply."]
+
+    def test_a_text_is_empty_where_nothing_stands_beside_a_mark(self) -> None:
+        assert split("{{*a}}{{*b}}") == ["", SplitMark("a"), "", SplitMark("b"), ""]
+
+    def test_a_template_with_no_mark_is_one_text(self) -> None:
+        assert split("Only {{x}}.", x="this") == ["Only this."]
+
+    def test_render_renders_a_mark_as_nothing(self) -> None:
+        assert render("A {{*m}} B") == "A  B"
+
+    def test_a_mark_alone_on_its_line_takes_the_line(self) -> None:
+        assert render("A\n{{*m}}\nB") == "A\nB"
+        assert split("A\n{{*m}}\nB") == ["A\n", SplitMark("m"), "B"]
+
+    def test_inside_a_block_it_stays_or_goes_with_the_blocks_part(self) -> None:
+        template = "{{#if early}}Before:\n{{*early}}\n{{/if}}Now:\n{{*late}}"
+        assert split(template, early=["one"]) == [
+            "Before:\n",
+            SplitMark("early"),
+            "Now:\n",
+            SplitMark("late"),
+            "",
+        ]
+        assert split(template, early=[]) == ["Now:\n", SplitMark("late"), ""]
+
+    def test_a_line_of_blocks_holding_a_mark_is_kept_though_it_renders_no_text(self) -> None:
+        template = "A\n{{#if m}}{{*m}}{{/if}}\nB"
+        assert split(template, m=["x"]) == ["A\n", SplitMark("m"), "\nB"]
+
+    def test_the_value_a_mark_stands_for_is_read_by_the_tests_too(self) -> None:
+        template = "{{#if m}}some{{else}}none{{/if}}{{*m}}"
+        assert split(template, m=["x"])[0] == "some"
+        assert split(template, m=[])[0] == "none"
+
+    def test_its_marks_and_their_names_among_the_names_read(self) -> None:
+        template = "{{*a}} {{#if x}}{{*b}}{{/if}} {{c}}"
+        assert split_marks(template) == {"a", "b"}
+        assert names(template) == {"a", "b", "x", "c"}
+
+    def test_a_plain_tag_of_the_same_name_is_no_mark(self) -> None:
+        assert split_marks("{{a}} {{> b}}") == frozenset()
+
+    def test_prefill_leaves_a_mark_as_written(self) -> None:
+        assert prefill("{{*a}} {{a}}", a="x") == "{{*a}} x"
 
 
 class TestPrefill:

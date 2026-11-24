@@ -62,11 +62,17 @@ from prompt_toolkit.application import Application
 from prompt_toolkit.document import Document
 from prompt_toolkit.filters import Condition
 from prompt_toolkit.formatted_text import StyleAndTextTuples
-from prompt_toolkit.key_binding import ConditionalKeyBindings, KeyBindings, merge_key_bindings
+from prompt_toolkit.key_binding import (
+    ConditionalKeyBindings,
+    DynamicKeyBindings,
+    KeyBindings,
+    merge_key_bindings,
+)
 from prompt_toolkit.keys import Keys
 from prompt_toolkit.layout.containers import (
     AnyContainer,
     ConditionalContainer,
+    DynamicContainer,
     HSplit,
     VSplit,
     Window,
@@ -92,6 +98,7 @@ from otaku.terminal.screens.dossier.states import (
     StatesTab,
 )
 from otaku.terminal.screens.dossier.tools import SHARED_REMINDER, TEXT_KINDS, ToolsTab
+from otaku.terminal.screens.state import box_style
 from otaku.terminal.tty import latin_key
 from otaku.terminal.tty.theme import theme
 
@@ -223,7 +230,7 @@ class Dossier(PremiseTab, MessagesTab, StatesTab, ScenesTab, CastTab, ToolsTab):
             return [
                 (
                     "class:help",
-                    " ↑/↓ navigate · / filter · e edit · space pin · h discarded"
+                    " ↑/↓ navigate · / filter · e edit · space pin · h discarded · k state"
                     f" · enter resume from this turn · ←/→ tabs · esc {back}",
                 )
             ]
@@ -320,6 +327,8 @@ class Dossier(PremiseTab, MessagesTab, StatesTab, ScenesTab, CastTab, ToolsTab):
             self._start_edit()
         elif key == "h" and self.dossier_on and self.tab == "messages":
             self._toggle_discarded()
+        elif key == "k" and self.dossier_on and self.tab == "messages":
+            self._open_state_box()
         elif key == "g" and self.dossier_on and self.tab == "states":
             self._request_trigger()
         elif key == "o" and self.dossier_on and self.detail is not None:
@@ -707,6 +716,10 @@ class Dossier(PremiseTab, MessagesTab, StatesTab, ScenesTab, CastTab, ToolsTab):
         idle &= self._extra_idle()
         self._standard_keys(kb, when=idle & ~in_panel)
 
+        # The state box over the messages list (`k`, `_on_key`): while it
+        # is open its keys are the only ones.
+        boxed = Condition(lambda: self.state_box is not None)
+
         # What the panel keeps of the standard keys: Enter acts on the
         # field, Space toggles a checkbox, Esc returns to the list.
         @kb.add("enter", filter=idle & in_panel)
@@ -819,7 +832,15 @@ class Dossier(PremiseTab, MessagesTab, StatesTab, ScenesTab, CastTab, ToolsTab):
             self.result = None
             event.app.exit()
 
-        bindings = merge_key_bindings([ConditionalKeyBindings(kb, ~editing), edit_kb, always_kb])
+        box_keys = DynamicKeyBindings(lambda: self.state_box.bindings if self.state_box else None)
+        bindings = merge_key_bindings(
+            [
+                ConditionalKeyBindings(kb, ~editing & ~boxed),
+                edit_kb,
+                always_kb,
+                ConditionalKeyBindings(box_keys, boxed),
+            ]
+        )
 
         # Motion inside the editor, attached to the controls themselves so
         # it only exists while a buffer has focus — and outranks the
@@ -1051,11 +1072,17 @@ class Dossier(PremiseTab, MessagesTab, StatesTab, ScenesTab, CastTab, ToolsTab):
             filter=asking,
         )
 
+        state_box = ConditionalContainer(
+            content=DynamicContainer(lambda: self.state_box.frame if self.state_box else Window()),
+            filter=Condition(lambda: self.state_box is not None),
+        )
+
         root = VSplit([left_pane, preview_side])
         floats: list[AnyContainer] = [
             resume_dialog,
             cast_delete_dialog,
             trigger_dialog,
+            state_box,
             *self._extra_floats(),
         ]
         return self._finish_application(root, bindings, _style(), floats=floats)
@@ -1080,6 +1107,7 @@ def _style() -> Style:
     return Style.from_dict(
         {
             **base_style(),
+            **box_style(),
             "row": f"fg:{colors.text.style} {panel}",
             "row.selected": f"bold fg:{colors.ink.style} bg:{colors.selection.style}",
             "row.dim": f"dim fg:{colors.muted.style} {panel}",

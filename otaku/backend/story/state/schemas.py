@@ -1,5 +1,6 @@
 """What `story.state.resources` answers: a story's state as it
-stands, and its newest review."""
+stands, its newest review, and the state schema a state is laid
+out by."""
 
 from collections.abc import Mapping
 from datetime import datetime
@@ -36,3 +37,12 @@ class Review(Schema):
     story_id: int
     status: str
     report: str | None
+
+
+class StateSchema(Schema):
+    """The state schema as a reader lays a state out by it
+    (`agents.supervisor.state.outline`): its top-level keys in its order,
+    a section with its own keys in theirs — none for a tracker, whose keys
+    are the author's items — and None for a key that is no section."""
+
+    outline: Mapping[str, tuple[str, ...] | None]
