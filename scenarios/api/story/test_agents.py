@@ -140,7 +140,7 @@ class TestCancelAndDrop:
             app.play("/extract")
             story = app.story_id
             wait_until(lambda: said(app, "warm-up", f"started (story {story})"))
-            server.chunk_delay = 0.0
+            fast_once_asked(server, "And on.")  # slow until the turn that cuts it begins
             app.play("And on.")
             wait_until(lambda: said(app, "warm-up", f"finished (story {story}): cancelled"))
             assert f"cancels 1 warm-up job(s): a turn began (story {story})" in by(
@@ -1122,7 +1122,7 @@ class TestSupervisor:
         app.play("I go down.")
         second, story = app.messages[-1], app.story_id
         wait_until(lambda: said(app, "supervisor", f"started (story {story}, message {second.id})"))
-        app.server.chunk_delay = 0.0
+        fast_once_asked(app.server, "I wait.")  # slow until the turn that cuts it begins
         app.play("I wait.")
         third = app.messages[-1]
         wait_for_state(app, third.id)
@@ -2284,6 +2284,26 @@ def three_turns(app: App) -> tuple[int, Any]:
     for turn in range(3):
         app.play(f"Turn number {turn}.")
     return story, app.messages[-1]
+
+
+def fast_once_asked(server: scripted.ModelServer, line: str) -> None:
+    """`server`'s chunk delay back to none once the request whose newest
+    message ends with `line` arrives: a slow call kept slow until the turn
+    that cuts it has begun, however slow the machine running the scenario."""
+
+    def watch() -> None:
+        deadline = time.monotonic() + PATIENCE
+        while time.monotonic() < deadline:
+            asked = list(server.requests)
+            if any(
+                scripted.content_text((body.get("messages") or [{}])[-1]).endswith(line)
+                for body in asked
+            ):
+                server.chunk_delay = 0.0
+                return
+            time.sleep(0.01)
+
+    threading.Thread(target=watch, daemon=True).start()
 
 
 def local(server: scripted.ModelServer, tmp_path: Path) -> App:

@@ -19,6 +19,7 @@ import contextlib
 import functools
 import locale
 import re
+import sys
 import threading
 import time
 from collections.abc import Iterator, Mapping, Sequence
@@ -459,14 +460,17 @@ def _local_formats() -> tuple[str, str]:
     (`LC_TIME`), the seconds left out — read once, the process's own
     locale put back after: every field kept is a number, written alike
     in any. ISO's where the platform cannot say."""
-    held = locale.setlocale(locale.LC_TIME)
-    try:
-        locale.setlocale(locale.LC_TIME, "")
-        date, clock = locale.nl_langinfo(locale.D_FMT), locale.nl_langinfo(locale.T_FMT)
-    except (locale.Error, AttributeError):
+    if sys.platform == "win32":  # it has no `nl_langinfo` to ask
         date, clock = "%Y-%m-%d", "%H:%M:%S"
-    finally:
-        locale.setlocale(locale.LC_TIME, held)
+    else:
+        held = locale.setlocale(locale.LC_TIME)
+        try:
+            locale.setlocale(locale.LC_TIME, "")
+            date, clock = locale.nl_langinfo(locale.D_FMT), locale.nl_langinfo(locale.T_FMT)
+        except locale.Error:
+            date, clock = "%Y-%m-%d", "%H:%M:%S"
+        finally:
+            locale.setlocale(locale.LC_TIME, held)
     clock = clock.replace("%T", "%H:%M:%S").replace("%r", "%I:%M:%S %p")
     # the seconds, with the mark before them and the unit after (秒)
     return date, re.sub(r"[:.]?%S[^%\s]*", "", clock)
