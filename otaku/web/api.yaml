@@ -3506,6 +3506,7 @@ components:
         next_join: { type: [string, "null"], enum: [inline, paragraph, null], description: "How a line typed now would join the newest message, in the layout's mode; null while nothing is played." }
         completion_type: { type: string, enum: [chat, text], description: "The wire its next request goes over." }
         can_attach: { type: boolean, description: "A picture may ride its next request." }
+        is_on_cloud: { type: boolean, description: "What is typed in it leaves this machine: a role's model, or its supervisor's own, is on a hosted catalog." }
         question:
           description: The question it stands on; null for none.
           oneOf: [{ $ref: "#/components/schemas/Question" }, { type: "null" }]

@@ -259,6 +259,7 @@ def _story(app: App, record: StoryRecord) -> Story:
         next_join=domain_messages.next_join(record.newest, layout),
         completion_type=layout.completion_type(facts.can_complete_text),
         can_attach=domain_settings.can_attach(facts, layout),
+        is_on_cloud=domain_settings.is_on_cloud(app, record.story.id, facts),
         question=Question(asked.text, asked.question, asked.options) if asked else None,
         shown_tools=record.shown_tools,
         can_revert=record.can_revert,

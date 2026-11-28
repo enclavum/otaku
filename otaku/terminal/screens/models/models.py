@@ -66,12 +66,15 @@ class ModelList(ModelPickerBase):
         """What the model is to the app in the view shown — "[ writing ]",
         "[ extraction ]", the story's "[ supervisor ]", any of them together,
         among the completion models; "[ dictation ]" among the dictation
-        ones — standing against the figures; "" for none."""
+        ones — standing against the figures; "" for none. A role pinned to
+        the writing model takes no mark of its own: it asks that model
+        anyway (the page's `rolesOf`)."""
+        extraction = pinned.get(ModelRole.EXTRACTION, "")
         held = (
             (
                 ("writing", story),
-                ("extraction", pinned.get(ModelRole.EXTRACTION, "")),
-                ("supervisor", self.supervisor_spec),
+                ("extraction", "" if extraction == story else extraction),
+                ("supervisor", "" if self.supervisor_spec == story else self.supervisor_spec),
             )
             if self.view is ModelKind.COMPLETION
             else (("dictation", pinned.get(ModelRole.DICTATION, "")),)

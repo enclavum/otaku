@@ -55,9 +55,11 @@ picker has a view for decision models. A role asks a
 kind of model (`providers.ModelKind`): a pin of the wrong kind is
 refused (`listed_model`). Every model but dictation's is moving into a
 story's settings, one model to a setting; the supervisor's is the first
-(`StorySettingSupervisor`'s `model`), held to what a pin is — set by the
-page picker's Supervisor role and the terminal picker's `s`, there while
-a story is held. A new
+(`StorySettingSupervisor`'s `model`), held to what a pin is — the
+writing model stored as none, as extraction's is — set by the page
+picker's Supervisor role and the terminal picker's `s`, there while a
+story is held. A role asking the writing model takes no tag of its own
+in either picker. A new
 purpose is a model of the story's setting, never a role or a field of
 its own.
 

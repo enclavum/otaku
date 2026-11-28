@@ -842,16 +842,20 @@ async function asked(provider) {
     provider lists it: writing's, lore extraction's ("" while it asks the
     writing one), dictation's ("" for none) and the story's supervisor's
     ("" for the one that wrote the reply, or no story). */
+/* A role pinned to the writing model is no role of its own — extraction
+   and the supervisor ask it anyway — so it takes no tag of its own (the
+   terminal's `ModelPicker._marks`). */
 function rolesOf(app, supervisor) {
   const spec = (model) => (model ? `${model.provider}/${model.listed_name}` : "");
   const writing = spec(app.model);
   const extraction = spec(app.models.extraction);
   const model = supervisor && !supervisor.refused ? supervisor.values.find((value) => value.name === "model") : null;
+  const supervising = model?.value ?? "";
   return {
     writing,
     extraction: extraction === writing ? "" : extraction,
     dictation: spec(app.models.dictation),
-    supervisor: model?.value ?? "",
+    supervisor: supervising === writing ? "" : supervising,
   };
 }
 

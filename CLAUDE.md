@@ -24,7 +24,7 @@ verbatim with scene summaries in between. Database encryption is opt-in
 Python 3.11 in the `otaku` conda environment:
 
     conda activate otaku && otaku       # run the app — see below
-    make lint RUN="conda run -n otaku"  # ruff check (Makefile defaults to uv)
+    make lint RUN="conda run -n otaku"  # ruff check (no RUN: the activated env)
     make format RUN=...                  # ruff format
     make typecheck RUN=...               # mypy (strict)
     make tests RUN=...                   # pytest over tests/, the unit suite

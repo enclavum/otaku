@@ -79,6 +79,7 @@ from otaku.backend.story.agents import AgentOrchestrator
 from otaku.backend.story.state import services as story_state
 from otaku.backend.story.state.services import get_open_question
 from otaku.settings import models as models_file
+from otaku.store.story import StorySettingDB
 from scenarios.api.library.test_cards import CARD, CAT, SERAPHINA
 from scenarios.api.story.test_lore import finished, remembered
 from scenarios.support import server as scripted
@@ -426,12 +427,13 @@ class TestSupervisor:
         app.play("I push the door.")
         state = wait_for_state(app, app.messages[-1].id)
         assert state.record["setting"]["place"] == "The crypt"
-        assert state.record["setting"]["day"] == 1  # a first state's, counted none
-        assert state.record["stage"]["characters"] == ["Ilse"]
+        assert state.record["setting"]["days_passed"] == 0  # the story's start
+        # who joined is in the scene: the characters section's keys
+        assert state.record["characters"] == {"Ilse": {}}
         # the update as the model said it, its empty values left out
         assert state.update == {
-            "setting": {"place": "The crypt", "new_day": False},
-            "stage": {"characters": ["Ilse"]},
+            "setting": {"place": "The crypt", "days_rolled_over": 0},
+            "stage": {"joined": ["Ilse"]},
             "conversation": {"spoke": "Ilse"},
         }
         assert (state.provider, state.model) == ("generic", "test-model")
@@ -520,14 +522,18 @@ class TestSupervisor:
             assert (call["temperature"], call["max_tokens"]) == (0, 1024)
             # held to the schema of what it is asked: no other key allowed
             schema = call["response_format"]["json_schema"]["schema"]
-            assert "question" in schema["required"] and schema["additionalProperties"] is False
+            assert "question" in schema["properties"] and schema["additionalProperties"] is False
+            # someone is in the scene, the place given: only the time, never
+            # given, is asked for until it is
+            assert schema["properties"]["setting"]["required"] == ["time"]
+            assert "stage" not in schema["required"]
             assert said(app, "supervisor", f"asking (story {story}, message {second.id}, full)")
             purposes = {row.purpose for row in app.api.usage.get(story_id=story).rows}
             assert "supervisor-full" in purposes and "supervisor-tail" not in purposes
         finally:
             app.close()
 
-    def test_the_state_rides_after_the_readers_line_and_a_review_never_carries_it(
+    def test_the_state_rides_before_the_readers_line_and_a_review_carries_it(
         self, server: scripted.ModelServer, tmp_path: Path
     ) -> None:
         app = local(server, tmp_path)
@@ -538,12 +544,17 @@ class TestSupervisor:
             app.play("I go down.")
             wait_for_state(app, app.messages[-1].id)
             turn = scripted.chat_request(server, "I go down.")["messages"]
-            # at depth 0: after the reader's line, in the same message
-            assert scripted.content_text(turn[-1]) == "I go down.\n\nWhere we are: The crypt."
-            # the review cuts the turn's request at that line: the framing goes with it
+            # at depth 1: before the reader's line, in the same message
+            assert scripted.content_text(turn[-1]) == "Where we are: The crypt.\n\nI go down."
+            # the review cuts the turn's request at that line: the framing,
+            # before it, stays in what the review goes on from
             (_, call) = supervisor_calls(server)
-            review = "\n".join(scripted.content_text(message) for message in call["messages"])
-            assert "Where we are" not in review
+            opening = next(
+                scripted.content_text(m)
+                for m in call["messages"]
+                if "SUPERVISE" in scripted.content_text(m)
+            )
+            assert opening.startswith("Where we are: The crypt.\n\nSUPERVISE the whole story")
         finally:
             app.close()
 
@@ -766,6 +777,104 @@ class TestSupervisor:
         finally:
             app.close()
             server.close()
+
+    def test_the_writing_model_named_as_its_own_is_stored_as_none_the_story_read_whole(
+        self, server: scripted.ModelServer, tmp_path: Path
+    ) -> None:
+        # a model of its own reads the last messages; the writing model is
+        # no model of its own, so the review goes on reading the whole story
+        app = local(server, tmp_path)
+        try:
+            supervised(app)
+            story = app.ensure_story()
+            app.api.stories.settings.update(
+                story, "supervisor", values={"model": f"llamacpp/{MODEL}"}
+            )
+            supervisor = next(
+                each for each in app.api.stories.settings.list(story) if each.name == "supervisor"
+            )
+            assert next(v.value for v in supervisor.values if v.name == "model") == ""
+            app.play("I push the door.")
+            reply = app.messages[-1]
+            wait_for_state(app, reply.id)
+            assert said(app, "supervisor", f"asking (story {story}, message {reply.id}, full)")
+        finally:
+            app.close()
+
+    def test_the_last_messages_open_on_the_storys_premise_never_whats_injected_beside_it(
+        self, app: App
+    ) -> None:
+        supervised(app)
+        story = app.ensure_story()
+        app.api.stories.update(story, premise="Rain on the old town.")
+        app.api.tools.prompt.update("questions", text="ASK ONE QUESTION")
+        system = {"position": InjectionPosition()}
+        app.api.stories.settings.update(story, "questions", enabled=True, values=system)
+        app.play("I push the door.")
+        wait_for_state(app, app.messages[-1].id)
+        turn = scripted.chat_request(app.server, "I push the door.")["messages"]
+        assert "ASK ONE QUESTION" in scripted.content_text(turn[0])  # the play's system message
+        (call,) = supervisor_calls(app.server)
+        sent = "\n".join(scripted.content_text(m) for m in call["messages"])
+        assert "PREMISE Rain on the old town." in sent
+        assert "ASK ONE QUESTION" not in sent
+        assert all(m["role"] != "system" for m in call["messages"])
+
+    def test_a_story_with_no_premise_sends_none(self, app: App) -> None:
+        supervised(app)
+        app.play("I push the door.")
+        wait_for_state(app, app.messages[-1].id)
+        (call,) = supervisor_calls(app.server)
+        assert "PREMISE" not in scripted.content_text(call["messages"][0])
+
+    def test_the_days_rolled_over_move_the_days_passed_and_the_date_on(self, app: App) -> None:
+        supervised(app)
+        app.play("I push the door.")
+        first = app.messages[-1]
+        story = app.story_id
+        wait_for_state(app, first.id)
+        edits = app.api.stories.messages.state.overrides
+        # the author dates the scene, and counts a day already passed
+        edits.update(story, first.id, patch={"setting": {"date": "1888-03-12", "days_passed": 1}})
+        app.server.script = days_script(rolled=7)
+        app.play("A week later.")
+        state = wait_for_state(app, app.messages[-1].id)
+        # counted from the record as the author's edits leave it
+        assert state.record["setting"]["days_passed"] == 8
+        assert state.record["setting"]["date"] == "1888-03-19"
+        assert state.update["setting"]["days_rolled_over"] == 7
+
+    def test_a_date_the_review_gives_stands_as_written(self, app: App) -> None:
+        supervised(app)
+        app.play("I push the door.")
+        story = app.story_id
+        wait_for_state(app, app.messages[-1].id)
+        app.server.script = days_script(rolled=1, date="the 20th of March")
+        app.play("Morning.")
+        state = wait_for_state(app, app.messages[-1].id)
+        assert state.record["setting"]["date"] == "the 20th of March"
+        assert app.api.stories.state.get(story).record["setting"]["days_passed"] == 1
+
+    def test_a_storys_own_model_whose_provider_is_gone_is_skipped_and_said(self, app: App) -> None:
+        # a provider removed after the story picked one of its models: the
+        # setting still names it, as the store keeps it
+        supervised(app)
+        story = app.ensure_story()
+        held = {row.name: row for row in app.store.stories.get_settings(story)}
+        values = {
+            **(held["supervisor"].values if "supervisor" in held else {}),
+            "model": "gone/judge",
+        }
+        app.store.stories.set_setting(story, StorySettingDB("supervisor", True, values))
+        app.play("I push the door.")
+        reply = app.messages[-1]
+        wait_until(
+            lambda: said(app, "supervisor", f"skipped (story {story}): gone/judge is not found")
+        )
+        wait_until(lambda: app.api.app.status.get().agents["supervisor"].state.value == "error")
+        assert app.store.states.get(reply.id) is None
+        assert not supervisor_calls(app.server)
+        assert "Traceback" not in errors_filed(app)
 
     def test_a_review_never_loads_a_model_its_local_engine_is_not_running(
         self, tmp_path: Path
@@ -1045,7 +1154,7 @@ class TestTheReadersReview:
             state = wait_for_state(
                 app, newest.id, until=lambda found: found.record["setting"]["place"] == "The stair"
             )
-            assert state.record["stage"]["characters"] == ["Ilse"]
+            assert state.record["characters"] == {"Ilse": {}}
             wait_until(lambda: app.api.stories.review.get(story).status == "done")
             assert app.api.stories.review.get(story).report
             asked = (
@@ -1164,6 +1273,37 @@ class TestTheReadersReview:
             app.close()
             server.close()
 
+    def test_with_no_turn_this_launch_it_is_cut_to_the_models_window_as_listed(
+        self, server: scripted.ModelServer, tmp_path: Path
+    ) -> None:
+        # no turn has told the window yet: the model's own, as last listed —
+        # never loaded to learn it — rather than the default
+        app = local(server, tmp_path)
+        supervised(app)
+        app.play("I push the door.")
+        reply, story = app.messages[-1], app.story_id
+        wait_for_state(app, reply.id)
+        app.close()
+        server.window = 300  # too small for the story's request
+        app = launch(tmp_path / "state", server, spec=f"llamacpp/{MODEL}")
+        try:
+            supervised(app)
+            with pytest.raises(Conflict):
+                app.api.stories.review.create(story, message_id=reply.id, mode=SupervisorMode.FULL)
+        finally:
+            app.close()
+        server.window = None  # the listing's own window, roomy
+        app = launch(tmp_path / "state", server, spec=f"llamacpp/{MODEL}")
+        try:
+            supervised(app)
+            started = app.api.stories.review.create(
+                story, message_id=reply.id, mode=SupervisorMode.FULL
+            )
+            assert started.value.status == "running"
+            wait_until(lambda: app.api.stories.review.get(story).status == "done")
+        finally:
+            app.close()
+
     def test_one_reading_the_whole_story_at_its_first_line_goes_over_that_line(
         self, server: scripted.ModelServer, tmp_path: Path
     ) -> None:
@@ -1177,7 +1317,7 @@ class TestTheReadersReview:
             wait_for_state(app, reply.id)
             app.api.stories.review.create(story, message_id=line.id)
             state = wait_for_state(app, line.id)
-            assert state.record["stage"]["characters"] == ["Ilse"]
+            assert state.record["characters"] == {"Ilse": {}}
             sent = "\n".join(
                 scripted.content_text(m) for m in supervisor_calls(server)[-1]["messages"]
             )
@@ -1342,7 +1482,7 @@ class TestTheStateEdits:
         changed = app.api.stories.messages.state.overrides.update(story, reply.id, patch=patch)
         assert changed.notice
         assert changed.value.record["setting"]["place"] == "The stair"
-        assert changed.value.record["stage"]["characters"] == ["Ilse"]
+        assert changed.value.record["characters"] == {"Ilse": {}}
         assert changed.value.overrides == patch
         assert app.api.stories.state.get(story).record["setting"]["place"] == "The stair"
         stored = app.store.states.get(reply.id)
@@ -1365,8 +1505,8 @@ class TestTheStateEdits:
         assert one.overrides == {"setting": {"time": "dawn"}}
         assert one.record["setting"]["place"] == "The crypt"
         # a list is set whole
-        moved = edits.update(story, reply.id, patch={"stage": {"characters": ["Ilse", "Mara"]}})
-        assert moved.value.record["stage"]["characters"] == ["Ilse", "Mara"]
+        moved = edits.update(story, reply.id, patch={"stage": {"joined": ["Ilse", "Mara"]}})
+        assert moved.value.record["stage"]["joined"] == ["Ilse", "Mara"]
         cleared = edits.delete(story, reply.id)
         assert cleared.notice and cleared.value.overrides == {}
         assert cleared.value.record == app.store.states.get(reply.id).record
@@ -1711,6 +1851,29 @@ class TestWarmUpAtATurnsEnd:
         finally:
             app.close()
 
+    def test_with_no_review_following_it_is_decided_at_the_turns_end(
+        self, server: scripted.ModelServer, tmp_path: Path
+    ) -> None:
+        root = tmp_path / "state"
+        set_config(root, head_messages=1, min_tail_messages=2)
+        set_config_provider(root, server, name="llamacpp")
+        app = launch(root, server, spec="llamacpp/test-model")
+        try:
+            story = remembered(app)
+            wait_until(lambda: len(warm_ups_finished(app, story)) == 1)  # the pass's own
+            app.api.stories.settings.update(story, "supervisor", enabled=False)
+            reviews = len(supervisor_calls(server))
+            app.play("We continue.")
+            reply = app.messages[-1]
+            wait_until(lambda: len(warm_ups_finished(app, story)) == 2)
+            # no review of the turn, nothing decided after one
+            assert len(supervisor_calls(server)) == reviews
+            assert not said(
+                app, "orchestrator", f"after supervisor (story {story}, message {reply.id})"
+            )
+        finally:
+            app.close()
+
     def test_none_where_the_next_request_differs_only_by_the_reply(
         self, server: scripted.ModelServer, tmp_path: Path
     ) -> None:
@@ -1722,6 +1885,64 @@ class TestWarmUpAtATurnsEnd:
             time.sleep(0.3)
             assert not said(app, "orchestrator", "submits warm-up")
             assert not [body for body in server.requests if body.get("max_tokens") == 1]
+        finally:
+            app.close()
+
+
+@pytest.mark.usefixtures("shallow_warm_ups")
+class TestWarmUpOnAMemoryChange:
+    """A scene's summary, a pinned message the recap quotes, the shared
+    reminder: each a write the next request reads further back than the
+    newest turn, which warms the story the engine holds."""
+
+    def test_a_scene_edited_warms_the_story(
+        self, server: scripted.ModelServer, tmp_path: Path
+    ) -> None:
+        app, story = summarized(server, tmp_path)
+        try:
+            warmed = len(warm_ups_finished(app, story))
+            (scene, *_) = app.api.stories.scenes.list(story)
+            app.api.stories.scenes.update(story, scene.id, summary="The gate stood open all night.")
+            wait_until(lambda: len(warm_ups_finished(app, story)) == warmed + 1)
+            assert said(app, "orchestrator", f"submits warm-up (story {story}): a scene was edited")
+        finally:
+            app.close()
+
+    def test_a_message_the_recap_quotes_pinned_warms_the_story(
+        self, server: scripted.ModelServer, tmp_path: Path
+    ) -> None:
+        app, story = summarized(server, tmp_path)
+        try:
+            warmed = len(warm_ups_finished(app, story))
+            summarized_reply = app.messages[1]
+            app.api.stories.messages.update(story, summarized_reply.id, pinned=True)
+            wait_until(lambda: len(warm_ups_finished(app, story)) == warmed + 1)
+            assert said(
+                app, "orchestrator", f"submits warm-up (story {story}): a message's pin changed"
+            )
+        finally:
+            app.close()
+
+    def test_the_shared_reminder_rewritten_warms_the_story(
+        self, server: scripted.ModelServer, tmp_path: Path
+    ) -> None:
+        app, story = summarized(server, tmp_path)
+        try:
+            app.api.shared_reminder.update(text="Keep it grim.")
+            app.api.stories.settings.update(story, "shared_reminder", enabled=True)
+            wait_until(
+                lambda: said(
+                    app,
+                    "orchestrator",
+                    f"submits warm-up (story {story}): the shared_reminder setting changed",
+                )
+            )
+            warmed = len(warm_ups_finished(app, story))
+            app.api.shared_reminder.update(text="Keep it bright.")
+            wait_until(lambda: len(warm_ups_finished(app, story)) > warmed)
+            assert said(
+                app, "orchestrator", f"submits warm-up (story {story}): the shared reminder changed"
+            )
         finally:
             app.close()
 
@@ -1847,6 +2068,56 @@ class TestWarmUpOnAChange:
         finally:
             app.close()
 
+    def test_after_a_warm_up_the_engine_holds_what_it_warmed(
+        self, server: scripted.ModelServer, tmp_path: Path
+    ) -> None:
+        # a later change near the end is read again by the next turn itself
+        app, story = long_story(server, tmp_path)
+        try:
+            app.api.stories.update(story, premise="Rain on the old town.")
+            wait_until(lambda: len(warm_ups_finished(app, story)) == 1)
+            rows = app.messages
+            app.api.stories.messages.update(story, rows[-2].id, body="I wait by the gate.")
+            time.sleep(0.3)
+            assert len(warm_ups_finished(app, story)) == 1
+        finally:
+            app.close()
+
+    def test_a_review_of_the_whole_story_leaves_the_engine_holding_the_story(
+        self, server: scripted.ModelServer, tmp_path: Path
+    ) -> None:
+        # it sent the turn's own request up to its cut: nothing to warm
+        app, story = long_story(server, tmp_path)
+        try:
+            supervised(app)
+            app.api.stories.settings.update(story, "supervisor", enabled=True)
+            reply = app.messages[-1]
+            app.api.stories.review.create(story, message_id=reply.id, mode=SupervisorMode.FULL)
+            wait_until(lambda: app.api.stories.review.get(story).status == "done")
+            wait_until(lambda: said(app, "orchestrator", f"after supervisor (story {story}"))
+            time.sleep(0.3)
+            assert warm_ups_finished(app, story) == []
+        finally:
+            app.close()
+
+    def test_a_review_of_the_last_messages_leaves_it_holding_nothing_of_the_story(
+        self, server: scripted.ModelServer, tmp_path: Path
+    ) -> None:
+        # a request of its own, read on the same engine: the story is warmed after it
+        app, story = long_story(server, tmp_path)
+        try:
+            supervised(app)
+            app.api.stories.settings.update(story, "supervisor", enabled=True)
+            reply = app.messages[-1]
+            app.api.stories.review.create(story, message_id=reply.id, mode=SupervisorMode.TAIL)
+            wait_until(lambda: len(warm_ups_finished(app, story)) == 1)
+            assert any(
+                line.startswith(f"after supervisor (story {story},") and ": submits warm-up" in line
+                for line in by(app, "orchestrator")
+            )
+        finally:
+            app.close()
+
     def test_none_for_a_story_the_engine_does_not_hold(
         self, server: scripted.ModelServer, tmp_path: Path
     ) -> None:
@@ -1925,6 +2196,56 @@ class TestWarmUpOnAChange:
             server.close()
 
 
+@pytest.mark.usefixtures("shallow_warm_ups")
+class TestWarmUpAfterAUserCall:
+    """A card written from its pictures and dictation are read on the
+    turns' engine: it holds nothing of the story after them, so the next
+    change to the story's request warms it, near the end or not."""
+
+    def test_a_card_written_from_its_pictures_leaves_the_engine_holding_nothing(
+        self, tmp_path: Path
+    ) -> None:
+        server = scripted.ModelServer()
+        server.window = 8192
+        server.props = {"modalities": {"vision": True, "audio": False}}
+        server.script = card_answer
+        root = tmp_path / "state"
+        set_config_provider(root, server, name="llamacpp")
+        app = launch(root, server, spec="llamacpp/test-model")
+        try:
+            story, last = three_turns(app)
+            app.api.stories.messages.update(story, last.id, body="The lamp hissed.")
+            time.sleep(0.3)
+            assert warm_ups_finished(app, story) == []
+            card = app.api.cards.create(data=CAT.read_bytes(), file_name="cat.jpg").value.card
+            app.api.cards.generation.create(card.id)
+            app.api.stories.messages.update(story, last.id, body="The lamp went out.")
+            wait_until(lambda: len(warm_ups_finished(app, story)) == 1)
+        finally:
+            app.close()
+            server.close()
+
+    def test_dictation_on_the_engine_leaves_it_holding_nothing(self, tmp_path: Path) -> None:
+        server = scripted.ModelServer(models=("test-model", "stt"))
+        server.status = True
+        server.types = {"test-model": "llm", "stt": "audio_stt"}
+        root = tmp_path / "state"
+        set_config_provider(root, server, name="omlx")
+        app = launch(root, server, spec="omlx/test-model")
+        try:
+            app.api.app.update(models={ModelRole.DICTATION: ModelRef("omlx", "stt")})
+            story, last = three_turns(app)
+            app.api.stories.messages.update(story, last.id, body="The lamp hissed.")
+            time.sleep(0.3)
+            assert warm_ups_finished(app, story) == []
+            app.api.app.dictation.create(audio=RECORDING, audio_format="wav")
+            app.api.stories.messages.update(story, last.id, body="The lamp went out.")
+            wait_until(lambda: len(warm_ups_finished(app, story)) == 1)
+        finally:
+            app.close()
+            server.close()
+
+
 # ---------- helpers ----------
 
 
@@ -1937,6 +2258,32 @@ def long_story(server: scripted.ModelServer, tmp_path: Path) -> tuple[App, int]:
     for turn in range(15):
         app.play(f"Turn number {turn}.")
     return app, story
+
+
+def summarized(server: scripted.ModelServer, tmp_path: Path) -> tuple[App, int]:
+    """The app on an engine of this machine, its story's closed scene
+    summarized in the next request (head 1, tail 2), the supervisor off,
+    every warm-up so far finished."""
+    root = tmp_path / "state"
+    set_config(root, head_messages=1, min_tail_messages=2)
+    set_config_provider(root, server, name="llamacpp")
+    app = launch(root, server, spec="llamacpp/test-model")
+    story = remembered(app)
+    wait_until(lambda: len(warm_ups_finished(app, story)) == 1)  # the pass's own
+    app.api.stories.settings.update(story, "supervisor", enabled=False)
+    app.play("We continue.")
+    wait_until(lambda: len(warm_ups_finished(app, story)) == 2)
+    return app, story
+
+
+def three_turns(app: App) -> tuple[int, Any]:
+    """Three turns of a story with its supervisor off — no review beside
+    them — and its last message."""
+    story = app.ensure_story()
+    app.api.stories.settings.update(story, "supervisor", enabled=False)
+    for turn in range(3):
+        app.play(f"Turn number {turn}.")
+    return story, app.messages[-1]
 
 
 def local(server: scripted.ModelServer, tmp_path: Path) -> App:
@@ -2012,7 +2359,8 @@ def supervised(
         "supervisor_full_prompt = '''SUPERVISE the whole story\n{{current_state}}\n"
         "{{*new_messages}}\nRULES\n{{> supervisor_rules}}'''\n"
         "supervisor_tail_prompt = '''SUPERVISE the last messages\n"
-        "{{#if earlier_messages}}EARLIER\n{{*earlier_messages}}\n{{/if}}"
+        "{{#if premise}}PREMISE {{premise}}\n{{/if}}"
+        "{{#if preceding_messages}}EARLIER\n{{*preceding_messages}}\n{{/if}}"
         "STATE {{current_state}}\nNEW\n{{*new_messages}}\nRULES\n{{> supervisor_rules}}'''\n"
         "supervisor_rules_partial = '''{{#each clarifications}}"
         "Asked: {{question}} Answered: {{answer}}\n{{/each}}"
@@ -2036,20 +2384,36 @@ def supervisor_script(
 ) -> Callable[[dict[str, Any]], str]:
     """Every request answered as `otherwise` answers it, but the
     supervisor's — read as its schema has it — with an update: the place
-    named, no new day, `characters` on stage where the stage was empty,
-    and who spoke last."""
+    named, no day rolled over, `characters` joining the scene (a second
+    time changing nothing), and who spoke last."""
 
     def script(body: dict[str, Any]) -> str:
         if not is_supervisor_call(body):
             return otherwise(body)
         return json.dumps(
             {
-                "setting": {"place": place, "look": "", "time": "", "new_day": False},
-                "stage": {"characters": list(characters), "left": [], "joined": []},
+                "setting": {"place": place, "time": "", "days_rolled_over": 0},
+                "stage": {"joined": list(characters), "left": [], "renamed": {}},
                 "conversation": {"spoke": "Ilse", "addressed": "", "next": "", "intervene": ""},
                 "question": question,
             }
         )
+
+    return script
+
+
+def days_script(*, rolled: int, date: str = "") -> Callable[[dict[str, Any]], str]:
+    """The supervisor's reviews answered with `rolled` days rolled over —
+    and `date` given where one is — the story as `supervisor_script` has
+    it; every other request the default way."""
+    base = supervisor_script()
+
+    def script(body: dict[str, Any]) -> str:
+        if not is_supervisor_call(body):
+            return base(body)
+        update = json.loads(base(body))
+        update["setting"] = {"days_rolled_over": rolled, **({"date": date} if date else {})}
+        return json.dumps(update)
 
     return script
 

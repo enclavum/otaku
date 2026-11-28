@@ -51,8 +51,8 @@ from otaku.context.syntax import OOC_FRAME
 from otaku.context.tools import ToolSet
 from otaku.prompts import Prompts
 from otaku.prompts import load as load_prompts
-from otaku.providers import ModelKind, templates
-from otaku.settings.state import ModelRef
+from otaku.providers import Locality, ModelKind, templates
+from otaku.settings.state import ModelRef, ModelRole
 from otaku.store import Store
 from otaku.store.schema import Message
 from otaku.store.story import StoryMode, StorySettingDB
@@ -650,8 +650,10 @@ class StorySettingSupervisor(StorySetting):
 
     def checked(self, app: App, values: Mapping[str, object]) -> Mapping[str, object]:
         """A model written as its provider lists it, held to what a pin is
-        (`listed_model`): a chat model of a provider configured. Raises
-        Invalid for a spec half written, and as the check does."""
+        (`listed_model`): a chat model of a provider configured — the writing
+        model none, the supervisor asking it anyway, as extraction's pin is
+        (`settings.state.save`). Raises Invalid for a spec half written, and
+        as the check does."""
         given = values.get("model")
         if not isinstance(given, str) or not given.strip():
             return values
@@ -659,7 +661,9 @@ class StorySettingSupervisor(StorySetting):
         if model is None:
             raise Invalid(f"{given.strip()} is not a model: name it as provider/model.")
         checked = listed_model(app, model.provider, model.name, ModelKind.COMPLETION)
-        return {**values, "model": checked.spec}
+        writing = app._model(ModelRole.WRITING)
+        is_writing = writing is not None and writing.spec == checked.spec
+        return {**values, "model": "" if is_writing else checked.spec}
 
     @staticmethod
     def _items(text: str) -> list[str]:
@@ -807,6 +811,21 @@ def can_attach(facts: ModelFacts, layout: Layout) -> bool:
     `layout` on the model in use (`app.models.services.can_attach`)."""
     wire = layout.completion_type(facts.can_complete_text)
     return domain_models.can_attach(vision=facts.vision, completion_type=wire)
+
+
+def is_on_cloud(app: App, story_id: int, facts: ModelFacts) -> bool:
+    """Whether what is typed in a story leaves this machine: a role's model
+    is on a hosted catalog (`ModelFacts.on_cloud`), or the story's
+    supervisor, while on, asks a model of its own there. Off the cache,
+    nothing asked of an engine."""
+    if facts.on_cloud:
+        return True
+    supervisor = settings_of(app, story_id).supervisor
+    model = supervisor.model
+    if not supervisor.enabled or model is None:
+        return False
+    client = app._client(model)
+    return client is not None and client.locality_of(model.name) is Locality.REMOTE
 
 
 # ---------- a story's settings, operated ----------

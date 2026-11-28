@@ -13,13 +13,14 @@ from otaku.agents.supervisor.job import (
     SupervisorStatus,
 )
 from otaku.agents.supervisor.run import SupervisorRun
-from otaku.providers import ProviderError
+from otaku.logging import LogLevel
 
 
 class Supervisor(Agent):
     """The supervisor agent: a landing's review at once, ahead of the other
     agents' jobs. A review that failed, found no room or its model not
-    loaded leaves the agent's error."""
+    loaded, or not found — a story's own whose provider is gone — leaves
+    the agent's error, the last two said in the agents log."""
 
     name = "supervisor"
     job_type = SupervisorJob
@@ -29,7 +30,10 @@ class Supervisor(Agent):
         """One review, said on the status line while it runs."""
         client = context.providers.get(job.provider)
         if client is None:
-            raise ProviderError(f"Unknown provider {job.provider!r}.")
+            spec = f"{job.provider}/{job.model}"
+            context.log(f"skipped (story {job.story_id}): {spec} is not found", LogLevel.WARNING)
+            context.fail(f"supervisor skipped: {spec} is not found")
+            return SupervisorResult(SupervisorStatus.NOT_FOUND)
         context.say("tracking the story state…")
         result = SupervisorRun(
             context.store, client, job, cancel=context.cancelled, log=context.log

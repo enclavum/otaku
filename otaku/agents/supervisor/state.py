@@ -185,7 +185,7 @@ def scope_in(record: Record, config: StoryStateConfig) -> Record:
     against."""
     properties = _call_schemas(record, config, "in")
     shown = _mark_requested(properties, _conform(properties, record))
-    return _add_everyone_present(_add_unlisted(shown, record, config), record)
+    return _add_everyone_present(_add_unlisted(shown, record, config), record, config)
 
 
 def scope_out(record: Record, config: StoryStateConfig) -> Schema:
@@ -207,7 +207,7 @@ def scope_prompt(record: Record, config: StoryStateConfig) -> Record:
     record holds it, an empty one left out — but everyone in the scene
     (`_add_everyone_present`): what the play's context is told."""
     told = prune(_conform(_call_schemas(record, config, "prompt"), record))
-    return _add_everyone_present(told, record)
+    return _add_everyone_present(told, record, config)
 
 
 def facts_of(told: Record) -> StateFacts:
@@ -477,12 +477,16 @@ def _add_unlisted(shown: Record, record: Record, config: StoryStateConfig) -> di
     return _in_schema_order(widened)
 
 
-def _add_everyone_present(shown: Record, record: Record) -> dict[str, Any]:
+def _add_everyone_present(
+    shown: Record, record: Record, config: StoryStateConfig
+) -> dict[str, Any]:
     """`shown` with everyone in the record's scene under the characters
     section, their items as shown, none where they have none or the story
-    tracks none: the one place either model reads who is in the scene."""
+    tracks none: the one place either model reads who is in the scene. As
+    it was where the story does not follow the stage, whose scene no review
+    moves."""
     names = in_scene(record)
-    if not names:
+    if not names or not config.sections.get(_STAGE, False):
         return dict(shown)
     held = as_object(shown.get(_CHARACTERS))
     return _in_schema_order({**shown, _CHARACTERS: {name: held.get(name, {}) for name in names}})

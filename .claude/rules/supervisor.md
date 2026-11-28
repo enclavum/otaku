@@ -82,7 +82,9 @@ injection) and a cold read.
 
 A review the reader forces at a message (`api.stories.review`,
 `AgentOrchestrator.force_review`) reads the story the way it is asked
-to, else as the story's reviews do. Reading the whole story, it goes on
+to, else as the story's reviews do, cut to the window the last turn on
+the model was, else the model's as last listed — never loading the
+model to learn it. Reading the whole story, it goes on
 from the request the play sends for the message — the story up to the
 one before it, as it stands — never a request reaching past the
 message, which carries the state just made at it. Reviews forced one after another
@@ -126,7 +128,7 @@ changed, so a model leaves it out for good — but the date, given only
 where the story says it. A section is required while a key of its is.
 A key the record shows and the reply may give
 is a change, a blank keeping what stood; one only the reply holds is
-its own, replacing what stood (`_merged`). A "[requested]" written back
+its own, replacing what stood (`schema.merge_by_scope`). A "[requested]" written back
 reads as nothing. It
 is shown the JSON unindented, a section a line (`response_json`): a
 model answers in the layout it is shown. No rule bound to
@@ -203,7 +205,8 @@ the frontends) move on by them
 (`_count_days`), and so does its DATE (`setting.date`, free text,
 `_move_date`) — but where the reply gives a date, which stands as
 written, already the new day's. A date is read in ONE place
-(`_date_after`), which knows `YYYY-MM-DD` alone today: a date in a form
+(`_date_after`), which knows the standard library's forms it lists
+(`_DATE_FORMS`), writing a date back as it was written: a date in a form
 it does not know is kept as written, never refused, and stays where it
 is. Both frontends draw the day as
 "Day N", N the days passed and one; the terminal's state box shows the
@@ -306,7 +309,8 @@ agents at work in the cell a tool's call is named in and shows the
 extractor's line alone; the page's status line says which agent is
 running ("Supervisor is running", the extractor with its line), else the
 extractor's line, held or failed, and asks every second for a while
-after a landing and as long as an agent runs. A call that failed, or was skipped for want of room,
+after a landing and as long as an agent runs. A call that failed, or was skipped for want of room or of its model — a
+story's own whose provider is gone, said in the agents log —
 leaves the supervisor in `error` there, its message saying why, until
 its next call — drawn by neither frontend yet. Each way of reading files
 its requests and its usage under a purpose of its own

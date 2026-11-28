@@ -292,7 +292,10 @@ class AgentOrchestrator:
         request there does not fit. It reads the story as `mode` says,
         else as the story's reviews do (`_supervisor_mode`). One of the whole
         story goes on from the request the play sends for the message: the
-        story up to the one before it, as it stands now."""
+        story up to the one before it, as it stands now. Its window is the
+        one the last turn on the model was cut to, else the model's as last
+        listed — a review never loads a model to learn it — else the
+        default."""
         app = self._app
         chain = app._store.stories.get_messages(story_id)
         at = next((i for i, row in enumerate(chain) if row.id == message_id), None)
@@ -301,6 +304,8 @@ class AgentOrchestrator:
             return None
         up_to = chain[: at + 1]
         window = self._memory.turn_windows.get(writing)
+        if window is None and (row := app._model_facts().row) is not None:
+            window = row.context_window
         mode = mode or self._supervisor_mode(settings_of(app, story_id), writing)
         sent: AssembledPrompt | None = None
         if mode is SupervisorMode.FULL:

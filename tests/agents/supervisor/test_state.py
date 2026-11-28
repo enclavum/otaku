@@ -1,35 +1,30 @@
 """What a state holds, tested from the module's contract.
 
-The schema is the state's one definition (`format/schema.json`): its
-top-level objects are the sections, a frontend calling each by its
-title, and a story switches every section on or off but the two
-trackers, which are on while they list items (`StoryStateConfig`,
-`tracked`); a reader lists a record by the schema's outline
-(`outline`). A record makes three scopes of the sections followed: what
-the supervisor is asked against (`scope_in`), each key as the record
-holds it and empty where it holds nothing yet; what the play's context
-is told (`scope_prompt`), an empty value left out; and the schema its
-answer is held to (`scope_out`) — a key requested in full required, one
-requesting the change optional but for a text the record holds empty,
-required until it is given, a section required while a key of its is,
-no other allowed, the stage asked whole while empty and else by who
-left or joined, the trackers' keys made of the author's items, a
-character's for each one on stage but "unknown". The update is read
-leniently (`read_update`) and applied to the record (`apply_update`): a
-change only where it says something, a full key always, the stage's
-characters moved — who left and joined being the update's own — the day
-counted by the model and corrected, a tracker's item the author no longer
-lists left out, every character's, and any other key not requested kept. What
-is stored of an update leaves its empty values out (`pruned`). The
-author's edits are a merge patch on a state's overrides
-(`merge_overrides`), laid on its record wherever it is read
-(`apply_overrides`). A place opens on a capital as a record or an edit
-is saved. What the play is told is also listed as facts (`facts_of`): the
-scene's, the setting's then the world's items, and each character's, an
-item's name lowercase at its start. The names a call chooses from are the story's own
-and whoever is on stage but "unknown" (`cast`); the schema is shown a key
-a line (`response_json`). The four examples beside the schema are what
-the code makes of each other.
+A story switches every section on or off but the two trackers, which are
+on while they list items (`sections`, `StoryStateConfig.tracked`). Who
+is in the scene is the characters section's keys (`in_scene`), and the
+names a call chooses from are the story's own and theirs (`cast`). A
+record makes three scopes of the sections followed: what the supervisor
+is asked against (`scope_in`) — each key as the record holds it, a text
+held empty shown as "[requested]" but the date, the items the author no
+longer lists shown once, and everyone in the scene under the characters
+section; what the play is told (`scope_prompt`) — an empty value left out
+but everyone in the scene; and the schema the answer is held to
+(`scope_out`) — a "[requested]" text required, and who joined an empty
+stage, the stage asking who left, joined or was renamed, the trackers'
+keys the author's items, a character's for each one in the scene. The
+update is read leniently, "[requested]" written back read as nothing
+(`read_update`), and applied (`apply_update`): a key the record shows a
+change, any other the update's own; who left taken out of the characters
+section with their items, a renamed one's entry carried to the name, who
+joined added with none; the days passed and the date moved on by the days
+rolled over, a date given standing as written; a tracker's item no longer
+listed left out, a character staying; any other key kept. A place opens
+on a capital as a record or an edit is saved. The author's edits are a
+merge patch on a state's overrides (`merge_overrides`), laid on its record
+wherever it is read (`apply_overrides`). What the play is told is listed
+as facts (`facts_of`). The four examples beside the schema are what the
+code makes of each other.
 """
 
 import json
@@ -39,238 +34,246 @@ from typing import Any
 
 import pytest
 
+from otaku.agents.supervisor.schema import response_json
 from otaku.agents.supervisor.state import (
     QUESTION,
+    StateFacts,
     StoryStateConfig,
     apply_overrides,
     apply_update,
     cast,
     facts_of,
+    in_scene,
     merge_overrides,
-    on_stage,
-    outline,
-    pruned,
     read_update,
-    response_json,
     scope_in,
     scope_out,
     scope_prompt,
-    section_title,
     sections,
 )
 
 FORMAT = files("otaku.agents.supervisor") / "format"
 SCHEMA = json.loads((FORMAT / "schema.json").read_text(encoding="utf-8"))
+REQUESTED = "[requested]"
 ALL = StoryStateConfig(sections=dict.fromkeys(sections(), True))
 TRACKING = StoryStateConfig(
     sections=dict.fromkeys(sections(), True),
     world_trackers=["Days left"],
     character_trackers=["Health"],
 )
-ON_STAGE = {"stage": {"characters": ["Ilse", "Mara"]}}
-SET = {"setting": {"place": "The crypt", "day": 2, "time": "night"}}
+SCENE = {"characters": {"Ilse": {}, "Mara": {}}}
+SET = {"setting": {"place": "The crypt", "time": "night", "days_passed": 2}}
 
 
 class TestSections:
     def test_every_section_but_the_trackers_is_switched_in_the_schemas_order(self) -> None:
         objects = [name for name, node in SCHEMA["properties"].items() if node["type"] == "object"]
-        trackers = ("world", "characters")
-        assert sections() == tuple(name for name in objects if name not in trackers)
-
-    def test_a_frontend_calls_a_section_by_its_title(self) -> None:
-        for name in sections():
-            assert section_title(name) == SCHEMA["properties"][name]["title"]
+        assert sections() == tuple(name for name in objects if name not in ("world", "characters"))
 
     def test_what_is_tracked_a_switch_each_and_a_tracker_while_it_lists_items(self) -> None:
         config = StoryStateConfig(sections={"stage": False}, world_trackers=["Days left"])
         assert config.tracked == {
             "setting": False,
-            "stage": False,
             "world": True,
             "characters": False,
+            "stage": False,
             "conversation": False,
         }
 
     def test_a_tracker_listing_nothing_is_not_followed_whatever_a_flag_says(self) -> None:
-        config = StoryStateConfig(sections={"world": True})
-        assert config.tracked["world"] is False
+        assert StoryStateConfig(sections={"world": True}).tracked["world"] is False
 
 
-class TestOutline:
-    def test_a_section_by_its_keys_a_tracker_by_none_and_a_plain_key_as_none(self) -> None:
-        listed = outline()
-        assert list(listed) == list(SCHEMA["properties"])
-        assert listed["setting"] == tuple(SCHEMA["properties"]["setting"]["properties"])
-        assert listed["world"] == ()
-        assert listed["characters"] == ()
-        assert listed[QUESTION] is None
+class TestInScene:
+    def test_who_is_in_the_scene_is_the_characters_sections_keys(self) -> None:
+        record = {"characters": {"Ilse": {"Health": "Bruised"}, "the hooded stranger": {}}}
+        assert in_scene(record) == ["Ilse", "the hooded stranger"]
 
+    def test_a_record_with_no_characters_has_nobody(self) -> None:
+        assert in_scene({}) == []
+        assert in_scene({"characters": "nobody"}) == []
 
-class TestOnStage:
-    def test_who_is_on_the_stage_as_it_names_them_unknown_too(self) -> None:
-        assert on_stage({"stage": {"characters": ["Ilse", " unknown ", ""]}}) == ["Ilse", "unknown"]
-
-    def test_a_record_with_no_stage_has_nobody(self) -> None:
-        assert on_stage({}) == []
-        assert on_stage({"stage": "nobody"}) == []
+    def test_a_stage_list_left_by_an_older_record_names_nobody(self) -> None:
+        assert in_scene({"stage": {"characters": ["Ilse"]}}) == []
 
 
 class TestCast:
-    def test_the_storys_names_then_whoever_is_on_stage_each_once(self) -> None:
-        record = {"stage": {"characters": ["mara", "the guard"]}}
-        assert cast(record, ["Ilse", "Mara"]) == ["Ilse", "Mara", "the guard"]
+    def test_the_storys_names_then_whoever_is_in_the_scene_each_once(self) -> None:
+        record = {"characters": {"mara": {}, "the hooded stranger": {}}}
+        assert cast(record, ["Ilse", "Mara"]) == ["Ilse", "Mara", "the hooded stranger"]
 
-    def test_unknown_is_no_name_to_choose_from(self) -> None:
-        record = {"stage": {"characters": ["Ilse", "Unknown"]}}
-        assert cast(record, []) == ["Ilse"]
-
-    def test_an_empty_stage_leaves_the_storys_names(self) -> None:
-        assert cast({}, ["Ilse"]) == ["Ilse"]
-        assert cast({"stage": "nobody"}, []) == []
+    def test_an_empty_scene_leaves_the_storys_names(self) -> None:
+        assert cast({}, ["Ilse"]) == ["Ilse"] and cast({}, []) == []
 
 
-class TestScopes:
-    def test_a_first_call_is_asked_against_the_followed_sections_empty(self) -> None:
+class TestScopeIn:
+    def test_a_first_call_is_asked_for_every_text_but_the_date(self) -> None:
         shown = scope_in({}, ALL)
-        assert set(shown) == {"setting", "stage"}
-        assert shown["stage"] == {"characters": []}
-        assert {key: shown["setting"][key] for key in ("place", "time")} == dict.fromkeys(
-            ("place", "time"), ""
-        )
-        assert not shown["setting"].get("day")
+        assert shown["setting"] == {"place": REQUESTED, "date": "", "time": REQUESTED}
+
+    def test_a_first_call_shows_no_stage_and_no_characters(self) -> None:
+        shown = scope_in({}, TRACKING)
+        assert "stage" not in shown and "characters" not in shown
+        assert shown["world"] == {"Days left": REQUESTED}
 
     def test_the_record_is_shown_as_it_holds_it(self) -> None:
-        assert scope_in(SET, ALL)["setting"] == SET["setting"]
+        record = {"setting": {"place": "The crypt", "date": "1888-03-12", "time": "night"}}
+        assert scope_in(record, ALL)["setting"] == record["setting"]
 
-    def test_what_the_model_alone_reports_is_never_shown_back(self) -> None:
-        # whether a new day began, who left or joined: said once, of one turn
+    def test_an_empty_date_is_never_requested(self) -> None:
+        assert scope_in(SET, ALL)["setting"]["date"] == ""
+
+    def test_what_the_record_alone_holds_or_the_model_alone_reports_is_never_shown(self) -> None:
         record = {
-            "setting": {"place": "The crypt", "new_day": True},
-            "stage": {"characters": ["Ilse"], "left": ["Mara"], "joined": ["Ilse"]},
+            "setting": {"place": "The crypt", "days_passed": 4, "days_rolled_over": 1},
+            "stage": {"left": ["Tomas"], "joined": ["Ilse"], "renamed": {"x": "Ilse"}},
             "conversation": {"spoke": "Ilse"},
+            QUESTION: "Who holds the key?",
+            **SCENE,
         }
         shown = scope_in(record, ALL)
-        assert "new_day" not in shown["setting"]
-        assert shown["stage"] == {"characters": ["Ilse"]}
-        assert "conversation" not in shown
+        assert set(shown["setting"]) == {"place", "date", "time"}
+        assert "stage" not in shown and "conversation" not in shown and QUESTION not in shown
 
-    def test_a_section_switched_off_is_neither_asked_against_nor_told(self) -> None:
-        config = StoryStateConfig(sections={"stage": True})
-        assert "setting" not in scope_in(SET, config)
-        assert "setting" not in scope_prompt(SET, config)
+    def test_everyone_in_the_scene_is_listed_once_under_the_characters(self) -> None:
+        shown = scope_in({**SET, **SCENE}, ALL)
+        assert shown["characters"] == {"Ilse": {}, "Mara": {}}
+        assert "stage" not in shown
 
-    def test_a_tracker_rides_while_it_lists_items_one_key_each(self) -> None:
-        record = {**ON_STAGE, "characters": {"Ilse": {"Health": "Bruised"}}}
-        shown = scope_in(record, TRACKING)
-        assert shown["world"] == {"Days left": ""}
-        assert shown["characters"] == {
+    def test_a_characters_empty_item_is_requested_a_held_one_shown(self) -> None:
+        record = {"characters": {"Ilse": {"Health": "Bruised"}, "Mara": {}}}
+        assert scope_in(record, TRACKING)["characters"] == {
             "Ilse": {"Health": "Bruised"},
-            "Mara": {"Health": ""},
+            "Mara": {"Health": REQUESTED},
         }
-        assert "world" not in scope_in(record, ALL)
 
-    def test_unknown_on_stage_is_never_tracked(self) -> None:
-        record = {"stage": {"characters": ["Ilse", "unknown"]}}
-        assert set(scope_in(record, TRACKING)["characters"]) == {"Ilse"}
-        characters = scope_out(record, TRACKING)["properties"]["characters"]
-        assert set(characters["properties"]) == {"Ilse"}
+    def test_a_world_item_held_is_shown_an_empty_one_requested(self) -> None:
+        record = {"world": {"Days left": "Three"}}
+        assert scope_in(record, TRACKING)["world"] == {"Days left": "Three"}
+        assert scope_in({}, TRACKING)["world"] == {"Days left": REQUESTED}
 
-    def test_the_play_is_told_what_the_record_holds_of_the_setting_the_stage_and_trackers(
-        self,
-    ) -> None:
+    def test_an_item_no_longer_listed_is_shown_after_the_listed_ones(self) -> None:
         record = {
-            **SET,
-            **ON_STAGE,
-            "world": {"Days left": "Three"},
-            "characters": {"Ilse": {"Health": "Bruised"}},
-            "conversation": {"spoke": "Ilse", "next": "Mara"},
-            QUESTION: "Who holds the key?",
+            "world": {"Days left": "Three", "Moon": "Full"},
+            "characters": {"Ilse": {"Health": "Bruised", "Mood": "Wary"}},
         }
-        told = scope_prompt(record, TRACKING)
-        assert told == {
-            # the place and the time of day, never the day
-            "setting": {"place": "The crypt", "time": "night"},
-            "stage": {"characters": ["Ilse", "Mara"]},
-            "world": {"Days left": "Three"},
-            "characters": {"Ilse": {"Health": "Bruised"}},
+        shown = scope_in(record, TRACKING)
+        assert list(shown["world"].items()) == [("Days left", "Three"), ("Moon", "Full")]
+        assert list(shown["characters"]["Ilse"]) == ["Health", "Mood"]
+
+    def test_a_reworded_item_shows_the_old_beside_the_new_requested(self) -> None:
+        reworded = StoryStateConfig(
+            sections=dict.fromkeys(sections(), True), character_trackers=["Mood toward Ilse"]
+        )
+        record = {"characters": {"Mara": {"Mood": "Wary"}}}
+        assert scope_in(record, reworded)["characters"] == {
+            "Mara": {"Mood toward Ilse": REQUESTED, "Mood": "Wary"}
         }
 
-    def test_the_play_is_told_nothing_of_an_empty_value(self) -> None:
-        record = {"setting": {"place": "The crypt", "time": ""}, "stage": {"characters": []}}
-        assert scope_prompt(record, ALL) == {"setting": {"place": "The crypt"}}
-        assert scope_prompt({}, TRACKING) == {}
+    def test_an_unlisted_item_holding_nothing_is_not_shown(self) -> None:
+        record = {"world": {"Moon": " "}}
+        assert "Moon" not in scope_in(record, TRACKING)["world"]
+
+    def test_a_section_switched_off_is_not_shown(self) -> None:
+        assert "setting" not in scope_in(SET, StoryStateConfig(sections={"stage": True}))
+
+    def test_the_sections_keep_the_schemas_order(self) -> None:
+        record = {**SET, "world": {"Days left": "Three"}, **SCENE}
+        order = [name for name in SCHEMA["properties"] if name in scope_in(record, TRACKING)]
+        assert list(scope_in(record, TRACKING)) == order
 
 
 class TestScopeOut:
-    def test_a_full_key_is_required_and_no_other_key_allowed(self) -> None:
-        schema = scope_out({**SET, **ON_STAGE}, ALL)
-        assert {"conversation", QUESTION} <= set(schema["required"])
-        assert schema["additionalProperties"] is False
-        conversation = schema["properties"]["conversation"]
-        assert set(conversation["required"]) == set(conversation["properties"])
-        assert conversation["additionalProperties"] is False
+    def test_nothing_is_required_once_every_text_is_given(self) -> None:
+        record = {
+            "setting": {"place": "The crypt", "time": "night"},
+            "world": {"Days left": "Three"},
+            "characters": {"Ilse": {"Health": "Bruised"}},
+        }
+        assert scope_out(record, TRACKING)["required"] == []
 
-    def test_a_change_is_optional_where_the_record_holds_it(self) -> None:
-        setting = scope_out({**SET, **ON_STAGE}, ALL)["properties"]["setting"]
-        assert set(setting["required"]) == {"new_day"}
+    def test_a_requested_text_is_required_its_section_with_it(self) -> None:
+        schema = scope_out({"setting": {"place": "", "time": "night"}, **SCENE}, ALL)
+        assert schema["properties"]["setting"]["required"] == ["place"]
+        assert "setting" in schema["required"]
 
-    def test_a_text_the_record_holds_empty_is_required_until_given(self) -> None:
-        record = {"setting": {"place": "", "time": "night", "day": 1}, **ON_STAGE}
-        setting = scope_out(record, ALL)["properties"]["setting"]
-        assert set(setting["required"]) == {"place", "new_day"}
-
-    def test_a_section_is_required_while_a_key_of_its_is(self) -> None:
-        # the setting for its new day; the stage asked whole on an empty one
-        assert {"setting", "stage"} <= set(scope_out({}, ALL)["required"])
-        assert "stage" not in scope_out({**SET, **ON_STAGE}, ALL)["required"]
-        assert "setting" in scope_out({**SET, **ON_STAGE}, ALL)["required"]
-
-    def test_a_number_never_given_is_not_required(self) -> None:
+    def test_the_date_is_never_required(self) -> None:
         setting = scope_out({}, ALL)["properties"]["setting"]
-        assert "day" in setting["properties"] and "day" not in setting["required"]
+        assert "date" in setting["properties"] and "date" not in setting["required"]
 
-    def test_otakus_own_keywords_never_reach_the_engine(self) -> None:
-        sent = json.dumps(scope_out(ON_STAGE, TRACKING))
-        assert '"scope"' not in sent and '"request"' not in sent and '"title"' not in sent
+    def test_the_days_rolled_over_are_asked_for_never_required(self) -> None:
+        setting = scope_out({**SET, **SCENE}, ALL)["properties"]["setting"]
+        assert "days_rolled_over" in setting["properties"]
+        assert "days_rolled_over" not in setting["required"]
 
-    def test_an_empty_stage_is_asked_whole(self) -> None:
-        stage = scope_out({}, ALL)["properties"]["stage"]
-        assert set(stage["properties"]) == {"characters"}
-        assert stage["required"] == ["characters"]
+    def test_the_days_passed_are_never_asked_for(self) -> None:
+        assert "days_passed" not in scope_out({}, ALL)["properties"]["setting"]["properties"]
 
-    def test_a_stage_with_characters_is_asked_who_left_or_joined(self) -> None:
-        stage = scope_out(ON_STAGE, ALL)["properties"]["stage"]
-        assert set(stage["properties"]) == {"left", "joined"}
+    def test_a_stage_with_characters_asks_who_left_joined_or_was_renamed(self) -> None:
+        stage = scope_out({**SET, **SCENE}, ALL)["properties"]["stage"]
+        assert set(stage["properties"]) == {"left", "joined", "renamed"}
         assert stage["required"] == []
 
-    def test_the_trackers_keys_are_the_authors_items_required_until_given(self) -> None:
-        record = {**ON_STAGE, "characters": {"Ilse": {"Health": "Bruised"}}}
+    def test_the_renames_are_an_open_map_of_names(self) -> None:
+        renamed = scope_out(SCENE, ALL)["properties"]["stage"]["properties"]["renamed"]
+        assert renamed["additionalProperties"] == {"type": "string"}
+        assert "properties" not in renamed
+
+    def test_an_empty_stage_asks_who_joined_alone_required(self) -> None:
+        schema = scope_out({}, ALL)
+        stage = schema["properties"]["stage"]
+        assert set(stage["properties"]) == {"joined"} and stage["required"] == ["joined"]
+        assert "stage" in schema["required"]
+
+    def test_the_trackers_keys_are_the_authors_items_a_character_each(self) -> None:
+        record = {"characters": {"Ilse": {"Health": "Bruised"}, "Mara": {}}}
         properties = scope_out(record, TRACKING)["properties"]
-        world = properties["world"]
-        assert set(world["properties"]) == {"Days left"} and world["required"] == ["Days left"]
+        assert set(properties["world"]["properties"]) == {"Days left"}
         characters = properties["characters"]
         assert set(characters["properties"]) == {"Ilse", "Mara"}
         assert set(characters["properties"]["Ilse"]["properties"]) == {"Health"}
         assert characters["properties"]["Ilse"]["required"] == []
+        assert characters["properties"]["Mara"]["required"] == ["Health"]
         assert characters["required"] == ["Mara"]
-        assert "world" not in scope_out(ON_STAGE, ALL)["properties"]
 
-    def test_a_character_tracker_has_nobody_to_ask_on_an_empty_stage(self) -> None:
+    def test_no_character_items_listed_asks_nothing_of_the_characters(self) -> None:
+        assert "characters" not in scope_out(SCENE, ALL)["properties"]
+
+    def test_a_character_tracker_has_nobody_to_ask_in_an_empty_scene(self) -> None:
         assert "characters" not in scope_out({}, TRACKING)["properties"]
 
+    def test_an_item_no_longer_listed_is_never_asked_for(self) -> None:
+        record = {"world": {"Moon": "Full"}, "characters": {"Ilse": {"Mood": "Wary"}}}
+        properties = scope_out(record, TRACKING)["properties"]
+        assert set(properties["world"]["properties"]) == {"Days left"}
+        assert set(properties["characters"]["properties"]["Ilse"]["properties"]) == {"Health"}
+
     def test_a_section_switched_off_is_not_asked_but_the_question_always_is(self) -> None:
-        properties = scope_out(ON_STAGE, StoryStateConfig())["properties"]
-        assert set(properties) == {QUESTION}
+        assert set(scope_out(SCENE, StoryStateConfig())["properties"]) == {QUESTION}
+
+    def test_the_conversation_and_the_question_are_asked_never_required(self) -> None:
+        schema = scope_out({**SET, **SCENE}, ALL)
+        assert {"conversation", QUESTION} <= set(schema["properties"])
+        assert schema["required"] == []
+
+    def test_otakus_own_keywords_never_reach_the_engine(self) -> None:
+        text = json.dumps(scope_out(SCENE, TRACKING))
+        assert '"scope"' not in text and '"title"' not in text
+
+    def test_the_reply_is_shown_with_the_renames_empty(self) -> None:
+        shown = response_json(scope_out(SCENE, ALL))
+        line = next(line for line in shown.splitlines() if line.startswith('"stage"'))
+        assert '"renamed":{}' in line
 
 
 class TestReadUpdate:
     def test_a_key_of_its_type_is_taken_and_one_of_another_reads_empty(self) -> None:
-        schema = scope_out({**SET, **ON_STAGE}, ALL)
+        schema = scope_out({**SET, **SCENE}, ALL)
         update = read_update(
             json.dumps(
                 {
-                    "setting": {"place": 3, "time": " dusk ", "new_day": "yes", "day": "4"},
-                    "stage": {"left": "Mara", "joined": ["Tomas", "", 7]},
+                    "setting": {"place": 3, "time": " dusk ", "days_rolled_over": "2"},
+                    "stage": {"left": "Mara", "joined": ["Tomas", "", 7], "renamed": ["x"]},
                     "conversation": {"spoke": ["Mara"], "next": "Ilse"},
                     QUESTION: None,
                 }
@@ -279,233 +282,424 @@ class TestReadUpdate:
         )
         assert update["setting"]["time"] == "dusk"
         assert update["setting"]["place"] == ""
-        assert update["setting"]["new_day"] is False
-        assert update["setting"].get("day") is None
-        assert update["stage"] == {"left": [], "joined": ["Tomas"]}
-        assert update["conversation"]["spoke"] == ""
-        assert update["conversation"]["next"] == "Ilse"
+        assert update["setting"]["days_rolled_over"] is None
+        assert update["stage"] == {"left": [], "joined": ["Tomas"], "renamed": {}}
+        assert update["conversation"]["spoke"] == "" and update["conversation"]["next"] == "Ilse"
         assert update[QUESTION] == ""
 
-    def test_a_day_counted_as_a_whole_float_is_its_number(self) -> None:
-        schema = scope_out(SET, ALL)
-        update = read_update(json.dumps({"setting": {"day": 3.0, "new_day": True}}), schema)
-        assert update["setting"]["day"] == 3
+    def test_a_requested_text_written_back_reads_as_nothing(self) -> None:
+        schema = scope_out({}, TRACKING)
+        text = json.dumps(
+            {"setting": {"place": "[requested]"}, "world": {"Days left": " [requested] "}}
+        )
+        update = read_update(text, schema)
+        assert update["setting"]["place"] == "" and update["world"]["Days left"] == ""
 
-    def test_the_time_of_day_is_the_models_words(self) -> None:
+    def test_the_renames_are_read_as_names_by_label(self) -> None:
+        schema = scope_out(SCENE, ALL)
+        text = json.dumps({"stage": {"renamed": {"the hooded stranger": " Bren ", "x": 3}}})
+        assert read_update(text, schema)["stage"]["renamed"] == {"the hooded stranger": "Bren"}
+
+    def test_the_days_rolled_over_read_as_a_whole_number(self) -> None:
         schema = scope_out(SET, ALL)
-        text = json.dumps({"setting": {"time": "late afternoon, the third bell"}})
-        assert read_update(text, schema)["setting"]["time"] == "late afternoon, the third bell"
+        update = read_update(json.dumps({"setting": {"days_rolled_over": 3.0}}), schema)
+        assert update["setting"]["days_rolled_over"] == 3
 
     def test_a_key_not_requested_is_not_read(self) -> None:
-        schema = scope_out(ON_STAGE, StoryStateConfig(sections={"stage": True}))
+        schema = scope_out(SCENE, StoryStateConfig(sections={"stage": True}))
         update = read_update(json.dumps({"stage": {}, "weather": "rain", QUESTION: ""}), schema)
         assert "weather" not in update and "setting" not in update
 
     @pytest.mark.parametrize("text", ["", "not json", "[1, 2]", '"setting"', '{"weather": "rain"}'])
     def test_a_text_holding_none_of_the_keys_is_no_update(self, text: str) -> None:
         with pytest.raises(ValueError):
-            read_update(text, scope_out(ON_STAGE, ALL))
+            read_update(text, scope_out(SCENE, ALL))
 
 
 class TestApplyUpdate:
     def test_a_change_replaces_only_where_it_says_something(self) -> None:
-        update = {"setting": {"place": "", "time": "dawn", "new_day": False}}
+        update = _read({"setting": {"place": "", "time": "dawn"}}, SET)
         applied = apply_update(SET, update, ALL)
         assert applied["setting"]["place"] == "The crypt"
         assert applied["setting"]["time"] == "dawn"
 
-    def test_a_full_key_replaces_what_stood_always(self) -> None:
-        record = {**ON_STAGE, "conversation": {"spoke": "Mara", "addressed": "Ilse"}}
-        update = {"conversation": {"spoke": "", "addressed": "", "next": "", "intervene": ""}}
-        assert apply_update(record, update, ALL)["conversation"]["spoke"] == ""
+    def test_the_conversation_and_the_question_are_the_updates_own(self) -> None:
+        record = {**SCENE, "conversation": {"spoke": "Mara"}, QUESTION: "Who?"}
+        applied = apply_update(record, _read({}, record), ALL)
+        assert applied["conversation"]["spoke"] == "" and applied[QUESTION] == ""
 
-    def test_the_stage_moves_by_who_left_and_who_joined(self) -> None:
-        update = {"stage": {"left": ["ilse"], "joined": ["Tomas", "mara"]}}
-        stage = apply_update(ON_STAGE, update, ALL)["stage"]
-        assert stage["characters"] == ["Mara", "Tomas"]
-        assert (stage["left"], stage["joined"]) == (["ilse"], ["Tomas", "mara"])
-
-    def test_who_left_and_joined_are_the_updates_own_never_an_earlier_ones(self) -> None:
-        record = {"stage": {"characters": ["Mara", "Tomas"], "left": ["Ilse"], "joined": ["Tomas"]}}
-        stage = apply_update(record, {"stage": {"left": [], "joined": []}}, ALL)["stage"]
-        assert stage == {"characters": ["Mara", "Tomas"], "left": [], "joined": []}
-
-    def test_an_empty_stage_takes_who_is_on_it_whole(self) -> None:
-        update = {"stage": {"characters": ["Ilse", "unknown"]}}
-        assert apply_update({}, update, ALL)["stage"]["characters"] == ["Ilse", "unknown"]
-
-    def test_unknown_leaves_and_one_named_at_last_joins_by_name(self) -> None:
-        record = {"stage": {"characters": ["Ilse", "unknown"]}}
-        update = {"stage": {"left": ["Unknown"], "joined": ["Tomas"]}}
-        assert apply_update(record, update, ALL)["stage"]["characters"] == ["Ilse", "Tomas"]
-
-    def test_a_tracker_item_changes_where_it_says_something(self) -> None:
-        record = {
-            **ON_STAGE,
-            "world": {"Days left": "Three"},
-            "characters": {"Ilse": {"Health": "Bruised"}, "Mara": {"Health": "Unhurt"}},
-        }
-        update = {
-            "world": {"Days left": ""},
-            "characters": {"Ilse": {"Health": ""}, "Mara": {"Health": "Cut"}},
-        }
-        applied = apply_update(record, update, TRACKING)
-        assert applied["world"] == {"Days left": "Three"}
-        assert applied["characters"] == {
-            "Ilse": {"Health": "Bruised"},
-            "Mara": {"Health": "Cut"},
-        }
-
-    def test_a_character_off_stage_keeps_what_was_tracked_of_them(self) -> None:
-        record = {
-            "stage": {"characters": ["Mara"]},
-            "characters": {"Ilse": {"Health": "Bruised"}},
-        }
-        update = {"characters": {"Mara": {"Health": "Cut"}}}
-        applied = apply_update(record, update, TRACKING)
-        assert applied["characters"] == {
-            "Ilse": {"Health": "Bruised"},
-            "Mara": {"Health": "Cut"},
-        }
-
-    def test_an_item_the_author_no_longer_lists_leaves_the_record(self) -> None:
-        record = {
-            **ON_STAGE,
-            "world": {"Days left": "Three", "Moon": "Full"},
-            "characters": {
-                "Ilse": {"Health": "Bruised", "Mood": "Wary"},
-                "Tomas": {"Health": "Cut", "Mood": "Calm"},  # off stage
-            },
-        }
-        update = {"world": {"Days left": "Two"}, "characters": {}}
-        applied = apply_update(record, update, TRACKING)
-        assert applied["world"] == {"Days left": "Two"}
-        assert applied["characters"] == {
-            "Ilse": {"Health": "Bruised"},
-            "Tomas": {"Health": "Cut"},
-        }
-
-    def test_a_tracker_listing_nothing_leaves_no_items_in_the_record(self) -> None:
-        record = {
-            **ON_STAGE,
-            "world": {"Days left": "Three"},
-            "characters": {"Ilse": {"Health": "Bruised"}},
-        }
-        applied = apply_update(record, {"stage": {"left": [], "joined": []}}, ALL)
-        assert not applied.get("world") and not applied.get("characters")
+    def test_what_was_not_requested_is_kept_as_it_stood(self) -> None:
+        record: dict[str, Any] = {**SET, **SCENE, "weather": "rain"}
+        config = StoryStateConfig(sections={"stage": True})
+        applied = apply_update(record, _read({}, record, config), config)
+        assert applied["setting"] == SET["setting"] and applied["weather"] == "rain"
 
     def test_a_place_opens_on_a_capital_as_the_record_is_made(self) -> None:
-        update = {"setting": {"place": "the old Mill", "new_day": False}}
+        update = _read({"setting": {"place": "the old Mill"}}, SET)
         assert apply_update(SET, update, ALL)["setting"]["place"] == "The old Mill"
 
-    @pytest.mark.parametrize(
-        "place", ["\u0434\u0432\u043e\u0440", '"the inn"', "\u6771\u4eac", "The stair"]
-    )
+    @pytest.mark.parametrize("place", ["двор", '"the inn"', "東京", "The stair"])
     def test_only_a_lowercase_first_letter_is_made_a_capital(self, place: str) -> None:
-        update = {"setting": {"place": place, "new_day": False}}
-        made = apply_update(SET, update, ALL)["setting"]["place"]
+        made = apply_update(SET, _read({"setting": {"place": place}}, SET), ALL)["setting"]["place"]
         assert made == (place[:1].upper() + place[1:] if place[:1].islower() else place)
 
     def test_the_update_keeps_the_place_as_the_model_wrote_it(self) -> None:
-        update = {"setting": {"place": "the old Mill", "new_day": False}}
+        update = _read({"setting": {"place": "the old Mill"}}, SET)
         apply_update(SET, update, ALL)
         assert update["setting"]["place"] == "the old Mill"
 
-    def test_what_was_not_requested_is_kept_as_it_stood(self) -> None:
-        record: dict[str, Any] = {**SET, **ON_STAGE, "weather": "rain"}
-        config = StoryStateConfig(sections={"stage": True})
-        applied = apply_update(record, {"stage": {"left": ["Ilse"], "joined": []}}, config)
-        assert applied["setting"] == SET["setting"]
-        assert applied["weather"] == "rain"
 
+class TestTheScene:
+    def test_a_first_review_brings_in_everyone_who_joined_with_no_items(self) -> None:
+        applied = apply_update({}, _read({"stage": {"joined": ["Ilse", "the guard"]}}, {}), ALL)
+        assert applied["characters"] == {"Ilse": {}, "the guard": {}}
 
-class TestTheDay:
-    @pytest.mark.parametrize(
-        ("counted", "day"),
-        [(None, 1), (0, 1), (-2, 1), (1, 1), (4, 4)],
-    )
-    def test_a_first_states_day_is_as_counted_one_where_it_counts_none(
-        self, counted: int | None, day: int
-    ) -> None:
-        update = {"setting": {"day": counted, "new_day": False}}
-        assert apply_update({}, update, ALL)["setting"]["day"] == day
+    def test_who_joined_comes_in_with_no_items_and_is_requested_next(self) -> None:
+        record = {"characters": {"Ilse": {"Health": "Bruised"}}}
+        applied = apply_update(
+            record, _read({"stage": {"joined": ["Tomas"]}}, record, TRACKING), TRACKING
+        )
+        assert applied["characters"] == {"Ilse": {"Health": "Bruised"}, "Tomas": {}}
+        assert scope_in(applied, TRACKING)["characters"]["Tomas"] == {"Health": REQUESTED}
 
-    @pytest.mark.parametrize("counted", [None, 1, 3, 7])
-    def test_no_new_day_keeps_the_day_whatever_the_count(self, counted: int | None) -> None:
-        update = {"setting": {"day": counted, "new_day": False}}
-        assert apply_update(SET, update, ALL)["setting"]["day"] == 2
+    def test_who_left_is_taken_out_with_their_items_in_whatever_case(self) -> None:
+        record = {"characters": {"Ilse": {"Health": "Bruised"}, "Mara": {"Health": "Unhurt"}}}
+        applied = apply_update(
+            record, _read({"stage": {"left": ["ilse"]}}, record, TRACKING), TRACKING
+        )
+        assert applied["characters"] == {"Mara": {"Health": "Unhurt"}}
 
-    @pytest.mark.parametrize(("counted", "day"), [(None, 3), (1, 3), (2, 3), (3, 3), (6, 6)])
-    def test_a_new_day_moves_it_on_by_one_at_least_further_where_the_count_does(
-        self, counted: int | None, day: int
-    ) -> None:
-        update = {"setting": {"day": counted, "new_day": True}}
-        assert apply_update(SET, update, ALL)["setting"]["day"] == day
+    def test_one_who_joined_already_there_is_there_once(self) -> None:
+        record = {"characters": {"Mara": {"Health": "Unhurt"}}}
+        applied = apply_update(
+            record,
+            _read({"stage": {"joined": ["mara", "Tomas", "TOMAS"]}}, record, TRACKING),
+            TRACKING,
+        )
+        assert applied["characters"] == {"Mara": {"Health": "Unhurt"}, "Tomas": {}}
 
-    def test_a_day_is_left_alone_where_the_setting_is_not_followed(self) -> None:
-        config = StoryStateConfig(sections={"stage": True})
-        applied = apply_update({**SET, **ON_STAGE}, {"stage": {"left": [], "joined": []}}, config)
-        assert applied["setting"]["day"] == 2
+    def test_a_rename_carries_the_entry_and_its_items_to_the_name_in_place(self) -> None:
+        record = {"characters": {"Mira": {}, "the hooded stranger": {"Health": "Tense"}, "Ash": {}}}
+        update = _read({"stage": {"renamed": {"The Hooded Stranger": "Bren"}}}, record, TRACKING)
+        applied = apply_update(record, update, TRACKING)
+        assert list(applied["characters"].items()) == [
+            ("Mira", {}),
+            ("Bren", {"Health": "Tense"}),
+            ("Ash", {}),
+        ]
+        assert applied["stage"]["renamed"] == {"The Hooded Stranger": "Bren"}
 
+    def test_a_rename_onto_one_there_lays_the_entry_over_theirs(self) -> None:
+        record = {"characters": {"Bren": {"Health": "Fine"}, "the stranger": {"Health": "Tense"}}}
+        update = _read({"stage": {"renamed": {"the stranger": "bren"}}}, record, TRACKING)
+        applied = apply_update(record, update, TRACKING)
+        assert applied["characters"] == {"Bren": {"Health": "Tense"}}
 
-class TestPruned:
-    def test_the_empty_values_are_left_out_an_object_emptied_so_too(self) -> None:
-        update = {
-            "setting": {"place": "", "time": "dusk", "new_day": False, "day": None},
-            "stage": {"left": [], "joined": []},
-            "conversation": {"spoke": "", "next": ""},
-            QUESTION: "",
+    def test_a_rename_of_no_one_there_or_to_the_name_they_have_is_none(self) -> None:
+        record = {"characters": {"Mira": {}}}
+        update = _read({"stage": {"renamed": {"the cook": "Ash", "Mira": "mira"}}}, record)
+        applied = apply_update(record, update, ALL)
+        assert applied["characters"] == {"Mira": {}}
+        assert applied["stage"]["renamed"] == {}
+
+    def test_who_left_joined_and_was_renamed_are_the_updates_own(self) -> None:
+        record = {
+            "characters": {"Mara": {}},
+            "stage": {"left": ["Ilse"], "joined": ["Mara"], "renamed": {"x": "Mara"}},
         }
-        assert pruned(update) == {"setting": {"time": "dusk", "new_day": False}}
+        applied = apply_update(record, _read({}, record), ALL)
+        assert applied["stage"] == {"left": [], "joined": [], "renamed": {}}
 
-    def test_false_and_a_number_say_something(self) -> None:
-        assert pruned({"a": False, "b": 0, "c": {"d": {}}}) == {"a": False, "b": 0}
+    def test_a_character_stays_in_the_scene_when_their_items_are_dropped(self) -> None:
+        record = {"characters": {"Ilse": {"Mood": "Wary"}, "Mara": {}}}
+        applied = apply_update(record, _read({}, record, ALL), ALL)
+        assert applied["characters"] == {"Ilse": {}, "Mara": {}}
+
+    def test_the_scene_does_not_move_where_the_stage_is_not_followed(self) -> None:
+        config = StoryStateConfig(sections={"setting": True})
+        record = {**SET, **SCENE}
+        update = _read(
+            {"setting": {"time": "dawn"}, "stage": {"joined": ["Tomas"]}}, record, config
+        )
+        assert "stage" not in update
+        assert apply_update(record, update, config)["characters"] == SCENE["characters"]
+
+    def test_everyone_leaving_empties_the_scene(self) -> None:
+        record = {"characters": {"Ilse": {}}}
+        applied = apply_update(record, _read({"stage": {"left": ["Ilse"]}}, record), ALL)
+        assert in_scene(applied) == []
+        assert scope_out(applied, ALL)["properties"]["stage"]["required"] == ["joined"]
+
+
+class TestTrackerItems:
+    def test_an_item_changes_where_it_says_something(self) -> None:
+        record = {
+            "world": {"Days left": "Three"},
+            "characters": {"Ilse": {"Health": "Bruised"}, "Mara": {"Health": "Unhurt"}},
+        }
+        update = _read(
+            {
+                "world": {"Days left": ""},
+                "characters": {"Ilse": {"Health": ""}, "Mara": {"Health": "Cut"}},
+            },
+            record,
+            TRACKING,
+        )
+        applied = apply_update(record, update, TRACKING)
+        assert applied["world"] == {"Days left": "Three"}
+        assert applied["characters"] == {"Ilse": {"Health": "Bruised"}, "Mara": {"Health": "Cut"}}
+
+    def test_an_item_the_author_no_longer_lists_leaves_the_record(self) -> None:
+        record = {
+            "world": {"Days left": "Three", "Moon": "Full"},
+            "characters": {"Ilse": {"Health": "Bruised", "Mood": "Wary"}},
+        }
+        applied = apply_update(
+            record, _read({"world": {"Days left": "Two"}}, record, TRACKING), TRACKING
+        )
+        assert applied["world"] == {"Days left": "Two"}
+        assert applied["characters"] == {"Ilse": {"Health": "Bruised"}}
+
+    def test_a_world_tracker_left_with_nothing_leaves_the_record(self) -> None:
+        record = {**SCENE, "world": {"Days left": "Three"}}
+        applied = apply_update(record, _read({}, record), ALL)
+        assert "world" not in applied
+
+    def test_a_reworded_item_starts_from_the_value_the_model_carries(self) -> None:
+        reworded = StoryStateConfig(
+            sections=dict.fromkeys(sections(), True), character_trackers=["Mood toward Ilse"]
+        )
+        record = {"characters": {"Mara": {"Mood": "Wary"}}}
+        update = _read({"characters": {"Mara": {"Mood toward Ilse": "Wary"}}}, record, reworded)
+        assert apply_update(record, update, reworded)["characters"] == {
+            "Mara": {"Mood toward Ilse": "Wary"}
+        }
+
+
+class TestTheDays:
+    def test_the_story_starts_at_no_days_passed(self) -> None:
+        assert apply_update({}, _read({}, {}), ALL)["setting"]["days_passed"] == 0
+
+    @pytest.mark.parametrize(("rolled", "passed"), [(0, 2), (1, 3), (7, 9)])
+    def test_the_days_passed_move_on_by_the_days_rolled_over(
+        self, rolled: int, passed: int
+    ) -> None:
+        update = _read({"setting": {"days_rolled_over": rolled}}, SET)
+        assert apply_update(SET, update, ALL)["setting"]["days_passed"] == passed
+
+    @pytest.mark.parametrize("rolled", [None, -3, "two"])
+    def test_none_or_a_count_below_nothing_moves_nothing(self, rolled: object) -> None:
+        update = _read({"setting": {"days_rolled_over": rolled}}, SET)
+        assert apply_update(SET, update, ALL)["setting"]["days_passed"] == 2
+
+    def test_a_count_held_below_nothing_restarts_at_nothing(self) -> None:
+        record = {"setting": {"days_passed": -4}}
+        update = _read({"setting": {"days_rolled_over": 1}}, record)
+        assert apply_update(record, update, ALL)["setting"]["days_passed"] == 1
+
+    def test_the_days_are_left_alone_where_the_setting_is_not_followed(self) -> None:
+        config = StoryStateConfig(sections={"stage": True})
+        record = {**SET, **SCENE}
+        applied = apply_update(record, _read({}, record, config), config)
+        assert applied["setting"]["days_passed"] == 2
+
+
+class TestTheDate:
+    @pytest.mark.parametrize(
+        ("held", "rolled", "moved"),
+        [
+            ("1888-03-12", 7, "1888-03-19"),
+            ("1888/03/12", 1, "1888/03/13"),
+            ("1888.03.12", 1, "1888.03.13"),
+            ("12.11.1888", 20, "02.12.1888"),
+            ("5.3.1888", 1, "6.3.1888"),
+            ("12 March 1888", 1, "13 March 1888"),
+            ("5 March 1888", 1, "6 March 1888"),
+            ("31 Mar 1888", 1, "1 Apr 1888"),
+            ("March 31, 1888", 1, "April 1, 1888"),
+            ("March 05, 1888", 1, "March 06, 1888"),
+            ("Mar 5, 1888", 30, "Apr 4, 1888"),
+            ("March 31 1888", 1, "April 1 1888"),
+            ("Monday, 12 March 1888", 1, "Tuesday, 13 March 1888"),
+            ("Saturday, March 31, 1888", 1, "Sunday, April 1, 1888"),
+            ("Monday 12 March 1888", 2, "Wednesday 14 March 1888"),
+            ("1888-02-28", 1, "1888-02-29"),
+            ("1888-12-31", 1, "1889-01-01"),
+        ],
+    )
+    def test_a_date_read_moves_on_by_the_days_written_as_it_was(
+        self, held: str, rolled: int, moved: str
+    ) -> None:
+        assert _dated(held, rolled) == moved
+
+    @pytest.mark.parametrize(
+        "held",
+        [
+            "early summer",
+            "June 1888",
+            "03/04/1888",  # a day and a month that could swap
+            "12 march 1888",  # not written as it would be written back
+            "1888-02-30",  # no such day
+            "the third day of Frostmoon",
+        ],
+    )
+    def test_a_date_not_read_stays_as_written(self, held: str) -> None:
+        assert _dated(held, 3) == held
+
+    def test_a_date_moved_past_the_calendars_end_stays(self) -> None:
+        assert _dated("9999-12-31", 1) == "9999-12-31"
+
+    def test_no_day_rolled_over_leaves_the_date(self) -> None:
+        assert _dated("1888-03-12", 0) == "1888-03-12"
+
+    def test_a_date_given_stands_as_written_already_the_new_days(self) -> None:
+        record = {"setting": {"date": "1888-03-12"}}
+        update = _read({"setting": {"date": "the 20th of March", "days_rolled_over": 1}}, record)
+        assert apply_update(record, update, ALL)["setting"]["date"] == "the 20th of March"
+
+    def test_no_date_held_and_none_given_is_none(self) -> None:
+        update = _read({"setting": {"days_rolled_over": 1}}, {})
+        assert apply_update({}, update, ALL)["setting"]["date"] == ""
+
+    def test_the_date_is_left_alone_where_the_setting_is_not_followed(self) -> None:
+        config = StoryStateConfig(sections={"stage": True})
+        record = {"setting": {"date": "1888-03-12"}, **SCENE}
+        assert apply_update(record, _read({}, record, config), config)["setting"]["date"] == (
+            "1888-03-12"
+        )
+
+
+class TestTheSceneWhereTheStageIsNotFollowed:
+    """No review moves the scene where the story does not follow the stage:
+    no one is listed as present for being in it."""
+
+    OFF = StoryStateConfig(sections={"setting": True})
+    TRACKED_OFF = StoryStateConfig(sections={"setting": True}, character_trackers=["Health"])
+
+    def test_the_supervisor_is_shown_no_one_with_no_items_tracked(self) -> None:
+        assert "characters" not in scope_in({**SET, **SCENE}, self.OFF)
+
+    def test_the_play_is_told_of_no_one_with_no_items_tracked(self) -> None:
+        assert "characters" not in scope_prompt({**SET, **SCENE}, self.OFF)
+
+    def test_a_character_with_items_still_rides_one_without_does_not(self) -> None:
+        record = {"characters": {"Ilse": {"Health": "Bruised"}, "Mara": {}}}
+        assert scope_prompt(record, self.TRACKED_OFF) == {
+            "characters": {"Ilse": {"Health": "Bruised"}}
+        }
+        assert scope_prompt(record, TRACKING)["characters"] == {
+            "Ilse": {"Health": "Bruised"},
+            "Mara": {},
+        }
+
+
+class TestScopePrompt:
+    def test_the_play_is_told_what_the_record_holds_but_the_days(self) -> None:
+        record = {
+            "setting": {
+                "place": "The crypt",
+                "date": "1888-03-12",
+                "time": "night",
+                "days_passed": 4,
+                "days_rolled_over": 1,
+            },
+            "world": {"Days left": "Three"},
+            "characters": {"Ilse": {"Health": "Bruised"}},
+            "stage": {"left": ["Tomas"], "joined": [], "renamed": {}},
+            "conversation": {"spoke": "Ilse"},
+            QUESTION: "Who holds the key?",
+        }
+        assert scope_prompt(record, TRACKING) == {
+            "setting": {"place": "The crypt", "date": "1888-03-12", "time": "night"},
+            "world": {"Days left": "Three"},
+            "characters": {"Ilse": {"Health": "Bruised"}},
+        }
+
+    def test_an_empty_value_is_left_out_but_everyone_in_the_scene(self) -> None:
+        record = {
+            "setting": {"place": "The crypt", "time": ""},
+            "characters": {"Ilse": {}, "Mara": {"Health": ""}},
+        }
+        assert scope_prompt(record, TRACKING) == {
+            "setting": {"place": "The crypt"},
+            "characters": {"Ilse": {}, "Mara": {}},
+        }
+
+    def test_everyone_in_the_scene_is_told_with_no_character_trackers(self) -> None:
+        assert scope_prompt(SCENE, ALL) == {"characters": {"Ilse": {}, "Mara": {}}}
+
+    def test_nothing_held_is_nothing_told(self) -> None:
+        assert scope_prompt({}, TRACKING) == {}
+
+
+class TestFactsOf:
+    def test_the_scene_is_the_settings_facts(self) -> None:
+        facts = facts_of({"setting": {"place": "The crypt", "time": "night"}})
+        assert list(facts.scene.items()) == [("place", "The crypt"), ("time", "night")]
+
+    def test_the_worlds_items_read_lowercase_at_their_start(self) -> None:
+        facts = facts_of({"world": {"Weather": "Rain", "Who is lying": "Mara"}})
+        assert facts.world == {"weather": "Rain", "who is lying": "Mara"}
+
+    def test_everyone_in_the_scene_with_their_items_none_where_they_have_none(self) -> None:
+        facts = facts_of(
+            {"characters": {"Ilse": {"Health": "Bruised", "Trust in Mara": "Low"}, "Bren": {}}}
+        )
+        assert facts.characters == {
+            "Ilse": {"health": "Bruised", "trust in Mara": "Low"},
+            "Bren": {},
+        }
+
+    def test_nothing_told_is_no_facts(self) -> None:
+        assert facts_of({}) == StateFacts(scene={}, world={}, characters={})
+
+    def test_the_facts_are_what_a_framing_reads_by_name(self) -> None:
+        facts = facts_of(scope_prompt({**SET, **SCENE}, ALL))
+        assert facts.scene == {"place": "The crypt", "time": "night"}
+        assert facts.characters == {"Ilse": {}, "Mara": {}}
 
 
 class TestOverrides:
     def test_an_edit_is_laid_on_the_record_key_by_key(self) -> None:
-        record = {**SET, **ON_STAGE}
+        record = {**SET, **SCENE}
         read = apply_overrides(record, {"setting": {"place": "The stair"}})
         assert read["setting"] == {**SET["setting"], "place": "The stair"}
-        assert read["stage"] == ON_STAGE["stage"]
+        assert read["characters"] == SCENE["characters"]
         assert record["setting"]["place"] == "The crypt"  # the record as the review made it
 
-    def test_a_list_is_laid_on_whole(self) -> None:
-        read = apply_overrides(ON_STAGE, {"stage": {"characters": ["Mara"]}})
-        assert read["stage"]["characters"] == ["Mara"]
+    def test_a_characters_item_edited_is_laid_on_theirs(self) -> None:
+        record = {"characters": {"Ilse": {"Health": "Bruised"}, "Mara": {}}}
+        read = apply_overrides(record, {"characters": {"Ilse": {"Health": "Healed"}}})
+        assert read["characters"] == {"Ilse": {"Health": "Healed"}, "Mara": {}}
 
     def test_no_edits_leave_the_record_as_it_stands(self) -> None:
         assert apply_overrides(SET, {}) == SET
 
     def test_a_patch_merges_into_the_edits_the_rest_kept(self) -> None:
         held = {"setting": {"place": "The stair"}, "world": {"Days left": "Two"}}
-        merged = merge_overrides(held, {"setting": {"time": "dawn"}})
-        assert merged == {
+        assert merge_overrides(held, {"setting": {"time": "dawn"}}) == {
             "setting": {"place": "The stair", "time": "dawn"},
             "world": {"Days left": "Two"},
         }
 
     def test_an_edited_place_opens_on_a_capital(self) -> None:
-        merged = merge_overrides({}, {"setting": {"place": "the stair"}})
-        assert merged == {"setting": {"place": "The stair"}}
+        assert merge_overrides({}, {"setting": {"place": "the stair"}}) == {
+            "setting": {"place": "The stair"}
+        }
+
+    def test_an_edited_date_is_kept_as_typed(self) -> None:
+        assert merge_overrides({}, {"setting": {"date": "early summer"}}) == {
+            "setting": {"date": "early summer"}
+        }
 
     def test_null_takes_one_edit_back_an_emptied_object_with_it(self) -> None:
         held = {"setting": {"place": "The stair"}, "world": {"Days left": "Two"}}
         assert merge_overrides(held, {"setting": {"place": None}}) == {
             "world": {"Days left": "Two"}
         }
-        assert merge_overrides(held, {"world": None}) == {"setting": {"place": "The stair"}}
-
-    def test_null_for_an_edit_never_made_changes_nothing(self) -> None:
-        held = {"setting": {"place": "The stair"}}
-        assert merge_overrides(held, {"setting": {"time": None}, "stage": None}) == held
 
     def test_no_patch_takes_every_edit_back(self) -> None:
         assert merge_overrides({"setting": {"place": "The stair"}}, None) == {}
-
-    def test_a_value_replaces_an_object_and_an_object_a_value(self) -> None:
-        assert merge_overrides({"a": {"b": "c"}}, {"a": "d"}) == {"a": "d"}
-        assert merge_overrides({"a": "d"}, {"a": {"b": "c"}}) == {"a": {"b": "c"}}
 
     def test_the_edits_given_are_not_changed(self) -> None:
         held = {"setting": {"place": "The stair"}}
@@ -513,57 +707,9 @@ class TestOverrides:
         assert held == {"setting": {"place": "The stair"}}
 
 
-class TestFactsOf:
-    def test_the_scene_is_the_settings_then_the_worlds_items(self) -> None:
-        told = {"setting": {"place": "The crypt", "time": "night"}, "world": {"Days left": "Three"}}
-        scene, _ = facts_of(told)
-        assert list(scene.items()) == [
-            ("place", "The crypt"),
-            ("time", "night"),
-            ("Days left", "Three"),
-        ]
-
-    def test_a_characters_item_reads_lowercase_at_its_start(self) -> None:
-        told = {"characters": {"Ilse": {"Health": "Bruised", "Trust in Mara": "Low"}}}
-        _, characters = facts_of(told)
-        assert characters == {"Ilse": {"health": "Bruised", "trust in Mara": "Low"}}
-
-    def test_a_character_with_no_items_is_left_out(self) -> None:
-        _, characters = facts_of({"characters": {"Ilse": {}, "Mara": {"Health": "Unhurt"}}})
-        assert list(characters) == ["Mara"]
-
-    def test_nothing_told_is_no_facts(self) -> None:
-        assert facts_of({}) == ({}, {})
-
-
-class TestResponseJson:
-    def test_a_top_level_key_a_line_unindented(self) -> None:
-        schema = scope_out(ON_STAGE, TRACKING)
-        shown = response_json(schema)
-        lines = shown.splitlines()
-        assert (lines[0], lines[-1]) == ("{", "}")
-        keyed = [line for line in lines if line.startswith('"')]
-        assert [line.split('"')[1] for line in keyed] == list(schema["properties"])
-        assert not any(line[:1].isspace() for line in lines)
-
-    def test_each_key_is_empty_of_its_type_and_the_whole_reads_as_json(self) -> None:
-        shown = response_json(scope_out({}, ALL))
-        data = json.loads(_uncommented(shown))
-        assert data["setting"] == {"place": "", "new_day": False, "day": 0, "time": ""}
-        assert data["stage"] == {"characters": []}
-        assert data[QUESTION] == ""
-
-    def test_beside_each_key_what_it_and_the_keys_inside_it_are_for(self) -> None:
-        shown = response_json(scope_out({}, ALL))
-        line = next(line for line in shown.splitlines() if line.startswith('"setting"'))
-        described = SCHEMA["properties"]["setting"]
-        assert described["description"] in line
-        assert f"place: {described['properties']['place']['description']}" in line
-
-
 class TestTheExamples:
-    """The four examples beside the schema: a record, a response to it,
-    and what the code makes of them."""
+    """The four examples beside the schema: the state a review is shown,
+    a response to it, and what the code makes of them."""
 
     CONFIG = StoryStateConfig(
         sections=dict.fromkeys(sections(), True),
@@ -571,18 +717,47 @@ class TestTheExamples:
         character_trackers=["Health", "Trust", "Wearing"],
     )
 
+    def test_the_state_shown_is_the_records_in_scope(self) -> None:
+        assert scope_in(_record(), self.CONFIG) == _example("in")
+
     def test_the_full_record_is_the_response_applied_to_the_record(self) -> None:
-        record, response = _example("in"), _example("out")
-        assert apply_update(record, response, self.CONFIG) == _example("full")
+        record = _record()
+        update = read_update(json.dumps(_example("out")), scope_out(record, self.CONFIG))
+        assert apply_update(record, update, self.CONFIG) == _example("full")
 
     def test_what_the_play_is_told_is_the_full_records_prompt_scope(self) -> None:
         assert scope_prompt(_example("full"), self.CONFIG) == _example("prompt")
 
     def test_the_response_is_one_the_schema_takes(self) -> None:
-        schema = scope_out(_example("in"), self.CONFIG)
+        schema = scope_out(_record(), self.CONFIG)
         response = _example("out")
         assert set(response) <= set(schema["properties"])
         assert set(schema["required"]) <= set(response)
+
+
+def _read(said: dict[str, Any], record: dict[str, Any], config: StoryStateConfig = ALL) -> Any:
+    """`said` as a reply the review of `record` gets back, read as a run
+    reads it."""
+    return read_update(json.dumps({QUESTION: "", **said}), scope_out(record, config))
+
+
+def _dated(held: str, rolled: int) -> str:
+    """The date `held` once a review says `rolled` days rolled over."""
+    record = {"setting": {"date": held}}
+    update = _read({"setting": {"days_rolled_over": rolled}}, record)
+    return str(apply_update(record, update, ALL)["setting"]["date"])
+
+
+def _record() -> dict[str, Any]:
+    """The record `example_in.jsonc` shows: what it holds, a text shown as
+    "[requested]" held empty."""
+
+    def held(value: Any) -> Any:
+        if isinstance(value, dict):
+            return {name: held(inner) for name, inner in value.items()}
+        return "" if value == REQUESTED else value
+
+    return held(_example("in"))  # type: ignore[no-any-return]
 
 
 def _example(name: str) -> dict[str, Any]:

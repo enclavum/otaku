@@ -38,7 +38,7 @@ from scenarios.web.conftest import Page, serving
 SERAPHINA = Path(__file__).parent.parent / "fixtures" / "seraphina.png"
 CAT = Path(__file__).parent.parent / "fixtures" / "cat.jpg"
 # A state's record, as the store keeps it.
-STATE_RECORD = {"setting": {"place": "the culvert"}, "stage": {"characters": ["Ilse"]}}
+STATE_RECORD = {"setting": {"place": "the culvert"}, "characters": {"Ilse": {}}}
 
 
 class TestServing:
@@ -976,7 +976,7 @@ class TestStorySettings:
             assert page.status(path, method="PATCH", data=body) == 400, body
 
     def test_a_position_the_setting_does_not_offer_is_refused(self, page: Page) -> None:
-        # depth 0, after the reader's newest line, is the state's place alone
+        # depth 0, after the reader's newest line, no setting here offers
         story = page.made()
         path = f"/api/stories/{story}/settings/questions"
         body = b'{"values": {"position": 0}}'
@@ -1159,7 +1159,7 @@ class TestTheStoryState:
         )
         page.play("I bow.")
         reply = page.messages()[-1]["id"]
-        record = {"stage": {"characters": ["Seraphina", "Ilse"]}}
+        record = {"characters": {"Seraphina": {}, "Ilse": {}}}
         page.store.states.set(story, reply, record=record)
         portraits = page.get(f"/api/stories/{story}/state")["portraits"]
         assert portraits["Ilse"] is None

@@ -1,6 +1,6 @@
-# RUN prefixes every command (override: `make lint RUN=` with an
-# activated venv, or point it at any other environment runner).
-RUN ?= uv run
+# RUN prefixes every command: empty, they run in the activated
+# environment; or name a runner, e.g. `RUN="conda run -n otaku"`.
+RUN ?=
 
 .PHONY: lint format typecheck tests scenarios regressions integrations mock-model share stable lines
 

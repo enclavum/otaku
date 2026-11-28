@@ -216,6 +216,8 @@ function storyOf(story) {
     // a picture rides where the model sees, the chat wire having room for
     // one (`ModelFacts.can_attach`)
     can_attach: MODEL_CAPABILITIES.vision,
+    // the demo's models run in the visitor's browser: nothing leaves it
+    is_on_cloud: false,
     question: questionOf(story),
     shown_tools: shownTools(story),
     // the demo keeps no discards: an undo here deletes, so nothing reverts

@@ -98,6 +98,7 @@ class SupervisorStatus(enum.Enum):
     NOTHING_PLAYED = "nothing played since the record"
     NO_ROOM = "no room for the question"
     NOT_LOADED = "the model is not loaded"  # a local engine's, never loaded for a review
+    NOT_FOUND = "the model is not found"  # a story's own, whose provider is gone
     CANCELLED = "cancelled"
     FAILED = "supervisor failed"  # the request errored, or the answer did not parse
 
@@ -108,7 +109,7 @@ class SupervisorResult(AgentJobResult):
     stored a state, the question it asked the author beside it
     ("" for none); where it failed, the error says why — the engine's
     refusal, or what the answer lacked. A run that found no room, or its
-    model not loaded, counts as failed."""
+    model not loaded or not found, counts as failed."""
 
     status: SupervisorStatus
     question: str = ""
@@ -119,6 +120,7 @@ class SupervisorResult(AgentJobResult):
             SupervisorStatus.FAILED,
             SupervisorStatus.NO_ROOM,
             SupervisorStatus.NOT_LOADED,
+            SupervisorStatus.NOT_FOUND,
         )
 
     @property
@@ -129,7 +131,11 @@ class SupervisorResult(AgentJobResult):
     def level(self) -> LogLevel:
         """A call skipped for want of room, or of its model, is handled —
         the next may run."""
-        if self.status in (SupervisorStatus.NO_ROOM, SupervisorStatus.NOT_LOADED):
+        if self.status in (
+            SupervisorStatus.NO_ROOM,
+            SupervisorStatus.NOT_LOADED,
+            SupervisorStatus.NOT_FOUND,
+        ):
             return LogLevel.WARNING
         return super().level
 

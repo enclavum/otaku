@@ -1,32 +1,26 @@
 # Contributing to otaku
 
-otaku is a focused project — an LLM frontend for roleplay and creative writing.
+Thanks for your interest in otaku: bug reports, fixes and ideas are all welcome.
 
-At this stage of the project, until the core features have fully settled, I gladly accept pull
-requests with bug fixes, but I'd like to add new features or update existing ones myself. Feel
-free to request them in issues.
+At this stage of the project, though, until the core features have fully settled, I'd like to add
+new features or update existing ones myself. Feel free to request them in issues.
 
 ## Development setup
 
-otaku uses [uv](https://docs.astral.sh/uv/). With the repo cloned:
+With the repo cloned, create a virtual environment with Python 3.11+ — whichever kind you like —
+activate it, and install otaku with its development tools:
 
 ```bash
-uv sync                      # create a venv and install runtime + dev deps
+pip install -e . --group dev
 ```
-
-A virtual environment with Python 3.11+ is required.
 
 ## Before opening a PR
 
 Run the whole safety net — lint, strict typing, unit tests, and the scenario suite:
 
 ```bash
-make lint typecheck test scenarios RUN="uv run"
+make lint typecheck tests scenarios
 ```
-
-(`RUN` prefixes every Makefile command; use `RUN=` with an already activated venv.)
-
-### On tests
 
 There are two suites, with a deliberate division of labor:
 

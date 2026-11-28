@@ -51,9 +51,8 @@ class TestContext:
         self, app: App
     ) -> None:
         # a reminder at the latest line, and the state of the reply that
-        # line answers: the turn puts the reminder before the line typed and
-        # the state after it — the line itself the one thing the preview
-        # cannot hold
+        # line answers: the turn puts both before the line typed — the line
+        # itself the one thing the preview cannot hold
         app.paths.prompts_file.write_text(
             "state_framing = 'STATE {{state.setting.place}}'\n", encoding="utf-8"
         )
@@ -76,7 +75,8 @@ class TestContext:
             for message in scripted.chat_request(app.server, "I wait.")["messages"]
             for piece in scripted.content_text(message).split("\n\n")
         ]
-        assert sent[-2:] == ["I wait.", "STATE the stair"]
+        assert sent[-1] == "I wait."
+        assert set(sent[-3:-1]) == {"STATE the stair", "((OOC: Rain.))"}
         assert parts == [piece for piece in sent if piece != "I wait."]
         assert "((OOC: Rain.))" in parts
 

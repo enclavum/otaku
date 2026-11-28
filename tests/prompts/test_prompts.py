@@ -107,7 +107,7 @@ class TestPartials:
 
     def test_the_messages_a_supervisor_prompt_names_are_split_marks(self) -> None:
         assert split_marks(DEFAULTS[FULL]) == {"new_messages"}
-        assert split_marks(DEFAULTS[TAIL]) == {"earlier_messages", "new_messages"}
+        assert split_marks(DEFAULTS[TAIL]) == {"preceding_messages", "new_messages"}
 
 
 class TestWithPrompt:

@@ -143,6 +143,48 @@ class TestModel:
             server.close()
 
 
+class TestAStorysCloud:
+    """Whether what is typed in a story leaves the machine: the app's
+    roles, or the story's supervisor asking a model of its own on a
+    hosted catalog while it is on."""
+
+    def test_a_supervisor_asking_a_hosted_model_puts_the_story_on_the_cloud(self, tmp_path) -> None:
+        server = scripted.ModelServer(models=("local-model", "cloud"), managed=True)
+        server.remote = {"cloud"}
+        server.loaded = {"local-model"}
+        try:
+            set_config_provider(tmp_path / "state", server, name="ollama")
+            app = launch(tmp_path / "state", server, spec="ollama/local-model")
+            try:
+                story = app.ensure_story()
+                assert not app.api.stories.get(story).is_on_cloud
+                settings = app.api.stories.settings
+                settings.update(story, "supervisor", values={"model": "ollama/cloud"})
+                assert app.api.stories.get(story).is_on_cloud
+                assert not _info(app).on_cloud  # the app holds no story
+                settings.update(story, "supervisor", enabled=False)
+                assert not app.api.stories.get(story).is_on_cloud
+                settings.update(story, "supervisor", enabled=True, values={"model": ""})
+                assert not app.api.stories.get(story).is_on_cloud
+            finally:
+                app.close()
+        finally:
+            server.close()
+
+    def test_a_story_is_on_the_cloud_wherever_the_app_is(self, tmp_path) -> None:
+        server = scripted.ModelServer(models=("local-model", "cloud"), managed=True)
+        server.remote = {"cloud"}
+        try:
+            set_config_provider(tmp_path / "state", server, name="ollama")
+            app = launch(tmp_path / "state", server, spec="ollama/cloud")
+            try:
+                assert app.api.stories.get(app.ensure_story()).is_on_cloud
+            finally:
+                app.close()
+        finally:
+            server.close()
+
+
 class TestExtractionModel:
     """Lore extraction asks the story's model unless another is saved for
     it: saved from either picker, remembered, kept across a switch of

@@ -714,13 +714,11 @@ def content_text(message: dict[str, Any]) -> str:
 
 def chat_request(server: ModelServer, last_line: str) -> dict[str, Any]:
     """The recorded request whose newest message ends with `last_line` —
-    or holds it as a paragraph before what rides after the reader's line,
-    the state framing — the turn under test, picked explicitly because
-    the post-close prompt warm-up races the next turn onto the server,
-    making the newest recorded request ambiguous."""
+    the turn under test, picked explicitly because the post-close prompt
+    warm-up races the next turn onto the server, making the newest
+    recorded request ambiguous."""
     for body in reversed(server.requests):
-        text = content_text(body["messages"][-1])
-        if text.endswith(last_line) or f"{last_line}\n\n" in text:
+        if content_text(body["messages"][-1]).endswith(last_line):
             return body
     raise AssertionError(f"no recorded request ends with {last_line!r}")
 

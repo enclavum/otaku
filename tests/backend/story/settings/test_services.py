@@ -36,7 +36,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from otaku.agents.supervisor.state import StoryStateConfig, section_title, sections
+from otaku.agents.supervisor.schema import section_title
+from otaku.agents.supervisor.state import StoryStateConfig, sections
 from otaku.backend.app.models.services import CompletionType, ModelFacts
 from otaku.backend.errors import Refused
 from otaku.backend.story.settings.services import (
@@ -413,21 +414,23 @@ class TestSupervisorSetting:
 
 
 class TestSupervisorInjection:
-    """The state the supervisor tracked, as a request carries it: after
-    the reader's newest line, at depth 0 — the state of the reply that line
-    answers, else of one up to three replies back — as much of it as rides
-    the request, the author's edits laid on."""
+    """The state the supervisor tracked, as a request carries it: before
+    the reader's newest line, at depth 1 — the state of the reply that
+    line answers, else of one up to three replies back — as much of it as
+    rides the request, the author's edits laid on."""
 
-    def test_the_state_of_the_reply_the_newest_line_answers_rides_after_that_line(
+    def test_the_state_of_the_reply_the_newest_line_answers_rides_before_that_line(
         self,
     ) -> None:
         store = StatesAt({8: PLACED})
         found = supervisor().injection(store, "At {{state.setting.place}}.", CHAIN)
-        assert found == Injection(StorySettingSupervisor.label, "At the inn.", InjectionPosition(0))
+        assert found == Injection(StorySettingSupervisor.label, "At the inn.", InjectionPosition(1))
 
-    def test_an_older_replys_state_rides_after_the_newest_line_too_up_to_three_back(self) -> None:
+    def test_an_older_replys_state_rides_before_the_newest_line_too_up_to_three_back(
+        self,
+    ) -> None:
         assert supervisor().injection(StatesAt({6: PLACED}), "x", CHAIN) == Injection(
-            StorySettingSupervisor.label, "x", InjectionPosition(0)
+            StorySettingSupervisor.label, "x", InjectionPosition(1)
         )
         assert supervisor().injection(StatesAt({4: PLACED}), "x", CHAIN) is not None
         assert supervisor().injection(StatesAt({2: PLACED}), "x", CHAIN) is None
@@ -451,21 +454,34 @@ class TestSupervisorInjection:
         tracked = StatesAt({8: {"world": {"Keys.": "Lost"}}})
         assert supervisor(listing).injection(tracked, "x", CHAIN) is not None
 
-    def test_the_framing_lists_the_scenes_and_each_characters_facts(self) -> None:
+    def test_the_framing_lists_the_settings_the_worlds_and_each_characters_facts(self) -> None:
         listing = db("supervisor", enabled=True, world_trackers="Keys", character_trackers="Health")
         record = {
-            "setting": {"place": "The inn", "time": "night"},
-            "stage": {"characters": ["Ilse"]},
+            "setting": {"place": "The inn", "time": "night", "days_passed": 3},
             "world": {"Keys": "Lost"},
-            "characters": {"Ilse": {"Health": "Bruised"}},
+            "characters": {"Ilse": {"Health": "Bruised"}, "the guard": {}},
         }
         template = (
-            "{{#each scene_facts}}{{@key}}={{this}};{{/each}}"
-            "{{#each character_facts}}{{@key}}:{{#each this}}{{@key}}={{this}}{{/each}}{{/each}}"
+            "{{#each scene_facts}}{{@key}}={{this}};{{/each}}|"
+            "{{#each world_facts}}{{@key}}={{this}};{{/each}}|"
+            "{{#each character_facts}}{{@key}}:{{#each this}}{{@key}}={{this}}{{/each}};{{/each}}"
         )
         found = supervisor(listing).injection(StatesAt({8: record}), template, CHAIN)
         assert found is not None
-        assert found.text == "place=The inn;time=night;Keys=Lost;Ilse:health=Bruised"
+        assert found.text == "place=The inn;time=night;|keys=Lost;|Ilse:health=Bruised;the guard:;"
+
+    def test_everyone_in_the_scene_rides_with_no_character_items_listed(self) -> None:
+        record = {"setting": {"place": "The inn"}, "characters": {"Ilse": {}, "Mara": {}}}
+        template = "{{#each character_facts}}{{@key}};{{/each}}"
+        found = supervisor().injection(StatesAt({8: record}), template, CHAIN)
+        assert found is not None and found.text == "Ilse;Mara;"
+
+    def test_no_one_rides_as_present_where_the_stage_is_not_followed(self) -> None:
+        stored = db("supervisor", enabled=True, sections={"stage": False})
+        record = {"setting": {"place": "The inn"}, "characters": {"Ilse": {}}}
+        template = "{{#each character_facts}}{{@key}};{{/each}}"
+        found = supervisor(stored).injection(StatesAt({8: record}), template, CHAIN)
+        assert found is not None and found.text == ""
 
     def test_nothing_while_it_is_off(self) -> None:
         off = supervisor(db("supervisor", enabled=False))

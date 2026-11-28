@@ -60,13 +60,12 @@ from scenarios.support.screens import (
 UPDATE = {"stage": {"left": ["Ilse"]}, "setting": {"place": "down the stair"}}
 # A record the state box is opened on.
 BOXED = {
-    "setting": {"place": "The crypt", "day": 2, "time": "night"},
-    "stage": {"characters": ["Ilse"]},
+    "setting": {"place": "The crypt", "date": "1888-03-12", "time": "night", "days_passed": 2},
     "characters": {"Ilse": {"Health": "Bruised"}},
 }
 # Ctrl+U in the state box's editor: what was typed, wiped.
 WIPE = "\x15"
-RECORD = {"setting": {"place": "the crypt vault"}, "stage": {"characters": ["Мара"]}}
+RECORD = {"setting": {"place": "the crypt vault"}, "characters": {"Мара": {}}}
 EDITS = {"setting": {"place": "the ossuary"}}
 
 
@@ -126,8 +125,8 @@ class TestOverrides:
         assert app.store.states.set_overrides(reply, EDITS)
         state = _state(app, reply)
         assert (state.record, state.overrides) == (RECORD, EDITS)
-        assert app.store.states.set_overrides(reply, {"stage": {"characters": []}})
-        assert _state(app, reply).overrides == {"stage": {"characters": []}}
+        assert app.store.states.set_overrides(reply, {"stage": {"joined": []}})
+        assert _state(app, reply).overrides == {"stage": {"joined": []}}
         assert app.store.states.set_overrides(reply, {})
         assert _state(app, reply).overrides == {}
 
@@ -295,15 +294,20 @@ class TestTheStateBox:
         assert _state(app, reply).overrides == {"setting": {"place": "The stair"}}
         assert _state(app, reply).record == BOXED  # as the review made it
 
-    def test_the_day_is_written_as_its_number(self, app: App) -> None:
+    def test_the_day_is_written_as_the_days_passed_before_it(self, app: App) -> None:
         story, reply = self.stated(app)
         self.box(app, story, DOWN + ENTER + WIPE + "Day 5" + ENTER + ESC)
-        assert _state(app, reply).overrides == {"setting": {"day": 5}}
+        assert _state(app, reply).overrides == {"setting": {"days_passed": 4}}
+
+    def test_the_date_is_written_as_typed(self, app: App) -> None:
+        story, reply = self.stated(app)
+        self.box(app, story, DOWN * 2 + ENTER + WIPE + "early summer" + ENTER + ESC)
+        assert _state(app, reply).overrides == {"setting": {"date": "early summer"}}
 
     def test_a_characters_item_is_edited_under_their_name(self, app: App) -> None:
         story, reply = self.stated(app)
-        # the scene's three values, then Ilse's one item: no world item here
-        self.box(app, story, DOWN * 3 + ENTER + WIPE + "Cut" + ENTER + ESC)
+        # the scene's four values, then Ilse's one item: no world item here
+        self.box(app, story, DOWN * 4 + ENTER + WIPE + "Cut" + ENTER + ESC)
         assert _state(app, reply).overrides == {"characters": {"Ilse": {"Health": "Cut"}}}
 
     def test_esc_gives_the_edit_up_and_nothing_is_written(self, app: App) -> None:

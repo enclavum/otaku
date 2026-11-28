@@ -1,11 +1,13 @@
 """The state box's pure parts (Ctrl+K): the state laid out as rows the
-page's full state lays out — the scene's three values, the world's
-trackers, who is in the scene each with their trackers, an empty section
-saying so — each value knowing where an edit of it goes (`path`),
-whether the author set it, and whether the last review changed it
-against the state before; an edit written as a merge patch holding that
-one value (`_laid`) — `null` taking it back — the day its number where
-typed with one, every other value as typed (`_typed_value`)."""
+page's full state lays out — the scene's values, the date beside them,
+which the page does not show, the world's trackers, who is in the scene
+each with their trackers, an empty section saying so — each value knowing
+where an edit of it goes (`path`), whether the author set it, and whether
+the last review changed it against the state before; the day drawn as the
+days passed and one; an edit written as a merge patch holding that one
+value (`_laid`) — `null` taking it back — the day typed by its first
+number written as the days passed before it, every other value as typed
+(`_typed_value`)."""
 
 from datetime import UTC, datetime
 from typing import Any
@@ -21,7 +23,7 @@ from otaku.terminal.screens.state import (
     _Value,
 )
 
-SCENE = {"place": "The crypt", "day": 2, "time": "night"}
+SCENE = {"place": "The crypt", "date": "1888-03-12", "time": "night", "days_passed": 2}
 
 
 class TestRows:
@@ -32,28 +34,26 @@ class TestRows:
         scene = rows[1 : rows.index(heads[1])]
         assert [row.path for row in scene if isinstance(row, _Value)] == [
             ("setting", "place"),
-            ("setting", "day"),
+            ("setting", "days_passed"),
+            ("setting", "date"),
             ("setting", "time"),
         ]
 
     def test_an_empty_section_says_so(self) -> None:
         rows = _rows(state({}), None)
         assert sum(isinstance(row, _Nothing) for row in rows) == 2  # the world, the scene's cast
-        assert [row.text for row in rows if isinstance(row, _Value)] == ["", "", ""]
+        assert [row.text for row in rows if isinstance(row, _Value)] == ["", "", "", ""]
 
     def test_the_world_and_who_is_in_the_scene_are_counted(self) -> None:
         record = {
             "world": {"Days left": "Three", "Weather": "Rain"},
-            "stage": {"characters": ["Ilse", "Mara", "unknown"]},
+            "characters": {"Ilse": {}, "Mara": {}, "the guard": {}},
         }
         _, world, cast = [row for row in _rows(state(record), None) if isinstance(row, _Head)]
         assert (world.count, cast.count) == (2, 3)
 
     def test_each_character_is_a_row_over_their_own_trackers(self) -> None:
-        record = {
-            "stage": {"characters": ["Ilse", "Mara"]},
-            "characters": {"Ilse": {"Health": "Bruised", "Mood": "Wary"}, "Tomas": {}},
-        }
+        record = {"characters": {"Ilse": {"Health": "Bruised", "Mood": "Wary"}, "Mara": {}}}
         rows = _rows(state(record), None)
         at = next(i for i, row in enumerate(rows) if row == _Character("Ilse"))
         ilse = rows[at + 1 : at + 3]
@@ -62,9 +62,12 @@ class TestRows:
             ("characters", "Ilse", "Mood"),
         ]
         assert all(row.indent > 0 for row in ilse if isinstance(row, _Value))
+        # one with no items is in the scene all the same
         assert rows[at + 3] == _Character("Mara")
-        # one off stage is not in the scene
-        assert _Character("Tomas") not in rows
+
+    def test_a_stage_list_left_by_an_older_record_puts_nobody_in_the_scene(self) -> None:
+        rows = _rows(state({"stage": {"characters": ["Ilse"]}}), None)
+        assert not any(isinstance(row, _Character) for row in rows)
 
     def test_a_world_tracker_is_a_value_by_its_item(self) -> None:
         rows = _rows(state({"world": {"Days left": "Three"}}), None)
@@ -101,9 +104,15 @@ class TestRows:
         # with no state before, nothing is marked
         assert not any(row.is_changed for row in values(_rows(now, None)).values())
 
-    def test_a_day_is_its_number_as_the_record_holds_it(self) -> None:
-        rows = values(_rows(state({"setting": {"day": 12}}), None))
-        assert "12" in rows[("setting", "day")].text
+    def test_the_day_is_the_days_passed_and_one(self) -> None:
+        rows = values(_rows(state({"setting": {"days_passed": 11}}), None))
+        assert "12" in rows[("setting", "days_passed")].text
+        start = values(_rows(state({"setting": {"days_passed": 0}}), None))
+        assert "1" in start[("setting", "days_passed")].text
+
+    def test_the_date_is_shown_as_the_record_holds_it(self) -> None:
+        rows = values(_rows(state({"setting": {"date": "early summer"}}), None))
+        assert rows[("setting", "date")].text == "early summer"
 
 
 class TestLaid:
@@ -118,16 +127,23 @@ class TestLaid:
 
 
 class TestTypedValue:
-    def test_the_day_is_its_number(self) -> None:
-        assert _typed_value(("setting", "day"), "Day 4") == 4
-        assert _typed_value(("setting", "day"), "12") == 12
+    def test_the_day_typed_is_written_as_the_days_passed_before_it(self) -> None:
+        assert _typed_value(("setting", "days_passed"), "Day 4") == 3
+        assert _typed_value(("setting", "days_passed"), "12") == 11
+
+    def test_day_one_or_less_is_no_day_passed(self) -> None:
+        assert _typed_value(("setting", "days_passed"), "Day 1") == 0
+        assert _typed_value(("setting", "days_passed"), "0") == 0
 
     def test_a_day_typed_with_several_numbers_is_its_first_as_the_page_writes_it(self) -> None:
         # both frontends write the same patch for what the author typed
-        assert _typed_value(("setting", "day"), "Day 4 of 10") == 4
+        assert _typed_value(("setting", "days_passed"), "Day 4 of 10") == 3
 
     def test_a_day_typed_without_a_number_is_written_as_typed(self) -> None:
-        assert _typed_value(("setting", "day"), "the next one") == "the next one"
+        assert _typed_value(("setting", "days_passed"), "the next one") == "the next one"
+
+    def test_a_date_is_written_as_typed(self) -> None:
+        assert _typed_value(("setting", "date"), "12 March 1888") == "12 March 1888"
 
     def test_every_other_value_is_written_as_typed(self) -> None:
         assert _typed_value(("setting", "time"), "4 bells") == "4 bells"

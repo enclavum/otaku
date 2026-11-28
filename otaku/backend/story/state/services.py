@@ -57,6 +57,7 @@ _ANSWERED_REPORTS = {
     SupervisorStatus.NOTHING_PLAYED: "Nothing was played since the state was last tracked.",
     SupervisorStatus.NO_ROOM: "The question no longer fits the context; nothing was stored.",
     SupervisorStatus.NOT_LOADED: "The supervisor's model is not loaded; nothing was stored.",
+    SupervisorStatus.NOT_FOUND: "The supervisor's model is not found; nothing was stored.",
     SupervisorStatus.CANCELLED: "The supervisor gave way; nothing was stored.",
     SupervisorStatus.FAILED: "The supervisor's call failed; nothing was stored.",
 }
@@ -65,6 +66,7 @@ _REPORTS = {
     SupervisorStatus.NOTHING_PLAYED: "Nothing was played since the state was last tracked.",
     SupervisorStatus.NO_ROOM: "The question does not fit the context; nothing was stored.",
     SupervisorStatus.NOT_LOADED: "The supervisor's model is not loaded; nothing was stored.",
+    SupervisorStatus.NOT_FOUND: "The supervisor's model is not found; nothing was stored.",
     SupervisorStatus.CANCELLED: "Cancelled; nothing was stored.",
     SupervisorStatus.FAILED: "The supervisor's call failed; nothing was stored.",
 }

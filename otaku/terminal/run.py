@@ -236,7 +236,8 @@ def _run(app: App, terminated: threading.Event) -> None:
             prefix = PROMPT_CONTINUATION
         elif is_story_mode and not carry.command_paragraph:
             prefix = ""  # PROTOTYPE: the canvas is one text, no prompt marker in it
-        elif api.app.get().on_cloud:
+        elif chat.story.is_on_cloud if chat.story is not None else api.app.get().on_cloud:
+            # the story's own, its supervisor's model among its roles
             prefix = CLOUD_PROMPT_PREFIX
         else:
             prefix = PROMPT_PREFIX
