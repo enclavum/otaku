@@ -325,7 +325,7 @@ in classes, so a stylesheet can name it the same way the scripts do.
 | `data-kind="writing"` / `"dictation"` / `"settings"` | `.otk-panel__body--models` | the model picker: the kind of model the pressed role (`.otk-inuse__role[aria-pressed="true"]`) asks — writing, the extractor's and the supervisor's all `"writing"` — or Settings, where every provider's url and key (`.otk-psets`) stand in the models' place |
 | `data-searching="true"` | `.otk-models` | a search is typed: every provider's models of the kind, each provider's under its heading (`.otk-hits__head`), and under them who has not answered yet (`.otk-still`) |
 | `data-detail-open` / `data-page="models"` | `.otk-panel__body--models` | on a narrow window, the model's detail stands as a page over the lists, its way back (`.otk-detail__back`) at its top; on a phone, a provider's models stand as a page after the providers |
-| `.otk-dot--load` / `.otk-dot--down` | `.otk-dot` | a provider still being asked, blinking; one that did not answer, a square in the danger ink |
+| `.otk-dot--load` | `.otk-dot` | a provider still being asked, blinking |
 | `.is-offline` | `.otk-app` | the server stopped answering |
 | `.is-loaded` / `.is-dim` | `.otk-row` | a model resident in memory, or not |
 | `.is-recording` | `.otk-mic-btn` | listening, until the next click, Enter or Esc; its capsule (`.otk-mic-btn__capsule`) filled in |

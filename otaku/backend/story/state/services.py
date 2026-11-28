@@ -32,12 +32,12 @@ from otaku.agents.supervisor.job import (
     SupervisorResult,
     SupervisorStatus,
 )
+from otaku.agents.supervisor.schema import outline
 from otaku.agents.supervisor.state import (
     QUESTION,
     apply_overrides,
+    in_scene,
     merge_overrides,
-    on_stage,
-    outline,
 )
 from otaku.backend.app.core.services import App
 from otaku.backend.errors import NO_SUCH_MESSAGE, NO_SUCH_STORY, Conflict, Invalid, NotFound
@@ -158,7 +158,7 @@ def get_portraits(
         portrait = card.portraits[0] if card is not None and card.portraits else None
         for name in (character.name, *character.aliases):
             linked.setdefault(name.casefold(), portrait)
-    return {name: linked.get(name.casefold()) for name in on_stage(record)}
+    return {name: linked.get(name.casefold()) for name in in_scene(record)}
 
 
 def update_overrides(

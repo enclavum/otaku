@@ -130,20 +130,26 @@ class Prompts:
     # the entries' first-person voice.
     journal_history_prompt: str = template("journal_history_prompt", "name", "entries")
     # What the supervisor is asked after a reply (`agents.supervisor`), after
-    # the story as the play sent it: the state as last tracked, the messages
-    # since, and the rules — the split mark `{{*new_messages}}` where those
-    # messages go, as turns of their own, the text around it injected.
+    # the story as the play sent it: the names to call characters by (`cast`),
+    # the state as last tracked, the messages since, and the rules — the split
+    # mark `{{*new_messages}}` where those messages go, as turns of their own,
+    # the text around it injected.
     supervisor_full_prompt: str = template(
-        "supervisor_full_prompt", "current_state", "new_messages"
+        "supervisor_full_prompt", "current_state", "new_messages", optional=("cast",)
     )
     # What the supervisor is asked in a request of its own, the story's last
-    # messages alone: the few messages before the state (`earlier_messages`,
-    # empty at the story's start), the state as last tracked, those since,
-    # and the rules — the split marks `{{*earlier_messages}}` and `{{*new_messages}}`
-    # where those messages go, as turns of their own, the text around them
-    # injected.
+    # messages alone: the story's premise (`premise`, without the injections
+    # beside it in the play's system message), the few messages before the
+    # state (`preceding_messages`, empty at the story's start), the names to
+    # call characters by (`cast`),
+    # the state as last tracked, those since, and the rules — the split marks
+    # `{{*preceding_messages}}` and `{{*new_messages}}` where those messages
+    # go, as turns of their own, the text around them injected.
     supervisor_tail_prompt: str = template(
-        "supervisor_tail_prompt", "current_state", "new_messages", optional=("earlier_messages",)
+        "supervisor_tail_prompt",
+        "current_state",
+        "new_messages",
+        optional=("premise", "preceding_messages", "cast"),
     )
     # The rules, a part of the supervisor's prompts rather than one of its own,
     # each including it (`{{> supervisor_rules}}`): what to report of the
@@ -159,14 +165,15 @@ class Prompts:
         "response_json",
         optional=("world_trackers", "character_trackers", "tracked", "cast"),
     )
-    # The state the supervisor tracked, framed for the narrator after the reply
-    # it tracked: `{{state}}` what of its record the narrator is told, and the
-    # same listed as facts — `{{scene_facts}}` the scene's and the world's,
-    # `{{character_facts}}` each character's — for `{{#each}}` to walk;
+    # The state the supervisor tracked, framed for the narrator before the
+    # reader's newest line: `{{state}}` what of its record the narrator is told,
+    # and the same listed as facts — `{{scene_facts}}` the setting's,
+    # `{{world_facts}}` the world's items, `{{character_facts}}` every
+    # character on stage with their items — for `{{#each}}` to walk;
     # `{{tracked}}` as the rules have it; empty, it is not sent.
     state_framing: str = template(
         "state_framing",
-        optional=("state", "tracked", "scene_facts", "character_facts"),
+        optional=("state", "tracked", "scene_facts", "world_facts", "character_facts"),
     )
     # A library card written from its pictures, every one riding the request;
     # `{{name}}` the card's name, empty while it has none of its own yet, and

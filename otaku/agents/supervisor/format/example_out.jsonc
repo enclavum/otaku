@@ -1,20 +1,23 @@
 {
-  "setting": {  // what has changed in the scene overall, in a few words; leave out what did not change
-    "new_day": false  // whether a new day has begun since this state — after a night, or a skip in time
+  "setting": {  // where and when the scene is happening
+    "time": "morning",  // current time of the day, e.g. morning, day, evening or night
+    "days_rolled_over": 1  // the number of days rolled over: if a new day has begun (after a night, or a skip in time) - put 1; in case of a large skip in time, e.g. a week has passed - put the number of days
   },
-  "stage": {  // leave out what did not change
-    "joined": ["Tomas"]  // who has joined, each by name — or "unknown" for anyone not named yet; one named at last joins by name
+  "stage": {  // who is in the scene now
+    "joined": ["Tomas"]  // if anyone has joined the scene - specify all names
   },
-  "characters": {  // how each item stands now for each character on stage, never "unknown", in a few words; leave out what did not change
+  "conversation": {  // if there was a conversation in the story continuation, provide its details
+    "spoke": "Ilse",  // who spoke last, only one name
+    "addressed": "Mara",  // who was addressed last, only one name
+    "next": "Tomas",  // who is most likely to speak next, only one name
+    "intervene": "Mara"  // if you think anyone is going to intervene - specify only one name
+  },
+  "world": {  // value of each item, e.g. weather: cloudy
+    "Days until the ritual": "2"
+  },
+  "characters": {  // characters' properties
     "Mara": {
       "Trust": "Starting to trust Ilse"
     }
-  },
-  "conversation": {  // in the new messages, each a character as the stage names them; any field may be empty
-    "spoke": "Ilse",  // who spoke last
-    "addressed": "Mara",  // who was addressed last
-    "next": "Tomas",  // the one character most likely to speak next
-    "intervene": "Mara"  // the one character most likely to intervene, if anyone
-  },
-  "question": ""  // one question to the author where an important detail is unclear; else empty
+  }
 }

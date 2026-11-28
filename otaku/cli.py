@@ -62,7 +62,7 @@ class _DeclaredOrderGroup(_EnrichHelpText, click.Group):
 )
 @click.pass_context
 def main(ctx: click.Context) -> None:
-    """A roleplay app."""
+    """AI roleplay app."""
     if sys.platform == "win32":
         # A pipe or a file there takes the ANSI codepage, which has no `→`
         # or `…`; a console is UTF-8 already. Python 3.15 does this itself.

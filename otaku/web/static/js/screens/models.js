@@ -268,13 +268,14 @@ function markProvider(state, id) {
   }
 }
 
-/** Where a provider stands, as its row and its settings say it: answering,
-    where it runs; not set up; still being asked; or not answering. */
+/** Where a provider stands, as its row and its settings say it: connected;
+    not set up; still being asked; or not connected, its lamp the hollow
+    one of a provider not set up. */
 function statusOf(state, provider) {
-  if (provider.connected) return { dot: "", words: whereItRuns(provider) };
+  if (provider.connected) return { dot: "", words: "connected" };
   if (!provider.configured) return { dot: "otk-dot--off", words: "not set up" };
   if (!provider.asked && !state.panel.isCloudAsked) return { dot: "otk-dot--load", words: "loading" };
-  return { dot: "otk-dot--down", words: "not answering" };
+  return { dot: "otk-dot--off", words: "not connected" };
 }
 
 // ---------- the models ----------
@@ -604,7 +605,7 @@ function providerSettings(state, provider) {
   section.dataset.provider = provider.id;
   const status = statusOf(state, provider);
   const head = element("div", "otk-pset__head");
-  const standing = span(status.dot === "otk-dot--down" ? "otk-pset__status otk-pset__status--down" : "otk-pset__status");
+  const standing = span("otk-pset__status");
   const models = provider.models.length;
   standing.append(
     element("span", `otk-dot otk-dot--sm ${status.dot}`.trim()),

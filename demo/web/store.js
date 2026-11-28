@@ -1459,10 +1459,10 @@ export function stopReview(id) {
    story, so the product's answer, copied (`agents.supervisor.state.outline`,
    over `agents/supervisor/format/schema.json`). */
 const OUTLINE = {
-  setting: ["place", "new_day", "day", "time"],
-  stage: ["characters", "left", "joined"],
+  setting: ["place", "date", "time", "days_passed", "days_rolled_over"],
   world: [],
   characters: [],
+  stage: ["left", "joined", "renamed"],
   conversation: ["spoke", "addressed", "next", "intervene"],
   question: null,
 };

@@ -1,18 +1,37 @@
-You act as the story state tracker. Track what the story's newest messages change in its state.
+((OOC: You act as a story state tracker. You don't have access to the whole story, but you have:
 
-{{#if earlier_messages}}
-The story's last messages:
+{{#if premise}}- the story's premise,{{/if}}
+{{#if preceding_messages}}- the preceding messages,{{/if}}
+{{#if cast}}- the character list,{{/if}}
+- the story state{{#if preceding_messages}} after the preceding messages{{/if}} (as JSON),
+- the story continuation.
 
-{{*earlier_messages}}
+{{#if premise}}
+The story's premise:
+
+{{premise}}
 
 {{/if}}
-The story's state at this point (as JSON):
+{{#if preceding_messages}}
+Preceding messages:))
+
+{{*preceding_messages}}
+
+((OOC: {{/if}}Your task is to track what the continuation changes in the state and/or what events (characters
+leaving, joining, speaking, etc.) happened in the continuation - see the rules below.
+
+{{#if cast}}
+The characters in the story, to name them if they join:
+{{#each cast}}
+- {{this}}
+{{/each}}
+
+{{/if}}
+The current state:
 {{current_state}}
 
-The story continued:
+The story continued:))
 
 {{*new_messages}}
-
-Now reply with the updated state. Rules:
 
 {{> supervisor_rules}}

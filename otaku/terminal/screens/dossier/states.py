@@ -400,7 +400,7 @@ def state_table(
 
 
 def _spaced(name: str) -> str:
-    """A schema's name as the table reads it: `new_day` as "new day"."""
+    """A schema's name as the table reads it: `days_passed` as "days passed"."""
     return name.replace("_", " ")
 
 

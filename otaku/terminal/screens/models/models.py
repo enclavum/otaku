@@ -33,7 +33,9 @@ _ROW_PREFIX = 4
 # tells the row.
 _MIN_NAME = 8
 
-_MARK_GAP = 4
+# The columns between the marks and the size column: every row's marks end
+# in one column, a size like "15.6 GB" standing two from them.
+_MARK_GAP = 1
 
 _SIZE_COL = 8
 
@@ -110,9 +112,12 @@ class ModelList(ModelPickerBase):
         sizes = ["" if e.cloud else format_size(e.size_bytes) for e in rows]
         labels: list[str] = []
         for i, entry in enumerate(rows):
-            # The marks sit `_MARK_GAP` before the size's own text, so what
-            # they take from the name is whatever overflows the size column.
-            marked = sizes[i] if not marks[i] else marks[i] + " " * _MARK_GAP + sizes[i]
+            # The marks sit `_MARK_GAP` before the size column, the size
+            # right-aligned in it, so they end in one column whatever the
+            # size's length; what they take from the name is what they add.
+            marked = (
+                sizes[i] if not marks[i] else marks[i] + " " * _MARK_GAP + sizes[i].rjust(_SIZE_COL)
+            )
             room = self._name_width() - max(0, len(marked) - _SIZE_COL)
             if marks[i] and room < min(len(entry.model), _MIN_NAME):
                 marked, room = sizes[i], self._name_width()

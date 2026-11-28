@@ -1,116 +1,113 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$comment": "The supervisor's state at a message, the whole of it, as the states table stores it. A section's `title` is what a frontend calls it, never sent to an engine. Two keywords are otaku's own. `scope`: `in`, included in the current state for the supervisor run; `out`, requested in the supervisor's output; `prompt`, the output is additionally included in the play context. `request`: for a field we request (`out`, `prompt`), whether we request the delta against what stands or the full state (`delta`, `full`). A key without them takes its section's. The code makes a key requested in full required and one requesting the delta optional, left out where nothing changed — but a text the record holds empty, asked in full until it is given — a section required while a key of its is, no other key allowed, and adds the trackers' properties each call: world's one per item the author listed, characters' one per character on stage, each holding the author's character items; One not named yet is `unknown`, never tracked nor renamed: a label would change from one review to the next, and neither a number nor a rename tells two of them apart for the next review; one named at last joins by name. On an empty stage it asks for stage.characters in full instead of who left or joined. It corrects setting.day: a first state's as counted (1 where none is), then never back, on by at least one where setting.new_day says a new day has begun — further where the count says so — and where it stood otherwise. The four examples beside this file show the shapes, each key with its description in a comment — example_in.jsonc a record as current_state shows it, example_out.jsonc a response, example_full.jsonc the record it makes, example_prompt.jsonc what the play is told of it — and change with it.",
+  "$comment": "The supervisor's state at a message, as the states table stores it. Each top-level object is a section; its `title` is what a frontend calls it. One keyword is otaku's own, `scope`, a key's own or its section's: `in`, shown to the supervisor; `out`, asked for in its reply; `prompt`, told to the narrator. Neither is sent to an engine. What the code adds or decides — the trackers' keys, the required keys, the merge, the days and the date — is `state.py`'s. The four examples beside this file (in, out, full, prompt) show the shapes and change with it.",
   "type": "object",
   "properties": {
     "setting": {
       "type": "object",
       "title": "Place and time",
-      "description": "what has changed in the scene overall, in a few words; leave out what did not change",
+      "description": "where and when the scene is happening",
       "scope": ["in", "out", "prompt"],
-      "request": "delta",
       "properties": {
         "place": {
           "type": "string",
-          "description": "if the story has moved to a new place, provide its name",
+          "description": "the place name",
           "scope": ["in", "out", "prompt"]
         },
-        "new_day": {
-          "type": "boolean",
-          "description": "whether a new day has begun since this state — after a night, or a skip in time",
-          "scope": ["out"],
-          "request": "full"
-        },
-        "day": {
-          "type": "integer",
-          "description": "the story's day by your count, its first day 1 — give it only where a new day has begun",
-          "scope": ["in", "out"]
+        "date": {
+          "type": "string",
+          "description": "current date, exact if known, otherwise your best approximate guess",
+          "scope": ["in", "out", "prompt"]
         },
         "time": {
           "type": "string",
-          "description": "the time of day now, roughly — morning, day, evening or night, say — if it changed",
+          "description": "current time of the day, e.g. morning, day, evening or night",
           "scope": ["in", "out", "prompt"]
-        }
-      }
-    },
-    "stage": {
-      "type": "object",
-      "title": "Characters on stage",
-      "description": "leave out what did not change",
-      "scope": ["in", "out", "prompt"],
-      "properties": {
-        "characters": {
-          "type": "array",
-          "items": {"type": "string"},
-          "description": "who is in the scene, each by name — or \"unknown\" for anyone not named yet",
-          "scope": ["in", "prompt"]
         },
-        "left": {
-          "type": "array",
-          "items": {"type": "string"},
-          "description": "who has left — \"unknown\" too, once everyone on stage has a name",
-          "scope": ["out"],
-          "request": "delta"
+        "days_passed": {
+          "type": "integer",
+          "description": "the number of days passed since the story began",
+          "scope": []
         },
-        "joined": {
-          "type": "array",
-          "items": {"type": "string"},
-          "description": "who has joined, each by name — or \"unknown\" for anyone not named yet; one named at last joins by name",
-          "scope": ["out"],
-          "request": "delta"
+        "days_rolled_over": {
+          "type": "integer",
+          "description": "the number of days rolled over: if a new day has begun (after a night, or a skip in time) - put 1; in case of a large skip in time, e.g. a week has passed - put the number of days",
+          "scope": ["out"]
         }
       }
     },
     "world": {
       "type": "object",
       "title": "World trackers",
-      "description": "how each item stands now, in a few words; leave out the items that did not change",
+      "description": "value of each item, e.g. weather: cloudy",
       "scope": ["in", "out", "prompt"],
-      "request": "delta",
       "properties": {}
     },
     "characters": {
       "type": "object",
-      "title": "Character trackers",
-      "description": "how each item stands now for each character on stage, never \"unknown\", in a few words; leave out what did not change",
+      "title": "Characters in the scene and their properties",
+      "description": "characters' properties",
       "scope": ["in", "out", "prompt"],
-      "request": "delta",
       "properties": {}
+    },
+    "stage": {
+      "type": "object",
+      "title": "Characters on stage",
+      "description": "who is in the scene now",
+      "scope": ["in", "out", "prompt"],
+      "properties": {
+        "left": {
+          "type": "array",
+          "items": {"type": "string"},
+          "description": "if anyone has left the scene - specify all names",
+          "scope": ["out"]
+        },
+        "joined": {
+          "type": "array",
+          "items": {"type": "string"},
+          "description": "if anyone has joined the scene - specify all names",
+          "scope": ["out"]
+        },
+        "renamed": {
+          "type": "object",
+          "additionalProperties": {"type": "string"},
+          "description": "if a character's name has been revealed - their name, under the description they had",
+          "scope": ["out"]
+        }
+      }
     },
     "conversation": {
       "type": "object",
       "title": "Conversation flow",
-      "description": "in the new messages, each a character as the stage names them; any field may be empty",
+      "description": "if there was a conversation in the story continuation, provide its details",
       "scope": ["out"],
-      "request": "full",
       "properties": {
         "spoke": {
           "type": "string",
-          "description": "who spoke last",
+          "description": "who spoke last, only one name",
           "scope": ["out"]
         },
         "addressed": {
           "type": "string",
-          "description": "who was addressed last",
+          "description": "who was addressed last, only one name",
           "scope": ["out"]
         },
         "next": {
           "type": "string",
-          "description": "the one character most likely to speak next",
+          "description": "who is most likely to speak next, only one name",
           "scope": ["out"]
         },
         "intervene": {
           "type": "string",
-          "description": "the one character most likely to intervene, if anyone",
+          "description": "if you think anyone is going to intervene - specify only one name",
           "scope": ["out"]
         }
       }
     },
     "question": {
       "type": "string",
-      "description": "one question to the author where an important detail is unclear; else empty",
-      "scope": ["out"],
-      "request": "full"
+      "description": "question to clarify the story, only if something is not clear enough",
+      "scope": ["out"]
     }
   }
 }

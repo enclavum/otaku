@@ -1,11 +1,21 @@
-{{#if scene_facts || character_facts}}
-((OOC:
-{{~#if scene_facts}} Consider the current scene facts while generating the response:
-{{~#each scene_facts}} {{@key}}: {{this}}{{#unless @last}},{{/unless}}{{/each}}.
-{{~/if}}
-{{~#if character_facts}} Current character facts:
-{{~#each character_facts}} {{@key}}:
-{{~#each this}} {{@key}}: {{this}}{{#unless @last}},{{/unless}}{{/each}}
-{{~#unless @last}};{{/unless}}{{/each}}.
-{{~/if}}))
-{{~/if}}
+{{#if scene_facts || world_facts || character_facts}}
+((OOC: Current story facts:
+{{#if scene_facts || world_facts}}
+
+Scene:
+{{#each scene_facts}}
+- {{@key}}: {{this}}
+{{/each}}
+{{#each world_facts}}
+- {{@key}}: {{this}}
+{{/each}}
+{{/if}}
+{{#if character_facts}}
+
+Characters present:
+{{#each character_facts}}
+- {{@key}}{{#if this}} ({{#each this}}{{@key}}: {{this}}{{#unless @last}}; {{/unless}}{{/each}}){{/if}}
+{{/each}}
+{{/if}}
+))
+{{/if}}

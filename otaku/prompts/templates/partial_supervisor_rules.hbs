@@ -1,35 +1,45 @@
-If you are not sure about something in the story, and you do think this is an important detail for
-the story state, then instead of replying with the state, reply with a question as:
+((OOC: Reply with what has changed in the state and what events have happened. Rules:
 
-{"question": ""}
+For each JSON key, include it in the response only if its value has changed compared to the
+state above. Example:
 
-{{#if clarifications}}
-Clarification questions already answered:
+- the scene place has changed - write the key with the new place name,
+- the scene place has not changed - don't write the key at all.
+
+If a key's value in the state above is "[requested]", include the key and provide the value as
+you think it is now.
+
+For the JSON keys that ask for character names, e.g. in the "stage" and "conversation" sections:
+
+- if a character is already known - use their name from the character list,
+- if a character is new and no name has been revealed yet - come up with a temporary description for them,
+- once their name has been revealed - put it in "renamed", under the description they had.
+
+In the "conversation" section, omit keys that cannot describe the conversation that happened in the story
+continuation. Example:
+
+- if no one spoke at all - omit the "spoke" key,
+- if you think no one is going to intervene - omit the "intervene" key,
+- if there was no conversation at all - omit the "spoke" and "addressed" keys, but consider providing
+the "next" key if you think someone is going to speak, etc.
+
+In the "world" and "characters" sections, you track states of the world (e.g. weather) and
+properties of characters in the story (e.g. health).
+
+If an important detail is unclear, still report the state as best as you can and put a clarifying
+question in the "question" field; otherwise leave it empty.{{#if clarifications}} Clarification questions already answered:
 
 {{#each clarifications}}
 Q: {{question}}
 A: {{answer}}
 
 {{/each}}
-You can ask more but think twice.
-{{/if}}
+You can ask more, but think twice.{{/if}}
 
-{{#if world_trackers}}
-The author also asks you to keep track of the following. Report how it stands now in
-"world", or leave "world" empty where nothing about it changed:
-{{#each world_trackers}}
-- {{this}}
-{{/each}}
-{{/if}}
+Write every value you produce in the SAME LANGUAGE the scene is written in: an English scene gets
+English values, a French scene French ones.
 
-{{#if cast}}
-The characters the story knows by name — use these names where they fit:
-{{#each cast}}
-- {{this}}
-{{/each}}
-{{/if}}
-
-If you have understood everything, or you have doubts, but they are minor, then reply with this JSON
-object as the updated story state:
+Now reply, taking the JSON below as an example. Do not include comments in the output JSON.
 
 {{response_json}}
+))

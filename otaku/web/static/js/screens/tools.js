@@ -87,9 +87,13 @@ const _BOLD = {
 
 /* The last place in the request, after the reader's newest message:
    where no setting here may go, drawn on the rulers and the ladder as
-   such — the supervisor's state rides there, on the ladder while the
-   supervisor is on. */
+   such. */
 const _LAST = 0;
+
+/* Where the supervisor's state rides, before the reader's newest message,
+   on the ladder while the supervisor is on — the backend's place for it
+   (`StorySettingSupervisor.injection`), copied. */
+const _STATE_PLACE = 1;
 
 /* The texts the tab draws beside a reminder's: lists of items parted by
    commas — the supervisor's two trackers — each under the page's own
@@ -155,7 +159,9 @@ async function build(view, pane, tabNote, tab, isDrawn, target) {
      the reader's messages counted from the end, the deepest first —
      every place a setting here may take — and last, where none of them
      may go. */
-  const numbered = [...new Set(drawn.flatMap((setting) => setting.allowed_positions.filter(Number.isInteger)))];
+  const numbered = [
+    ...new Set([_STATE_PLACE, ...drawn.flatMap((setting) => setting.allowed_positions.filter(Number.isInteger))]),
+  ];
   numbered.sort((a, b) => b - a);
   const places = ["system", ...numbered, _LAST];
   const chosen = drawn.some((setting) => setting.name === target) ? target : (drawn[0]?.name ?? null);
@@ -412,13 +418,13 @@ function markCell(cell, isCurrent) {
 /** The request top to bottom, the system message to the last of the
     reader's messages: each setting a chip on the rung it is sent at, an
     off one dotted, keeping its place; the one picked marked; and on the
-    last rung, while the supervisor is on, its state — not a setting of
-    this tab, so a label rather than a button. */
+    rung it rides at, while the supervisor is on, its state — not a
+    setting of this tab, so a label rather than a button. */
 function drawLadder(shown) {
   const placed = shown.drawn.filter((setting) => setting.position !== null);
   const rungs = shown.places.map((place) => {
     const here = placed.filter((setting) => setting.position === place);
-    const isStateHere = place === _LAST && shown.isSupervisorOn;
+    const isStateHere = place === _STATE_PLACE && shown.isSupervisorOn;
     const rung = element(
       "div",
       here.length || isStateHere ? "otk-toolladder__rung" : "otk-toolladder__rung otk-toolladder__rung--empty",

@@ -56,6 +56,10 @@ updates this file in the same commit.
 - A review sends the record as it stood and the messages since. The
   model answers with an update, and the update applied gives the new
   record.
+- An update reports a key the record shows as a change, leaving it out
+  where nothing changed; a value the record has never held is shown as
+  "[requested]", for the update to give. The days rolled over are the
+  update's; the days passed are the record's, counted from them.
 - A review may ask the author one question; the author's answer asks for
   the review again.
 - The author's edits of a state are its overrides, laid on its record

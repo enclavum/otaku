@@ -173,7 +173,7 @@ function draw(state, previous) {
   const record = state.record;
   const setting = record.setting ?? {};
   place.textContent = text(setting.place) || BLANK;
-  when.textContent = [dayText(setting.day), capitalized(text(setting.time))].filter(Boolean).join(" · ") || BLANK;
+  when.textContent = [dayText(setting.days_passed), capitalized(text(setting.time))].filter(Boolean).join(" · ") || BLANK;
   // the full state first, every section of it whatever the story follows:
   // the scene is where the line's facts are edited
   sheet.replaceChildren(sceneSection(state, previous), worldSection(state, previous), castSection(state, previous));
@@ -200,11 +200,11 @@ function sceneSection({ record, overrides }, previous) {
   unit.dataset.svEdit = "";
   $(".otk-sv__sechead", unit).append(verbs());
   const value = (key) => [record.setting?.[key], previous?.record.setting?.[key], overrides.setting?.[key]];
-  const [day, wasDay, setDay] = value("day");
+  const [day, wasDay, setDay] = value("days_passed");
   const [time, wasTime, setTime] = value("time");
   const pair = element("div", "otk-sv__pair");
   pair.append(
-    item(["setting", "day"], "day", dayText(day), previous ? dayText(wasDay) : null, setDay !== undefined),
+    item(["setting", "days_passed"], "day", dayText(day), previous ? dayText(wasDay) : null, setDay !== undefined),
     item(["setting", "time"], "time", text(time), previous ? text(wasTime) : null, setTime !== undefined, {
       display: capitalized(text(time)),
     }),
@@ -504,12 +504,13 @@ function laid(overrides, [key, ...rest], value) {
   return { ...overrides, [key]: laid(overrides[key] ?? {}, rest, value) };
 }
 
-/** What a typed value is written as: the day its number where it holds
-    one, every other value as typed. */
+/** What a typed value is written as: the day, by its first number where
+    it holds one, as the days passed before it; every other value as typed
+    — as the terminal writes it (`screens.state._typed_value`). */
 function valueOf(path, typed) {
-  if (path.join(".") !== "setting.day") return typed;
+  if (path.join(".") !== "setting.days_passed") return typed;
   const number = typed.match(/\d+/);
-  return number ? Number(number[0]) : typed;
+  return number ? Math.max(Number(number[0]) - 1, 0) : typed;
 }
 
 /** The sheet unfolded out of the line's rule both ways — its top edge
@@ -595,9 +596,11 @@ function fit() {
 
 // ---------- reading a record ----------
 
+/** Who is in the record's scene: its characters section's keys — as the
+    backend reads them (`agents.supervisor.state.in_scene`). */
 function onStage(record) {
-  const names = record?.stage?.characters;
-  return Array.isArray(names) ? names.filter((name) => typeof name === "string") : [];
+  const characters = record?.characters;
+  return characters && typeof characters === "object" ? Object.keys(characters) : [];
 }
 
 function text(value) {
@@ -606,4 +609,6 @@ function text(value) {
   return "";
 }
 
-const dayText = (day) => (typeof day === "number" && day > 0 ? `Day ${day}` : text(day));
+/** The story's day as the days passed since it began count it — as the
+    terminal draws it (`screens.state._day_text`). */
+const dayText = (passed) => (typeof passed === "number" && passed >= 0 ? `Day ${passed + 1}` : text(passed));

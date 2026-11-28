@@ -31,7 +31,9 @@ class SupervisorJob:
     with the author's answers carries them (`clarifications`), every one
     asked over the same messages. The names the story knows by then, for
     the review to choose from with whoever is on stage (`known_names`):
-    its cards' characters and the player each was brought in for. Last,
+    its cards' characters and the player each was brought in for. The
+    story's premise, for a review reading its last messages
+    (`SupervisorMode.TAIL`), which carries no request of the play's. Last,
     what the review runs under."""
 
     provider: str
@@ -41,6 +43,7 @@ class SupervisorJob:
     messages: Sequence[Message]
     past_prompt: AssembledPrompt | None
     known_names: tuple[str, ...] = ()
+    premise: str = ""
     context_in_force: int | None
     clarifications: tuple[SupervisorClarification, ...] = ()
     settings: SupervisorSettings

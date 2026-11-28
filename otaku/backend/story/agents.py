@@ -581,8 +581,9 @@ class AgentOrchestrator:
         they stand. The review reads the story as `mode` says, else as
         `_supervisor_mode` decides: the whole of it over `play_request`, on
         `turn_model`; its last messages on the story's own model where it
-        has one, else on `turn_model` — each at its model's thinking level,
-        and held to the turn's window on `turn_model`. None where the
+        has one, else on `turn_model`, with the story's premise — each at
+        its model's thinking level, and held to the turn's window on
+        `turn_model`. None where the
         story's supervisor is off, and for a review of the whole story with
         no request to go on from."""
         app = self._app
@@ -603,6 +604,7 @@ class AgentOrchestrator:
             messages=tuple(chain),
             past_prompt=play_request if is_full_mode else None,
             known_names=self._known_names(story_id, chain),
+            premise="" if is_full_mode else app._store.stories.get_system(story_id),
             context_in_force=(
                 assembler.context_in_force(context_window, context_limit)
                 if context_window and supervisor_model == turn_model

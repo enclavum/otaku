@@ -26,12 +26,12 @@ from enum import Enum
 from pathlib import Path
 from typing import Any, ClassVar, Self
 
+from otaku.agents.supervisor.schema import section_title
 from otaku.agents.supervisor.state import (
     StoryStateConfig,
     apply_overrides,
     facts_of,
     scope_prompt,
-    section_title,
     sections,
 )
 from otaku.backend.app.core.services import App
@@ -71,7 +71,7 @@ _REMINDER_POSITIONS: tuple[InjectionPosition, ...] = tuple(
 )
 _TOOL_POSITIONS: tuple[InjectionPosition, ...] = (InjectionPosition(), *_REMINDER_POSITIONS)
 # How many replies back the supervisor's state may stand to be injected
-# after the reader's newest line: the one that line answers, else the one
+# before the reader's newest line: the one that line answers, else the one
 # before it, else the one before that, and no older.
 _MAX_STATE_LOOK_BACK = 3
 # What parts the author's items in a tracker's text: a comma, or a line
@@ -618,13 +618,13 @@ class StorySettingSupervisor(StorySetting):
 
     def injection(self, store: Store, template: str, chain: Sequence[Message]) -> Injection | None:
         """The state the supervisor tracked, as a request over `chain`
-        carries it: after the reader's newest line, at depth 0 — the state
+        carries it: before the reader's newest line, at depth 1 — the state
         of the reply that line answers where it has one, else of the reply
         before, up to `_MAX_STATE_LOOK_BACK` replies; none where none of
         them has one. Only
         while the story has a supervisor, and only what of the record rides
         the request (`scope_prompt`) — as it is (`state`), and listed as
-        the scene's facts and each character's (`facts_of`): none where
+        the scene's facts, the world's and each character's (`facts_of`): none where
         nothing does, and an empty `template` sends nothing."""
         if not self.enabled:
             return None
@@ -636,15 +636,16 @@ class StorySettingSupervisor(StorySetting):
                 told = scope_prompt(apply_overrides(state.record, state.overrides), config)
                 if not told:
                     return None
-                scene_facts, character_facts = facts_of(told)
+                facts = facts_of(told)
                 text = render(
                     template,
                     state=told,
                     tracked=config.tracked,
-                    scene_facts=scene_facts,
-                    character_facts=character_facts,
+                    scene_facts=facts.scene,
+                    world_facts=facts.world,
+                    character_facts=facts.characters,
                 )
-                return Injection(self.label, text, InjectionPosition(0))
+                return Injection(self.label, text, InjectionPosition(1))
         return None
 
     def checked(self, app: App, values: Mapping[str, object]) -> Mapping[str, object]:

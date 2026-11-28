@@ -1192,11 +1192,14 @@ textarea.otk-editable { margin: 0; padding: 0; border: 0; }
 .otk-revert:not([hidden]) { animation: otk-revert-fade var(--otk-revert-fade) ease-in var(--otk-revert-hold) forwards; }
 .otk-revert:hover, .otk-revert:focus-visible { animation-play-state: paused; }
 .otk-revert__icon { display: block; transform: translate(-1px, -1px) scaleX(-1); fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
-.otk-hints { margin: 0; display: flex; flex-wrap: wrap; justify-content: center; gap: 8px 16px; font-family: var(--otk-font-mono); font-size: var(--otk-size-tag); letter-spacing: var(--otk-track-foot); text-transform: uppercase; color: var(--otk-faint); }
+/* one line, cut where it outruns the page: centred while it fits, held to
+   its start when it does not, so the first hints stay */
+.otk-hints { margin: 0; display: flex; flex-wrap: nowrap; justify-content: safe center; overflow: hidden; gap: 8px 16px; font-family: var(--otk-font-mono); font-size: var(--otk-size-tag); letter-spacing: var(--otk-track-foot); text-transform: uppercase; color: var(--otk-faint); }
 .otk-hints > * { white-space: nowrap; }
-/* A touch screen has no keys to hint at, and on a phone the row costs lines
-   the story needs; the menu still opens on a typed `/`. */
-@media (pointer: coarse) { .otk-hints { display: none; } }
+/* A touch screen has no keys to hint at, and the phone layout — the menu
+   moved to the top, from 720px down — has no lines to spare for the row;
+   the menu still opens on a typed `/`. */
+@media (pointer: coarse), (max-width: 720px) { .otk-hints { display: none; } }
 /* A hint that is a button reads as one of the row, not as a control in it:
    the UA stylesheet resets casing and tracking on a form control, so they
    are taken back from the line. */
@@ -2763,9 +2766,7 @@ body[data-supervisor="reading"] .otk-sv__lamp { background: var(--otk-accent); a
 .otk-prov__sub { font-family: var(--otk-font-mono); font-size: var(--otk-size-label); color: var(--otk-faint); }
 .otk-prov__count { order: 2; min-width: 20px; text-align: right; font-family: var(--otk-font-mono); font-size: var(--otk-size-small); color: var(--otk-faint); font-variant-numeric: tabular-nums; }
 .otk-dot--load { background: var(--otk-accent); animation: otk-blink 1.1s steps(1, end) infinite; }
-.otk-dot--down { background: var(--otk-danger); border-radius: 0; }
-.otk-prov:has(.otk-dot--down) .otk-prov__name, .otk-prov:has(.otk-dot--off) .otk-prov__name { color: var(--otk-muted); }
-.otk-prov:has(.otk-dot--down) .otk-prov__sub { color: var(--otk-danger); }
+.otk-prov:has(.otk-dot--off) .otk-prov__name { color: var(--otk-muted); }
 
 /* -- the models column: browse one provider, or search all -- */
 .otk-models .otk-row { padding-left: 18px; }
@@ -2791,7 +2792,6 @@ body[data-supervisor="reading"] .otk-sv__lamp { background: var(--otk-accent); a
 .otk-psets .otk-pset__head { display: flex; align-items: baseline; gap: 12px; padding-bottom: 10px; border-bottom: var(--otk-hair) solid var(--otk-ink); }
 .otk-psets .otk-pset__name { font-family: var(--otk-font-display); font-size: 18px; font-weight: 700; color: var(--otk-ink); }
 .otk-psets .otk-pset__status { margin-left: auto; display: inline-flex; align-items: center; gap: 7px; font-family: var(--otk-font-mono); font-size: 13px; color: var(--otk-muted); }
-.otk-psets .otk-pset__status--down { color: var(--otk-danger); }
 .otk-psets .otk-pset__row { display: grid; grid-template-columns: 90px minmax(0, 1fr); align-items: center; gap: 12px; padding: 4px 0; border-bottom: var(--otk-hair) solid var(--otk-line-soft); cursor: text; }
 .otk-psets .otk-pset__key { font-family: var(--otk-font-mono); font-size: 13px; color: var(--otk-muted); }
 /* the value is the field: plain text until clicked, the same box in both

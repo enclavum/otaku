@@ -63,7 +63,7 @@ Each way of reading has its template, `supervisor_full_prompt` and
 (`supervisor_rules_partial`, `{{> supervisor_rules}}`,
 `templating.include`). The messages are never text in it: a template
 holds a SPLIT MARK where they go (`{{*new_messages}}`, the tail's
-`{{*earlier_messages}}` too), and the prompt is cut there
+`{{*preceding_messages}}` too), and the prompt is cut there
 (`templating.split`) — its texts go as the reader's injected turns, the
 messages as turns of their own. A template that writes such a name as
 a plain tag is refused (`prompts.load`).
@@ -85,15 +85,17 @@ A review the reader forces at a message (`api.stories.review`,
 to, else as the story's reviews do. Reading the whole story, it goes on
 from the request the play sends for the message — the story up to the
 one before it, as it stands — never a request reaching past the
-message: the state just made rides after the line the review cuts at. Reviews forced one after another
+message, which carries the state just made at it. Reviews forced one after another
 reuse the engine's cache by themselves: each request begins as the one
 before it did, up to that one's cut.
 
 ## Tail: a request of its own
 
 Under `SupervisorMode.TAIL` the call is a request of its own, on the
-story's model or the turns': the prompt, with the few messages before
-the state as what it holds already (`run._TAIL_MODE_CONTEXT`, from the
+story's model or the turns': the prompt, with the story's premise
+(`SupervisorJob.premise`, the story's own text, never the injections
+beside it in the play's system message — instructions to the narrator),
+the few messages before the state as what it holds already (`run._TAIL_MODE_CONTEXT`, from the
 first player's line among them, none at the story's start) and those
 since it at their split marks, composed as a request composes them
 (`assembler.wire_text`), tool rows and card rows left out. It runs at
@@ -115,14 +117,17 @@ code makes the new record of the two (`apply_update`). A place opens on a
 capital as it is saved — in the record a review makes and in the
 author's edit alike (`_normalize_fields`) — the rest as written, so
 every reader shows it so without a rule of its own. What it writes is
-most of a call's time, so a key requesting the delta is optional, left
-out where nothing changed, while one requested in full is required
-(`scope_out`; the engine's strict mode only where every key is). A text
-the record holds EMPTY is required until it is given
-(`_response_schema`): a value never given has not changed, so a model
-leaves it out for good — a tracker's item, the setting's place. A
-section is required while a key of its is, so `setting` is, for
-`new_day`. It
+most of a call's time, so a key is optional, left out where nothing
+changed, but what the code requires (`_is_required`; the schema file
+says nothing of it; the engine's strict mode only where every key is):
+who joined an empty stage, and a text the record holds EMPTY, shown as "[requested]"
+until it is given (`_is_requested`) — a value never given has not
+changed, so a model leaves it out for good — but the date, given only
+where the story says it. A section is required while a key of its is.
+A key the record shows and the reply may give
+is a change, a blank keeping what stood; one only the reply holds is
+its own, replacing what stood (`_merged`). A "[requested]" written back
+reads as nothing. It
 is shown the JSON unindented, a section a line (`response_json`): a
 model answers in the layout it is shown. No rule bound to
 a language: no word list, nothing matched on the story's text but a
@@ -149,8 +154,7 @@ asked for over the same messages.
 
 The state's one definition is `agents/supervisor/format/schema.json`:
 its sections and keys, their types, the scope of each (`in`, `out`,
-`prompt`), what an `out` key requests (`delta`, `full`), the words the
-model reads for each, and what a frontend calls each section (its
+`prompt`), the words the model reads for each, and what a frontend calls each section (its
 `title`, never sent to an engine). Beside it, four examples show the
 shapes to a reader, each key with its description in a comment:
 `example_in.jsonc` (a record, as `current_state` shows it),
@@ -164,38 +168,59 @@ change.
 Every top-level object of the schema is a SECTION, and the schema is the
 one place they are listed: every other list of them — the setting's
 flags (`sections`), the response's schema and its example
-(`response_json`), the `tracked` mapping the templates read — is derived
-from it, never spelled again; `state.sections()` gives a frontend the
-ones a story switches on or off. A call asks for, shows and injects the
-sections the story follows alone (`StoryStateConfig`). `state` names no
-section but in special cases, each its own function: the stage a call
-asks for is made from who is on it (`_stage_schema`) — the whole of it
-on an empty stage, a first call's among them, else who left or joined,
-which move its characters (`_staged`) — and the two TRACKERS' keys are
-made each call (`_tracker_properties`) — the world's one per item the
-author lists, the characters' one per character on stage holding those
-items; a tracker is followed while it lists items, and has no flag. A
+(`schema.response_json`), the `tracked` mapping the templates read — is
+derived from it, never spelled again; `state.sections()` gives a frontend
+the ones a story switches on or off. The file is read and walked by
+`schema`, which names no section; `state` holds the state's rules over
+it. A call asks for, shows and injects the sections the story follows
+alone (`StoryStateConfig`). `state` names no section but in special
+cases, each its own function. WHO IS IN THE
+SCENE is the characters section's keys (`in_scene`), each with their
+items or `{}` — one list, never a second one in the stage: both models
+read it there, the narrator and the supervisor alike, with no character
+trackers too (`_add_everyone_present`), and so do both frontends. The stage holds
+what moved it, as the reply reported it — who left, joined or was
+renamed (`_stage_schema`, `_move_scene`): one who left is taken
+out with their items, one who joined comes in with none, their items
+then requested; on an empty stage, a first call's among them, the reply
+names everyone there in `joined`, required then. Character trackers so
+need the stage followed. The two TRACKERS' keys are made each call
+(`_tracker_properties`) — the world's one per item the author lists, the
+characters' one per character in the scene holding those items; a
+tracker is followed while it lists items, and has no flag. A
 record holds the items the author lists as it is made (`_drop_unlisted`): one
 no longer listed leaves the states made after, never those before. The
-DAY is the model's count corrected by code (`_counted_day`): the model
-says whether a new day has begun (`setting.new_day`, always) and counts
-the day (`setting.day`); the record's day is a first state's count (1
-where none), then never goes back, moves on by at least one where a new
-day has begun — further where the count goes further — and stays
-otherwise. The time of day is the model's words, four suggested
-(`setting.time`). A
+review that makes the first of them is still shown it, with its value —
+the world's, and an on-stage character's (`scope_in`, `_add_unlisted`) —
+beside the items now listed, which it is asked for: an item the author
+rewords starts from what it held, judged again under its new words. The
+DAYS are counted by code: the model says how many days rolled over
+(`setting.days_rolled_over`, none where it leaves them out), never which
+day it is; the record's
+days passed since the story began (`setting.days_passed`, 0 at its
+start, the record's alone — no scope: shown to neither model, drawn by
+the frontends) move on by them
+(`_count_days`), and so does its DATE (`setting.date`, free text,
+`_move_date`) — but where the reply gives a date, which stands as
+written, already the new day's. A date is read in ONE place
+(`_date_after`), which knows `YYYY-MM-DD` alone today: a date in a form
+it does not know is kept as written, never refused, and stays where it
+is. Both frontends draw the day as
+"Day N", N the days passed and one; the terminal's state box shows the
+date as well, the page none. The time of day
+is the model's words, four suggested (`setting.time`). A
 character is named from the CAST where it can be (`state.cast`, the
 rules' `cast`): the names the story knows by the message — its cards'
 characters and the player each was brought in for
-(`AgentOrchestrator._known_names`) — and whoever is on stage. One not
-named yet is UNKNOWN (`"unknown"`, one entry for any number of them):
-never tracked, never renamed — a label changes from one review to the
-next, and neither a number nor a rename tells two of them apart for the
-next review, which sees no state but the last; one named at last joins
-by name, and "unknown" leaves once everyone on stage has one.
+(`AgentOrchestrator._known_names`) — and whoever is in the scene. One
+whose name the story has not given yet goes by a description the model
+makes up, a name like any other to the code: tracked, and once named,
+renamed (`stage.renamed`, an open map shown empty — the name under the
+description, written only for a rename, one of no one in the scene
+ignored), their entry and its items carried to the name (`_move_characters`).
 The record holds every key, `out` ones included: a reader of a state
 takes its record, never its update, which is kept for reference as the
-model said it, its empty values left out (`state.pruned`).
+model said it, its empty values left out (`schema.prune`).
 
 ## The author's edits
 
@@ -217,17 +242,20 @@ edited one are never made again.
 
 Where the story has a supervisor, the request carries what of a reply's
 record rides it — its `prompt` keys that hold something
-(`state.scope_prompt`; the setting's day is no such key), as
+(`state.scope_prompt`), as
 `state_framing`'s `state`, and listed as facts for `{{#each}}` to walk
-(`state.facts_of`): `scene_facts`, the setting's and the world trackers'
-items, and `character_facts`, each character's items, their names'
+(`state.facts_of`): `scene_facts`, the setting's, `world_facts`, the world
+trackers' items, and `character_facts`, everyone in the scene with their items, if any — the world's and the characters' items' names'
 first letter lowercase — beside `tracked` —
-after the reader's newest line, at depth 0
-(`StorySettingSupervisor.injection`): the state of the reply that line
-answers, else of the one before, three replies back at most — none where
-none of them has a state, or none of its keys rides. A turn's tool rows
-sit after the reader's line, so they never move it; a review cuts at the
-line, so it never carries it.
+before the reader's newest line, at depth 1
+(`StorySettingSupervisor.injection`) — the state, then the line that
+moves it: the state of the reply that line answers, else of the one
+before, three replies back at most — none where none of them has a
+state, or none of its keys rides. A turn's tool rows sit after the
+reader's line, so they never move it; a review of the whole story cuts
+at the line, so it carries it, as it carries every injection before the
+line. The page's Tools tab draws it on that rung of its ladder
+(`tools.js`'s `_STATE_PLACE`), while the supervisor is on.
 
 ## What a reader meets
 

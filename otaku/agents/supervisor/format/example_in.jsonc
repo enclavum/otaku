@@ -1,17 +1,14 @@
 {
-  "setting": {  // what has changed in the scene overall, in a few words; leave out what did not change
-    "place": "The crypt",  // if the story has moved to a new place, provide its name
-    "day": 3,  // the story's day by your count, its first day 1 — give it only where a new day has begun
-    "time": "night"  // the time of day now, roughly — morning, day, evening or night, say — if it changed
+  "setting": {  // where and when the scene is happening
+    "place": "The crypt",  // the place name
+    "date": "1891-10-30",  // current date, exact if known, otherwise your best approximate guess
+    "time": "night"  // current time of the day, e.g. morning, day, evening or night
   },
-  "stage": {  // leave out what did not change
-    "characters": ["Ilse", "Mara"]  // who is in the scene, each by name — or "unknown" for anyone not named yet
-  },
-  "world": {  // how each item stands now, in a few words; leave out the items that did not change
+  "world": {  // value of each item, e.g. weather: cloudy
     "Who is lying": "Mara, about the letter",
-    "Days until the ritual": "3"
+    "Days until the ritual": "[requested]"
   },
-  "characters": {  // how each item stands now for each character on stage, never "unknown", in a few words; leave out what did not change
+  "characters": {  // characters' properties
     "Ilse": {
       "Health": "Bruised ribs",
       "Trust": "Wary of Mara",

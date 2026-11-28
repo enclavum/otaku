@@ -41,16 +41,13 @@ from otaku.agents.supervisor.job import (
     SupervisorResult,
     SupervisorStatus,
 )
+from otaku.agents.supervisor.schema import Record, Schema, prune, response_json
 from otaku.agents.supervisor.state import (
     QUESTION,
-    Record,
-    Schema,
     apply_overrides,
     apply_update,
     cast,
-    pruned,
     read_update,
-    response_json,
     scope_in,
     scope_out,
 )
@@ -150,6 +147,7 @@ class SupervisorRun:
             "world_trackers": settings.config.world_trackers,
             "character_trackers": settings.config.character_trackers,
             "cast": cast(record, job.known_names),
+            "premise": job.premise,
         }
         head = chain[-1]
         try:
@@ -173,7 +171,7 @@ class SupervisorRun:
         except (ProviderError, ValueError) as e:
             self._log(f"call failed (story {job.story_id}): {type(e).__name__}", LogLevel.ERROR)
             return SupervisorResult(SupervisorStatus.FAILED, error=str(e) or type(e).__name__)
-        stored = pruned(update)
+        stored = prune(update)
         if job.clarifications:
             stored["clarifications"] = [asdict(pair) for pair in job.clarifications]
         self._store.states.set(
@@ -229,9 +227,9 @@ class SupervisorRun:
         # from a player's line: a reply without the line it answers is half
         # an exchange
         line = next((at for at, piece in enumerate(window) if piece.role == "user"), None)
-        earlier = window[line:] if line is not None else []
+        preceding = window[line:] if line is not None else []
         pieces = _prompt_pieces(
-            job.settings.tail_template, values, earlier_messages=earlier, new_messages=messages
+            job.settings.tail_template, values, preceding_messages=preceding, new_messages=messages
         )
         if not self._fits(sum(estimate_tokens(piece.text) for piece in pieces)):
             return SupervisorStatus.NO_ROOM

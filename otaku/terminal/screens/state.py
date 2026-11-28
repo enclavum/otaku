@@ -8,9 +8,10 @@ its cursor (`StateBox`, floated by the dossier). Shift+↑/↓ step to the
 message before or after, the box showing the state as it stood there.
 
 In the box, that state as the page's full state shows it
-(`web/static/js/play/state.js`): the scene — place, day, time — the
-world's trackers, and who is in the scene with each one's trackers; a
-value the author edited says so, one the last review changed is marked.
+(`web/static/js/play/state.js`): the scene — place, day, time, and the
+date, which the page does not show — the world's trackers, and who is in
+the scene with each one's trackers; a value the author edited says so,
+one the last review changed is marked.
 Every value is edited where it stands, and an edit taken back, each
 written as a merge patch on the state's edits
 (`api.stories.messages.state.overrides`)."""
@@ -520,19 +521,18 @@ def _rows(state: StoryState, previous: StoryState | None) -> list[_Row]:
     rows: list[_Row] = [
         _Head("Scene"),
         value(("setting", "place"), "place"),
-        value(("setting", "day"), "day", shown=_day_text(setting.get("day"))),
+        value(("setting", "days_passed"), "day", shown=_day_text(setting.get("days_passed"))),
+        value(("setting", "date"), "date"),
         value(("setting", "time"), "time", shown=_capitalized(_text(setting.get("time")))),
     ]
     world = _mapping(record.get("world"))
     rows.append(_Head("World", len(world)))
     rows += [value(("world", name), name) for name in world] or [_Nothing()]
-    names = [
-        name
-        for name in _mapping(record.get("stage")).get("characters") or []
-        if isinstance(name, str)
-    ]
-    rows.append(_Head("In the scene", len(names)))
+    # who is in the scene: the characters section's keys, as the backend
+    # reads them (`agents.supervisor.state.in_scene`)
     trackers = _mapping(record.get("characters"))
+    names = [name for name in trackers if isinstance(name, str)]
+    rows.append(_Head("In the scene", len(names)))
     for name in names:
         rows.append(_Character(name))
         rows += [
@@ -561,12 +561,13 @@ def _laid(path: Sequence[str], value: object) -> dict[str, Any]:
 
 
 def _typed_value(path: Sequence[str], typed: str) -> object:
-    """What a typed value is written as: the day its first number where it
-    holds one, every other value as typed — as the page writes it."""
-    if tuple(path) != ("setting", "day"):
+    """What a typed value is written as: the day, by its first number where
+    it holds one, as the days passed before it; every other value as typed
+    — as the page writes it (`valueOf`)."""
+    if tuple(path) != ("setting", "days_passed"):
         return typed
     number = re.search(r"\d+", typed)
-    return int(number.group()) if number else typed
+    return max(int(number.group()) - 1, 0) if number else typed
 
 
 def _mapping(value: object) -> Mapping[str, Any]:
@@ -581,11 +582,13 @@ def _text(value: object) -> str:
     return ""
 
 
-def _day_text(day: object) -> str:
+def _day_text(passed: object) -> str:
+    """The story's day as the days passed since it began count it — as the
+    page draws it (`dayText`)."""
     return (
-        f"Day {day}"
-        if isinstance(day, int) and not isinstance(day, bool) and day > 0
-        else _text(day)
+        f"Day {passed + 1}"
+        if isinstance(passed, int) and not isinstance(passed, bool) and passed >= 0
+        else _text(passed)
     )
 
 
