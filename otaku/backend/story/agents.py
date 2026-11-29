@@ -71,7 +71,7 @@ class AgentOrchestrator:
       not ended is cancelled, and the story's review not ended, waiting
       or running (`on_turn_started`).
     - A turn ends (`on_turn_ended`): its request is what its engine holds
-      now (`LastPlayRequests`). Clean and no regenerate, the supervisor where
+      now (`LastPlayRequests`). Clean, a regenerate's too, the supervisor where
       the story has one, reading the whole story or its last messages
       (`_supervisor_mode`), deferred until its delay is over; clean and
       no review following, the warm-up where the next request differs far
@@ -84,7 +84,7 @@ class AgentOrchestrator:
       card: the warm-up where the request now differs far back, for the
       story the turns' engine last served (`on_request_changed`).
     - The story moves back — an undo, a revert: its waiting jobs are
-      dropped (`on_story_moved_back`).
+      dropped, and its review running is cancelled (`on_story_moved_back`).
     - The story is deleted: its jobs are dropped, waiting or running
       (`on_story_deleted`).
 
@@ -166,17 +166,16 @@ class AgentOrchestrator:
         *,
         clean: bool,
         landed: bool,
-        is_regen: bool,
     ) -> None:
         """Every agent job a turn calls for, submitted at its end — which
         of them runs first is the runner's. The request the turn ended on
         (`sent`) is what its engine holds now, whatever the end. On a
-        clean end but a regenerate's, the supervisor's, over that request
+        clean end, a regenerate's too, the supervisor's, over that request
         and the story's rows as they stand, waiting `_SUPERVISOR_DELAY` — a
-        reply cut, failed or taken again is covered by the next turn's
-        review. On a clean end no review follows, the warm-up's where the
-        next request differs far back (`_warm_up_decision`); a review that
-        follows decides at its end. Wherever a reply landed, the
+        reply cut or failed is covered by the next turn's review. On a
+        clean end no review follows, the warm-up's where the next request
+        differs far back (`_warm_up_decision`); a review that follows
+        decides at its end. Wherever a reply landed, the
         extractor's, where extraction and the story's extractor are on:
         what landed is story. The window the turn was cut to is kept for
         the warm-ups after it."""
@@ -191,7 +190,7 @@ class AgentOrchestrator:
             model.provider, LastPlayRequest(story_id, model.name, level, turns)
         )
         supervisor_job = None
-        if clean and not is_regen:
+        if clean:
             supervisor_job = self._build_supervisor_job(
                 story_id, model, sent, chain, context_window
             )
@@ -208,10 +207,16 @@ class AgentOrchestrator:
 
     def on_story_moved_back(self, story_id: int, *, reason: str) -> None:
         """The story moves back — `reason` says how: its waiting jobs are
-        dropped, what they would cover gone; one running finishes."""
-        dropped = self._app._agents_runner.drop_pending(story_id)
+        dropped, what they would cover gone, and so is its review running,
+        whose state would stand at a message taken back; a pass running
+        finishes."""
+        runner = self._app._agents_runner
+        dropped = runner.drop_pending(story_id)
         if dropped:
             self._record(f"drops {dropped} pending job(s) (story {story_id}): {reason}")
+        review = runner.future(SUPERVISOR, story_id)
+        if review is not None and review.cancel():
+            self._record(f"cancels {SUPERVISOR} ({review.job.label}): {reason}")
 
     def on_story_deleted(self, story_id: int) -> None:
         """The story is deleted: its jobs are dropped, waiting or running —
@@ -375,7 +380,7 @@ class AgentOrchestrator:
         after = f"after {runner.name_of(job)} ({job.label})"
         following = decision.job
         if following is None:
-            self._record(f"{after}: nothing follows — {decision.reason}")
+            self._record(f"{after}: {WARM_UP} isn't triggered — {decision.reason}")
             return
         self._record(
             f"{after}: submits {runner.name_of(following)} ({following.label}) — {decision.reason}"
@@ -405,16 +410,18 @@ class AgentOrchestrator:
     ) -> "_OrchestratorDecision | None":
         """A review that stored a state has its job kept as the story's last
         — the input an answer asks again with. One that sent its request
-        reading the story's last messages leaves its engine holding
-        something else; one reading the whole story sent the turn's own
-        request up to its cut, which differs near its end alone. Then the
+        reading the story's last messages — its own way, or the whole
+        story's fallen back — leaves its engine holding something else; one
+        reading the whole story sent the turn's own request up to its cut,
+        which differs near its end alone. Then the
         warm-up where the story's next request differs far back
         (`_warm_up_decision`) — the decision a turn's end leaves to the
         review that follows it; none after a review given up, or cut by a
         turn beginning."""
         if result.status is SupervisorStatus.DONE:
             self._memory.supervisor_jobs[job.story_id] = job
-        if result.status in _REVIEW_SENT and job.settings.mode is SupervisorMode.TAIL:
+        read = result.mode or job.settings.mode
+        if result.status in _REVIEW_SENT and read is SupervisorMode.TAIL:
             self._app._slot(LastPlayRequests).forget(job.provider)
         if result.cancelled:
             return _OrchestratorDecision(None, "the review was stopped")
@@ -586,9 +593,10 @@ class AgentOrchestrator:
         they stand. The review reads the story as `mode` says, else as
         `_supervisor_mode` decides: the whole of it over `play_request`, on
         `turn_model`; its last messages on the story's own model where it
-        has one, else on `turn_model`, with the story's premise — each at
-        its model's thinking level, and held to the turn's window on
-        `turn_model`. None where the
+        has one, else on `turn_model` — each at its model's thinking level,
+        and held to the turn's window on `turn_model`. Either carries the
+        story's premise: the whole story's falls back to the last messages
+        once it no longer fits (`SupervisorRun.run`). None where the
         story's supervisor is off, and for a review of the whole story with
         no request to go on from."""
         app = self._app
@@ -609,7 +617,7 @@ class AgentOrchestrator:
             messages=tuple(chain),
             past_prompt=play_request if is_full_mode else None,
             known_names=self._known_names(story_id, chain),
-            premise="" if is_full_mode else app._store.stories.get_system(story_id),
+            premise=app._store.stories.get_system(story_id),
             context_in_force=(
                 assembler.context_in_force(context_window, context_limit)
                 if context_window and supervisor_model == turn_model
@@ -654,13 +662,19 @@ class AgentOrchestrator:
     def _known_names(self, story_id: int, chain: Sequence[Message]) -> tuple[str, ...]:
         """The names a story knows by the end of `chain`, for a review to
         choose from: each card's character brought in on it, and
-        the player the card was brought in for."""
+        the player the card was brought in for; and every character its
+        lore has followed through a scene the chain has ended — one who
+        left still known when they come back."""
+        store = self._app._store
         brought = {row.speaker_id for row in chain if row.kind == "card"}
+        followed = store.journals.get_current(story_id, [row.id for row in chain])
         names: list[str] = []
-        for character in self._app._store.characters.list(story_id):
+        for character in store.characters.list(story_id):
             if character.id in brought:
                 profile = library_cards.story_profile(character)
                 names += [character.name, profile.user if profile is not None else ""]
+            elif character.id in followed:
+                names.append(character.name)
         return tuple(dict.fromkeys(name for name in names if name))
 
     @property

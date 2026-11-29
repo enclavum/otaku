@@ -1,9 +1,8 @@
 """The status row's pure parts, tested from the module's contract: its
 left holds what the reply says and the extractor's line alone, with no
-label; its right names the background agents at work, each after a dot,
-while the reply says nothing there; the page served is a green dot and
-a link; an agent's dot pulses from the theme's rest shade to its green
-and back once a second, as the clock stands at the paint."""
+label; its right names the background agents at work while the reply
+says nothing there; the page served is a dot in the theme's error color
+and a link, the one dot on the row."""
 
 from collections.abc import Mapping
 
@@ -11,7 +10,7 @@ import pytest
 
 from otaku.terminal.api import AgentState, AgentStatus
 from otaku.terminal.tty import statusline
-from otaku.terminal.tty.statusline import StatusLine, _dotted, _render
+from otaku.terminal.tty.statusline import StatusLine, _render
 from otaku.terminal.tty.theme import DARK
 
 IDLE = AgentStatus(state=AgentState.IDLE, message="")
@@ -45,13 +44,17 @@ class TestTheLeft:
 
 
 class TestTheRight:
-    def test_an_agent_at_work_is_named_after_its_dot(self) -> None:
+    def test_an_agent_at_work_is_named(self) -> None:
         line = row({"supervisor": running("tracking")})._line(WIDTH, "")
-        assert "● supervisor" in line
+        assert "supervisor" in line
 
-    def test_each_agent_at_work_after_its_own(self) -> None:
-        agents = {"extractor": running("reading"), "warm-up": running("")}
-        assert "● extractor  ● warm-up" in row(agents)._line(WIDTH, "")
+    def test_each_agent_at_work_is_named(self) -> None:
+        line = row({"extractor": running("reading"), "warm-up": running("")})._line(WIDTH, "")
+        assert "extractor" in line and "warm-up" in line
+
+    def test_an_idle_agent_is_not(self) -> None:
+        line = row({"supervisor": IDLE})._line(WIDTH, "")
+        assert "supervisor" not in line
 
     def test_what_the_reply_is_doing_takes_the_cell(self) -> None:
         status = row({"supervisor": running("tracking")})
@@ -61,38 +64,25 @@ class TestTheRight:
 
 
 class TestPieces:
-    def test_each_agents_dot_is_a_piece_of_its_own(self) -> None:
-        assert _dotted(" ● supervisor  ● extractor") == [
-            ("text", " "),
-            ("pulse", "●"),
-            ("text", " supervisor  "),
-            ("pulse", "●"),
-            ("text", " extractor"),
-        ]
-        assert _dotted("") == []
+    def test_the_served_mark_is_a_dot_and_a_link(self) -> None:
+        status = row({}, served_at="http://localhost:9600")
+        pieces = status._pieces(status._line(WIDTH, ""))
+        assert ("dot", "●") in pieces
+        assert ("text", "web server on ↗") in pieces
+        assert [paint for paint, _ in pieces].count(statusline._LINK) == 2
 
-    def test_the_served_dot_is_green_and_an_agents_dot_pulses(self) -> None:
+    def test_an_agent_at_work_has_no_dot(self) -> None:
         status = row({"supervisor": running("tracking")}, served_at="http://localhost:9600")
         pieces = status._pieces(status._line(WIDTH, ""))
-        assert ("pulse", "●") in pieces and ("dot", "●") in pieces
-        assert statusline._paints()["dot"][1] == DARK.ok.fg
+        assert [paint for paint, _ in pieces].count("dot") == 1
 
+    def test_no_page_served_no_dot(self) -> None:
+        status = row({"supervisor": running("tracking")})
+        pieces = status._pieces(status._line(WIDTH, ""))
+        assert all(paint == "text" for paint, _ in pieces)
 
-class TestThePulse:
-    @pytest.mark.parametrize(
-        ("second", "shade"),
-        [(0.0, DARK.pulse), (0.5, DARK.ok), (1.0, DARK.pulse)],
-    )
-    def test_from_the_rest_shade_to_green_and_back_each_second(
-        self, monkeypatch: pytest.MonkeyPatch, second: float, shade: object
-    ) -> None:
-        monkeypatch.setattr(statusline.time, "monotonic", lambda: 1000 + second)
-        assert statusline._paints()["pulse"][1] == shade.fg  # type: ignore[attr-defined]
-
-    def test_between_them_a_shade_of_both(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        monkeypatch.setattr(statusline.time, "monotonic", lambda: 1000.25)
-        shade = statusline._paints()["pulse"][1]
-        assert shade not in (DARK.pulse.fg, DARK.ok.fg)
+    def test_the_served_dot_is_the_themes_error_color(self) -> None:
+        assert statusline._paints()["dot"][1] == DARK.error.fg
 
 
 def running(message: str) -> AgentStatus:

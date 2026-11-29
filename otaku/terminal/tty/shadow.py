@@ -44,6 +44,18 @@ _COLORS = {
 }
 
 
+class _Screen(pyte.Screen):
+    """pyte's screen, but for the cursor's restore (DECRC): a terminal puts
+    it back on the row it was saved on, pyte inside the scrolling region —
+    a row up from the bottom row the status row saves it on (`statusline.open`)."""
+
+    def restore_cursor(self) -> None:
+        row = self.savepoints[-1].cursor.y if self.savepoints else None
+        super().restore_cursor()
+        if row is not None and pyte.modes.DECOM not in self.mode:
+            self.cursor.y = row
+
+
 class _Shadow:
     """The emulated screen, fed under a lock: the agents' repaints write
     from threads of their own. Its cursor starts on `row` (1-based) where
@@ -51,7 +63,7 @@ class _Shadow:
 
     def __init__(self, row: int | None) -> None:
         size = shutil.get_terminal_size()
-        self._screen = pyte.Screen(size.columns, size.lines)
+        self._screen = _Screen(size.columns, size.lines)
         # The terminal's driver turns every line feed written into a return
         # and a line feed (ONLCR); the shadow reads the bytes before it does.
         self._screen.set_mode(pyte.modes.LNM)

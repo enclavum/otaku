@@ -2,7 +2,11 @@
 
 See also the tentative roadmap: [ROADMAP.md](https://github.com/enclavum/otaku/blob/main/ROADMAP.md)
 
-## [0.11.0] - ...
+## [0.11.0] - 2026-11-29
+
+*Disclaimer*: the supervisor agent is still in beta, and
+[its prompts](https://github.com/enclavum/otaku/tree/main/otaku/prompts/templates) are being
+tuned for better story state tracking.
 
 Agents:
 

@@ -16,12 +16,12 @@
         },
         "date": {
           "type": "string",
-          "description": "current date, exact if known, otherwise your best approximate guess",
+          "description": "current date, exact if known, otherwise your best approximate guess; leave it out rather than call it unknown",
           "scope": ["in", "out", "prompt"]
         },
         "time": {
           "type": "string",
-          "description": "current time of the day, e.g. morning, day, evening or night",
+          "description": "current time of the day in a word or two, e.g. morning, day, evening or night, never a clock time",
           "scope": ["in", "out", "prompt"]
         },
         "days_passed": {
@@ -106,7 +106,7 @@
     },
     "question": {
       "type": "string",
-      "description": "question to clarify the story, only if something is not clear enough",
+      "description": "question to clarify the story, only if something in it is not clear enough, never what the story has already said",
       "scope": ["out"]
     }
   }

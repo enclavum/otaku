@@ -31,10 +31,11 @@ class SupervisorJob:
     with the author's answers carries them (`clarifications`), every one
     asked over the same messages. The names the story knows by then, for
     the review to choose from with whoever is on stage (`known_names`):
-    its cards' characters and the player each was brought in for. The
-    story's premise, for a review reading its last messages
-    (`SupervisorMode.TAIL`), which carries no request of the play's. Last,
-    what the review runs under."""
+    its cards' characters, the player each was brought in for, and the
+    characters its lore follows. The story's premise, for a review reading
+    its last messages (`SupervisorMode.TAIL`), which carries no request of
+    the play's — one of the whole story's own, or one falling back to them
+    (`run`). Last, what the review runs under."""
 
     provider: str
     model: str
@@ -107,12 +108,15 @@ class SupervisorStatus(enum.Enum):
 class SupervisorResult(AgentJobResult):
     """What a supervisor run returns: how it ended (`status`), and where it
     stored a state, the question it asked the author beside it
-    ("" for none); where it failed, the error says why — the engine's
-    refusal, or what the answer lacked. A run that found no room, or its
-    model not loaded or not found, counts as failed."""
+    ("" for none); the way it read the story, or tried to (`mode`) — a
+    review of the whole story that fell back to its last messages says so
+    — None for a job that never ran; where it failed, the error says why — the
+    engine's refusal, or what the answer lacked. A run that found no
+    room, or its model not loaded or not found, counts as failed."""
 
     status: SupervisorStatus
     question: str = ""
+    mode: SupervisorMode | None = None
 
     @property
     def failed(self) -> bool:

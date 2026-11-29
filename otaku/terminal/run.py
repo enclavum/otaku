@@ -214,8 +214,6 @@ def _run(app: App, terminated: threading.Event) -> None:
     # a full idle window, so it starts on REAL idle, not mid-composition.
     prompt_session.default_buffer.on_text_changed += lambda _buf: app.note_typing()
     app.start_agents(on_status=repaint)
-    # an agent's dot pulses on the row while it works
-    chat.status_line.keep_pulsing(repaint, terminated)
 
     while not chat.quit and not terminated.is_set():
         # The story as it stands: played on, or deleted, elsewhere since

@@ -17,7 +17,7 @@ Past releases:
 | 0.8 | characters library, adding and removing characters outside stories, inviting characters into a story | 2026-10-17 |
 | 0.9 | chapters, pinned messages, structured context preview | 2026-10-31 |
 | 0.10 | dictation, card import from sites, card generation from pictures | 2026-11-11 |
-| 0.11 | story supervisor | ... |
+| 0.11 | story supervisor | 2026-11-29 |
 
 Planned releases:
 

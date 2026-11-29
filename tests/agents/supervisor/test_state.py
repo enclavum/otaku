@@ -10,14 +10,18 @@ held empty shown as "[requested]" but the date, the items the author no
 longer lists shown once, and everyone in the scene under the characters
 section; what the play is told (`scope_prompt`) — an empty value left out
 but everyone in the scene; and the schema the answer is held to
-(`scope_out`) — a "[requested]" text required, and who joined an empty
-stage, the stage asking who left, joined or was renamed, the trackers'
+(`scope_out`) — a "[requested]" text required, who joined an empty
+stage, and a date the days rolled past without the code moving it, the
+stage asking who left, joined or was renamed, the trackers'
 keys the author's items, a character's for each one in the scene. The
 update is read leniently, "[requested]" written back read as nothing
 (`read_update`), and applied (`apply_update`): a key the record shows a
 change, any other the update's own; who left taken out of the characters
 section with their items, a renamed one's entry carried to the name, who
-joined added with none; the days passed and the date moved on by the days
+joined added with none — a name reported both leaving and joining, one
+leaving who was not there, or joining as the name a rename gives,
+moving no one; the conversation naming only someone in the scene, before
+the update or after it; the days passed and the date moved on by the days
 rolled over, a date given standing as written; a tracker's item no longer
 listed left out, a character staying; any other key kept. A place opens
 on a capital as a record or an edit is saved. The author's edits are a
@@ -197,9 +201,28 @@ class TestScopeOut:
         assert schema["properties"]["setting"]["required"] == ["place"]
         assert "setting" in schema["required"]
 
-    def test_the_date_is_never_required(self) -> None:
+    def test_a_date_is_not_required_where_none_is_held(self) -> None:
         setting = scope_out({}, ALL)["properties"]["setting"]
         assert "date" in setting["properties"] and "date" not in setting["required"]
+
+    def test_a_date_the_days_rolled_past_without_moving_it_is_required(self) -> None:
+        record = {"setting": {"date": "the third day of Frostmoon", "days_rolled_over": 1}}
+        setting = scope_out({**record, **SCENE}, ALL)["properties"]["setting"]
+        assert "date" in setting["required"]
+
+    @pytest.mark.parametrize(
+        "setting",
+        [
+            {"date": "1888-03-12", "days_rolled_over": 1},  # the code moved it
+            {"date": "the third day of Frostmoon", "days_rolled_over": 0},
+            {"date": "", "days_rolled_over": 2},
+        ],
+    )
+    def test_a_date_moved_or_with_no_day_rolled_over_is_not_required(
+        self, setting: dict[str, Any]
+    ) -> None:
+        schema = scope_out({"setting": setting, **SCENE}, ALL)["properties"]["setting"]
+        assert "date" not in schema["required"]
 
     def test_the_days_rolled_over_are_asked_for_never_required(self) -> None:
         setting = scope_out({**SET, **SCENE}, ALL)["properties"]["setting"]
@@ -429,6 +452,55 @@ class TestTheScene:
         applied = apply_update(record, _read({"stage": {"left": ["Ilse"]}}, record), ALL)
         assert in_scene(applied) == []
         assert scope_out(applied, ALL)["properties"]["stage"]["required"] == ["joined"]
+
+    def test_a_name_reported_both_leaving_and_joining_moves_no_one(self) -> None:
+        record = {"characters": {"Ilse": {"Health": "Bruised"}, "Mara": {}}}
+        said = {"stage": {"left": ["Ilse", "Tomas"], "joined": ["ilse", "TOMAS"]}}
+        applied = apply_update(record, _read(said, record, TRACKING), TRACKING)
+        assert applied["characters"] == {"Ilse": {"Health": "Bruised"}, "Mara": {}}
+        assert applied["stage"]["left"] == [] and applied["stage"]["joined"] == []
+
+    def test_the_stage_keeps_only_the_moves_made(self) -> None:
+        record = {"characters": {"Mara": {}}}
+        said = {"stage": {"left": ["Tomas"], "joined": ["Mara", "Ilse"]}}
+        applied = apply_update(record, _read(said, record), ALL)
+        assert applied["stage"]["left"] == [] and applied["stage"]["joined"] == ["Ilse"]
+
+    def test_joining_as_the_name_a_rename_gives_comes_in_once(self) -> None:
+        record = {"characters": {"the stranger": {"Health": "Tense"}}}
+        said = {"stage": {"renamed": {"the stranger": "Bren"}, "joined": ["Bren"]}}
+        applied = apply_update(record, _read(said, record, TRACKING), TRACKING)
+        assert applied["characters"] == {"Bren": {"Health": "Tense"}}
+        assert applied["stage"]["joined"] == []
+
+
+class TestTheConversation:
+    def test_it_names_only_someone_in_the_scene_before_or_after_the_update(self) -> None:
+        record = {"characters": {"Ilse": {}, "Mara": {}}}
+        said = {
+            "stage": {"left": ["Mara"], "joined": ["Tomas"]},
+            "conversation": {
+                "spoke": "mara",
+                "addressed": "Tomas",
+                "next": "everyone",
+                "intervene": "the guard",
+            },
+        }
+        applied = apply_update(record, _read(said, record), ALL)
+        assert applied["conversation"] == {
+            "spoke": "mara",
+            "addressed": "Tomas",
+            "next": "",
+            "intervene": "",
+        }
+
+    def test_it_names_anyone_where_the_stage_is_not_followed(self) -> None:
+        # no scene to hold the names to: the conversation stands as said
+        config = StoryStateConfig(sections={"conversation": True})
+        said = {"conversation": {"spoke": "the guard", "addressed": "Ilse"}}
+        applied = apply_update(SCENE, _read(said, SCENE, config), config)
+        assert applied["conversation"]["spoke"] == "the guard"
+        assert applied["conversation"]["addressed"] == "Ilse"
 
 
 class TestTrackerItems:

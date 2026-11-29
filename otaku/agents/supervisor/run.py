@@ -15,7 +15,9 @@ every input of the chat template the play's, its thinking level among
 them — the reply, which that request never sent, composed here. TAIL is
 a request of its
 own: the few messages before the state and those since, on a local
-engine only while the model is loaded — a review never loads one.
+engine only while the model is loaded — a review never loads one. A
+review of the whole story that no longer fits its window reads the last
+messages instead.
 
 Beside the state the model may ask the author one question; the answer
 asks again over the same input, every answer so far quoted
@@ -123,7 +125,8 @@ class SupervisorRun:
         answer, applied to that state's record as the author's edits leave
         it, is stored at the newest
         row with the author's answers it was given. Nothing is stored where
-        nothing was played since, the prompt does not fit, the model is not
+        nothing was played since, the prompt does not fit — the whole
+        story's falling back to the last messages first — the model is not
         loaded, the call gave way, or it failed."""
         job, settings = self._job, self._job.settings
         chain = [row for row in job.messages if row.id]
@@ -150,27 +153,35 @@ class SupervisorRun:
             "premise": job.premise,
         }
         head = chain[-1]
+        mode = settings.mode
         try:
             request = (
                 self._full_mode_request(new, values)
-                if settings.mode is SupervisorMode.FULL
+                if mode is SupervisorMode.FULL
                 else self._tail_mode_request(chain, new, values)
             )
+            if request is SupervisorStatus.NO_ROOM and mode is SupervisorMode.FULL:
+                # A story filling its window leaves the whole of it no room
+                # for the call, for good: its last messages, on their own.
+                mode = SupervisorMode.TAIL
+                self._log(f"reading the last messages instead (story {job.story_id})")
+                request = self._tail_mode_request(chain, new, values)
             if isinstance(request, SupervisorStatus):
-                return SupervisorResult(request)
+                return SupervisorResult(request, mode=mode)
             self._log(
-                f"asking (story {job.story_id}, message {head.id}, {settings.mode.value}): "
+                f"asking (story {job.story_id}, message {head.id}, {mode.value}): "
                 f"{len(new)} message(s) since the record, "
                 f"{len(job.clarifications)} answer(s) of the author's"
             )
-            purpose = _PURPOSES[settings.mode]
-            raw = self._ask(request, _max_tokens(job.thinking_level), schema, purpose)
+            raw = self._ask(request, _max_tokens(job.thinking_level), schema, _PURPOSES[mode])
             if raw is None:
-                return SupervisorResult(SupervisorStatus.CANCELLED)
+                return SupervisorResult(SupervisorStatus.CANCELLED, mode=mode)
             update = read_update(raw, schema)
         except (ProviderError, ValueError) as e:
             self._log(f"call failed (story {job.story_id}): {type(e).__name__}", LogLevel.ERROR)
-            return SupervisorResult(SupervisorStatus.FAILED, error=str(e) or type(e).__name__)
+            return SupervisorResult(
+                SupervisorStatus.FAILED, error=str(e) or type(e).__name__, mode=mode
+            )
         stored = prune(update)
         if job.clarifications:
             stored["clarifications"] = [asdict(pair) for pair in job.clarifications]
@@ -182,7 +193,7 @@ class SupervisorRun:
             provider=self._client.id,
             model=job.model,
         )
-        return SupervisorResult(SupervisorStatus.DONE, update[QUESTION])
+        return SupervisorResult(SupervisorStatus.DONE, update[QUESTION], mode=mode)
 
     def _full_mode_request(
         self, new: Sequence[Message], values: Mapping[str, object]

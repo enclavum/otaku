@@ -156,21 +156,36 @@ def _library(url: str) -> dict[str, Any]:
 
 def _story(url: str, story: int) -> dict[str, Any]:
     """One story as the page reads it — its facts with the head its `ETag`
-    names, its messages, its settings, its lore and its context."""
+    names, its messages, its settings, its lore, its states and its
+    context."""
     tag, facts = _get(f"{url}/api/stories/{story}")
     inside = f"{url}/api/stories/{story}"
+    messages = _get(f"{inside}/messages")[1]["items"]
     return {
         "etag": tag,
         "story": facts,
-        "messages": _get(f"{inside}/messages")[1]["items"],
+        "messages": messages,
         "settings": _get(f"{inside}/settings")[1]["items"],
         "lore": _get(f"{inside}/lore")[1],
+        "states": _states(inside, messages),
         "context": _get(f"{inside}/context")[1],
         "fill": _get(f"{inside}/context/fill")[1],
         # Refused while no pass was asked for: the answer is the problem
         # body under its status, which the demo gives back the same way.
         "extraction": _answer(f"{inside}/extraction"),
     }
+
+
+def _states(inside: str, messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Every state the story holds, each read at the message it was made
+    at: a message's read answers the newest up to it, so one whose answer
+    stands elsewhere holds none of its own."""
+    found = []
+    for message in messages:
+        answer = _answer(f"{inside}/messages/{message['id']}/state")
+        if answer["status"] == 200 and answer["body"]["message_id"] == message["id"]:
+            found.append(answer["body"])
+    return found
 
 
 def _get(url: str) -> tuple[str | None, Any]:

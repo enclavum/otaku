@@ -1,8 +1,8 @@
 {
   "setting": {  // where and when the scene is happening
     "place": "The crypt",  // the place name
-    "date": "1891-10-31",  // current date, exact if known, otherwise your best approximate guess
-    "time": "morning",  // current time of the day, e.g. morning, day, evening or night
+    "date": "1891-10-31",  // current date, exact if known, otherwise your best approximate guess (a season if nothing more is known); leave it out rather than call it unknown
+    "time": "morning",  // current time of the day in a word or two, e.g. morning, day, evening or night, never a clock time
     "days_rolled_over": 1,  // the number of days rolled over: if a new day has begun (after a night, or a skip in time) - put 1; in case of a large skip in time, e.g. a week has passed - put the number of days
     "days_passed": 1  // the number of days passed since the story began
   },
@@ -34,5 +34,5 @@
     "next": "Tomas",  // who is most likely to speak next, only one name
     "intervene": "Mara"  // if you think anyone is going to intervene - specify only one name
   },
-  "question": ""  // question to clarify the story, only if something is not clear enough
+  "question": ""  // question to clarify the story, only if something in it is not clear enough, never about the state itself or what the story has already said
 }

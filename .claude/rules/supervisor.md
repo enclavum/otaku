@@ -34,16 +34,19 @@ run in the messages' order (`SupervisorJob.key`).
 
 ## When a review is asked
 
-A turn that ended clean asks for a review — never one cut by the reader
-(Ctrl+C, Stop) or one that failed, and never a regenerate
-(`on_turn_ended`'s `is_regen`, told by the play): the next turn's
-review covers what they left, since a review covers every message since
-the newest state. The review waits `_SUPERVISOR_DELAY` (3 s) deferred in
+A turn that ended clean asks for a review, a regenerate's too — never
+one cut by the reader (Ctrl+C, Stop, a regenerate begun while it
+streamed) or one that failed: the next turn's review covers what they
+left, since a review covers every message since the newest state. The review waits `_SUPERVISOR_DELAY` (3 s) deferred in
 the runner, released by the orchestrator's timer
 (`AgentOrchestrator.on_supervisor_due`, `AgentRunner.release(agent)`) —
 one timer for every story's review, started over by each. The story's
-next turn cancels its review not ended, waiting or running
-(`on_turn_started`): the turn's own review covers both. A forced review
+next turn, a regenerate's too, cancels its review not ended, waiting or
+running (`on_turn_started`): the turn's own review covers both, so takes
+regenerated one after another end in one review, of the take that
+finished. An undo or a revert cancels it too, waiting or running
+(`on_story_moved_back`): its state would stand at a message taken back.
+A forced review
 and the author's answer are due at once.
 
 ## Which way a review reads
@@ -110,7 +113,11 @@ An agent is optional: the play keeps NO room for its call. A call that
 does not fit the context with its answer is skipped (`NO_ROOM`) rather
 than sent — Ollama and KoboldCpp trim an over-long request silently, so
 the answer would be over a story missing its start, and the play's
-cache lost with it.
+cache lost with it. A review of the whole story stops fitting for good
+once the story fills its window, so it reads the story's last messages
+instead (`SupervisorRun.run`) — every job carries the premise for it —
+and its result says so (`SupervisorResult.mode`): its engine then holds
+something else, as after any review of the last messages.
 
 ## The response and the record
 
@@ -125,7 +132,8 @@ says nothing of it; the engine's strict mode only where every key is):
 who joined an empty stage, and a text the record holds EMPTY, shown as "[requested]"
 until it is given (`_is_requested`) — a value never given has not
 changed, so a model leaves it out for good — but the date, given only
-where the story says it. A section is required while a key of its is.
+where the story says it, and asked again, shown as it stands, once the
+days roll past a date the code cannot move (`_is_date_stale`). A section is required while a key of its is.
 A key the record shows and the reply may give
 is a change, a blank keeping what stood; one only the reply holds is
 its own, replacing what stood (`schema.merge_by_scope`). A "[requested]" written back
@@ -182,10 +190,14 @@ items or `{}` — one list, never a second one in the stage: both models
 read it there, the narrator and the supervisor alike, with no character
 trackers too (`_add_everyone_present`), and so do both frontends. The stage holds
 what moved it, as the reply reported it — who left, joined or was
-renamed (`_stage_schema`, `_move_scene`): one who left is taken
+renamed (`_stage_schema`, `_move_scene`), only the moves made: a leave
+of someone not there, a join of someone there or a name reported both
+ways moves no one, and is not kept. One who left is taken
 out with their items, one who joined comes in with none, their items
 then requested; on an empty stage, a first call's among them, the reply
-names everyone there in `joined`, required then. Character trackers so
+names everyone there in `joined`, required then. The conversation names
+only someone in the scene before the reply or after it; any other name
+— nobody, a group, someone elsewhere — is emptied (`_drop_absent_names`). Character trackers so
 need the stage followed. The two TRACKERS' keys are made each call
 (`_tracker_properties`) — the world's one per item the author lists, the
 characters' one per character in the scene holding those items; a
@@ -214,8 +226,10 @@ date as well, the page none. The time of day
 is the model's words, four suggested (`setting.time`). A
 character is named from the CAST where it can be (`state.cast`, the
 rules' `cast`): the names the story knows by the message — its cards'
-characters and the player each was brought in for
-(`AgentOrchestrator._known_names`) — and whoever is in the scene. One
+characters, the player each was brought in for, and every character its
+lore follows through a scene the chain has ended
+(`AgentOrchestrator._known_names`), so one who left keeps their name
+when they come back — and whoever is in the scene. One
 whose name the story has not given yet goes by a description the model
 makes up, a name like any other to the code: tracked, and once named,
 renamed (`stage.renamed`, an open map shown empty — the name under the

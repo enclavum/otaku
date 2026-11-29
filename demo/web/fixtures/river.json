@@ -14,6 +14,7 @@
   "next_join": "paragraph",
   "completion_type": "chat",
   "can_attach": false,
+  "is_on_cloud": false,
   "question": {
    "text": "Do you follow the water into the culvert?\n1. I go in, lantern first\n2. I ask the voice its name before I move\n3. I climb out and go back for Tallis",
    "question": "Do you follow the water into the culvert?",
@@ -34,7 +35,7 @@
    "role": "user",
    "body": "/chapter Uphill",
    "kind": "chapter",
-   "template": "((OOC: Chapter \"{body}\" starts here.))",
+   "template": "((OOC: Chapter \"{{body}}\" starts here.))",
    "speaker": null,
    "provider": null,
    "model": null,
@@ -114,7 +115,7 @@
    "role": "user",
    "body": "I kneel at the bank and press my palm to the riverbed.",
    "kind": "dialogue",
-   "template": "((OOC: The user writes as Maren.))\n{body}",
+   "template": "((OOC: The user writes as Maren.))\n{{body}}",
    "speaker": "Maren",
    "provider": null,
    "model": null,
@@ -258,7 +259,7 @@
    "role": "user",
    "body": "Back at the ferry, I unroll my survey on the deck and weight its corners with stones. \"Point,\" I say. \"Where did it bend wrong?\"",
    "kind": "dialogue",
-   "template": "((OOC: The user writes as Maren.))\n{body}",
+   "template": "((OOC: The user writes as Maren.))\n{{body}}",
    "speaker": "Maren",
    "provider": null,
    "model": null,
@@ -306,7 +307,7 @@
    "role": "user",
    "body": "/chapter Harrow Lock",
    "kind": "chapter",
-   "template": "((OOC: Chapter \"{body}\" starts here.))",
+   "template": "((OOC: Chapter \"{{body}}\" starts here.))",
    "speaker": null,
    "provider": null,
    "model": null,
@@ -386,7 +387,7 @@
    "role": "user",
    "body": "I climb down the ladder into the lock chamber and stand very still, listening.",
    "kind": "dialogue",
-   "template": "((OOC: The user writes as Maren.))\n{body}",
+   "template": "((OOC: The user writes as Maren.))\n{{body}}",
    "speaker": "Maren",
    "provider": null,
    "model": null,
@@ -512,8 +513,10 @@
    "enabled": false,
    "injection_label": "shared reminder",
    "prompt_name": null,
-   "values": {
-    "position": {
+   "values": [
+    {
+     "name": "position",
+     "label": "Depth",
      "value": {
       "value": 2,
       "text": "3rd last"
@@ -553,7 +556,7 @@
       }
      ]
     }
-   }
+   ]
   },
   {
    "name": "story_reminder",
@@ -562,12 +565,16 @@
    "enabled": false,
    "injection_label": "story reminder",
    "prompt_name": null,
-   "values": {
-    "reminder_text": {
+   "values": [
+    {
+     "name": "reminder_text",
+     "label": "Reminder text",
      "value": "",
      "choices": []
     },
-    "position": {
+    {
+     "name": "position",
+     "label": "Depth",
      "value": {
       "value": 2,
       "text": "3rd last"
@@ -607,7 +614,7 @@
       }
      ]
     }
-   }
+   ]
   },
   {
    "name": "notes",
@@ -616,12 +623,16 @@
    "enabled": false,
    "injection_label": "notes",
    "prompt_name": "tool_notes_prompt",
-   "values": {
-    "display_notes": {
+   "values": [
+    {
+     "name": "display_notes",
+     "label": "Display notes",
      "value": true,
      "choices": []
     },
-    "position": {
+    {
+     "name": "position",
+     "label": "Depth",
      "value": {
       "value": 5,
       "text": "6th last"
@@ -665,7 +676,7 @@
       }
      ]
     }
-   }
+   ]
   },
   {
    "name": "questions",
@@ -674,8 +685,10 @@
    "enabled": true,
    "injection_label": "questions",
    "prompt_name": "tool_questions_prompt",
-   "values": {
-    "position": {
+   "values": [
+    {
+     "name": "position",
+     "label": "Depth",
      "value": {
       "value": 5,
       "text": "6th last"
@@ -719,7 +732,7 @@
       }
      ]
     }
-   }
+   ]
   },
   {
    "name": "system_info",
@@ -728,8 +741,10 @@
    "enabled": false,
    "injection_label": "system info",
    "prompt_name": "tool_system_info_prompt",
-   "values": {
-    "position": {
+   "values": [
+    {
+     "name": "position",
+     "label": "Depth",
      "value": {
       "value": 5,
       "text": "6th last"
@@ -773,7 +788,7 @@
       }
      ]
     }
-   }
+   ]
   },
   {
    "name": "web_search",
@@ -782,8 +797,10 @@
    "enabled": false,
    "injection_label": "web search",
    "prompt_name": "tool_web_search_prompt",
-   "values": {
-    "position": {
+   "values": [
+    {
+     "name": "position",
+     "label": "Depth",
      "value": {
       "value": 5,
       "text": "6th last"
@@ -827,7 +844,7 @@
       }
      ]
     }
-   }
+   ]
   },
   {
    "name": "emulate_text_completion",
@@ -836,8 +853,10 @@
    "enabled": false,
    "injection_label": "text completion emulation",
    "prompt_name": "emulate_text_completion_prompt",
-   "values": {
-    "position": {
+   "values": [
+    {
+     "name": "position",
+     "label": "Depth",
      "value": {
       "value": "system",
       "text": "system"
@@ -881,7 +900,7 @@
       }
      ]
     }
-   }
+   ]
   },
   {
    "name": "layout",
@@ -890,8 +909,10 @@
    "enabled": true,
    "injection_label": null,
    "prompt_name": null,
-   "values": {
-    "layout": {
+   "values": [
+    {
+     "name": "layout",
+     "label": "Layout",
      "value": "manuscript",
      "choices": [
       "novel",
@@ -900,29 +921,82 @@
       "chat"
      ]
     }
-   }
+   ]
+  },
+  {
+   "name": "extractor",
+   "label": "Extractor agent",
+   "tool": null,
+   "enabled": true,
+   "injection_label": null,
+   "prompt_name": null,
+   "values": []
   },
   {
    "name": "supervisor",
-   "label": "Supervisor",
+   "label": "Supervisor agent",
    "tool": null,
-   "enabled": false,
+   "enabled": true,
    "injection_label": null,
    "prompt_name": null,
-   "values": {
-    "mode": {
-     "value": "off",
-     "choices": [
-      "off",
-      "full",
-      "tail"
-     ]
-    },
-    "task": {
+   "values": [
+    {
+     "name": "model",
+     "label": "Model",
      "value": "",
      "choices": []
+    },
+    {
+     "name": "world_trackers",
+     "label": "World trackers",
+     "value": "weather, the river, the map",
+     "choices": []
+    },
+    {
+     "name": "character_trackers",
+     "label": "Characters in the scene and their properties",
+     "value": "mood, goal",
+     "choices": []
+    },
+    {
+     "name": "sections",
+     "label": "Sections",
+     "value": {
+      "setting": true,
+      "stage": true,
+      "conversation": true
+     },
+     "choices": [
+      {
+       "name": "setting",
+       "label": "Place and time",
+       "choices": [],
+       "default": true
+      },
+      {
+       "name": "stage",
+       "label": "Characters on stage",
+       "choices": [],
+       "default": true
+      },
+      {
+       "name": "conversation",
+       "label": "Conversation flow",
+       "choices": [],
+       "default": true
+      }
+     ]
     }
-   }
+   ]
+  },
+  {
+   "name": "warm_up",
+   "label": "Warm-up agent",
+   "tool": null,
+   "enabled": true,
+   "injection_label": null,
+   "prompt_name": null,
+   "values": []
   }
  ],
  "lore": {
@@ -1064,9 +1138,599 @@
    }
   ]
  },
+ "states": [
+  {
+   "message_id": 3,
+   "update": {
+    "setting": {
+     "place": "Post road above the Meade valley",
+     "time": "late afternoon"
+    },
+    "world": {
+     "weather": "clear, dry",
+     "the river": "completely dry, reduced to a channel of pale stones",
+     "the map": "shows the Meade river as a confident blue line"
+    },
+    "stage": {
+     "joined": [
+      "Maren"
+     ]
+    }
+   },
+   "record": {
+    "setting": {
+     "place": "Post road above the Meade valley",
+     "time": "late afternoon",
+     "days_rolled_over": null,
+     "days_passed": 0,
+     "date": ""
+    },
+    "world": {
+     "weather": "clear, dry",
+     "the river": "completely dry, reduced to a channel of pale stones",
+     "the map": "shows the Meade river as a confident blue line"
+    },
+    "stage": {
+     "joined": [
+      "Maren"
+     ],
+     "left": [],
+     "renamed": {}
+    },
+    "conversation": {
+     "spoke": "",
+     "addressed": "",
+     "next": "",
+     "intervene": ""
+    },
+    "question": "",
+    "characters": {
+     "Maren": {}
+    }
+   },
+   "overrides": {},
+   "portraits": {
+    "Maren": {
+     "file": "crd-0001-20260101-8aeeff74.jpg",
+     "width": 768,
+     "height": 1024,
+     "size": 133429,
+     "kind": "portrait",
+     "name": ""
+    }
+   },
+   "updated_at": "2026-01-01T00:00:00+00:00"
+  },
+  {
+   "message_id": 5,
+   "update": {
+    "setting": {
+     "place": "Dry riverbed, the Meade valley"
+    },
+    "characters": {
+     "Maren": {
+      "mood": "puzzled, unsettled",
+      "goal": "understand why the river has disappeared"
+     }
+    },
+    "stage": {
+     "joined": [
+      "the figure by the ferry"
+     ]
+    },
+    "conversation": {
+     "next": "Maren"
+    }
+   },
+   "record": {
+    "setting": {
+     "place": "Dry riverbed, the Meade valley",
+     "time": "late afternoon",
+     "days_rolled_over": null,
+     "days_passed": 0,
+     "date": ""
+    },
+    "world": {
+     "weather": "clear, dry",
+     "the river": "completely dry, reduced to a channel of pale stones",
+     "the map": "shows the Meade river as a confident blue line"
+    },
+    "stage": {
+     "joined": [
+      "the figure by the ferry"
+     ],
+     "left": [],
+     "renamed": {}
+    },
+    "conversation": {
+     "spoke": "",
+     "addressed": "",
+     "next": "Maren",
+     "intervene": ""
+    },
+    "question": "",
+    "characters": {
+     "Maren": {
+      "mood": "puzzled, unsettled",
+      "goal": "understand why the river has disappeared"
+     },
+     "the figure by the ferry": {}
+    }
+   },
+   "overrides": {},
+   "portraits": {
+    "Maren": {
+     "file": "crd-0001-20260101-8aeeff74.jpg",
+     "width": 768,
+     "height": 1024,
+     "size": 133429,
+     "kind": "portrait",
+     "name": ""
+    },
+    "the figure by the ferry": null
+   },
+   "updated_at": "2026-01-01T00:00:00+00:00"
+  },
+  {
+   "message_id": 7,
+   "update": {
+    "setting": {
+     "place": "Ferry landing, the Meade valley"
+    },
+    "characters": {
+     "the figure by the ferry": {
+      "mood": "resigned, cautious",
+      "goal": "be believed about where the river went"
+     }
+    },
+    "stage": {
+     "renamed": {
+      "the figure by the ferry": "Tallis"
+     }
+    },
+    "conversation": {
+     "spoke": "Tallis",
+     "addressed": "Maren",
+     "next": "Maren"
+    }
+   },
+   "record": {
+    "setting": {
+     "place": "Ferry landing, the Meade valley",
+     "time": "late afternoon",
+     "days_rolled_over": null,
+     "days_passed": 0,
+     "date": ""
+    },
+    "world": {
+     "weather": "clear, dry",
+     "the river": "completely dry, reduced to a channel of pale stones",
+     "the map": "shows the Meade river as a confident blue line"
+    },
+    "stage": {
+     "joined": [],
+     "left": [],
+     "renamed": {
+      "the figure by the ferry": "Tallis"
+     }
+    },
+    "conversation": {
+     "spoke": "Tallis",
+     "addressed": "Maren",
+     "next": "Maren",
+     "intervene": ""
+    },
+    "question": "",
+    "characters": {
+     "Maren": {
+      "mood": "puzzled, unsettled",
+      "goal": "understand why the river has disappeared"
+     },
+     "Tallis": {
+      "mood": "resigned, cautious",
+      "goal": "be believed about where the river went"
+     }
+    }
+   },
+   "overrides": {},
+   "portraits": {
+    "Maren": {
+     "file": "crd-0001-20260101-8aeeff74.jpg",
+     "width": 768,
+     "height": 1024,
+     "size": 133429,
+     "kind": "portrait",
+     "name": ""
+    },
+    "Tallis": {
+     "file": "crd-0002-20260101-3c1e7abb.jpg",
+     "width": 768,
+     "height": 1024,
+     "size": 125673,
+     "kind": "portrait",
+     "name": ""
+    }
+   },
+   "updated_at": "2026-01-01T00:00:00+00:00"
+  },
+  {
+   "message_id": 9,
+   "update": {
+    "setting": {
+     "place": "Dry channel above the ferry, the Meade valley"
+    },
+    "world": {
+     "the river": "completely dry, evidence of water flowing uphill (scour marks, combed grass, waterline stains)"
+    },
+    "characters": {
+     "Maren": {
+      "mood": "focused, analytical"
+     },
+     "Tallis": {
+      "mood": "relieved, somber",
+      "goal": "show Maren where the river went"
+     }
+    },
+    "conversation": {
+     "spoke": "Tallis",
+     "addressed": "Maren",
+     "next": "Maren"
+    }
+   },
+   "record": {
+    "setting": {
+     "place": "Dry channel above the ferry, the Meade valley",
+     "time": "late afternoon",
+     "days_rolled_over": null,
+     "days_passed": 0,
+     "date": ""
+    },
+    "world": {
+     "weather": "clear, dry",
+     "the river": "completely dry, evidence of water flowing uphill (scour marks, combed grass, waterline stains)",
+     "the map": "shows the Meade river as a confident blue line"
+    },
+    "stage": {
+     "joined": [],
+     "left": [],
+     "renamed": {}
+    },
+    "conversation": {
+     "spoke": "Tallis",
+     "addressed": "Maren",
+     "next": "Maren",
+     "intervene": ""
+    },
+    "question": "",
+    "characters": {
+     "Maren": {
+      "mood": "focused, analytical",
+      "goal": "understand why the river has disappeared"
+     },
+     "Tallis": {
+      "mood": "relieved, somber",
+      "goal": "show Maren where the river went"
+     }
+    }
+   },
+   "overrides": {},
+   "portraits": {
+    "Maren": {
+     "file": "crd-0001-20260101-8aeeff74.jpg",
+     "width": 768,
+     "height": 1024,
+     "size": 133429,
+     "kind": "portrait",
+     "name": ""
+    },
+    "Tallis": {
+     "file": "crd-0002-20260101-3c1e7abb.jpg",
+     "width": 768,
+     "height": 1024,
+     "size": 125673,
+     "kind": "portrait",
+     "name": ""
+    }
+   },
+   "updated_at": "2026-01-01T00:00:00+00:00"
+  },
+  {
+   "message_id": 11,
+   "update": {
+    "setting": {
+     "place": "Ferry deck, the Meade valley"
+    },
+    "world": {
+     "the map": "the inked river line moved on its own, leaning toward Tallis's finger"
+    },
+    "characters": {
+     "Maren": {
+      "mood": "shocked, analytical"
+     },
+     "Tallis": {
+      "mood": "somber, cautious"
+     }
+    },
+    "conversation": {
+     "spoke": "Tallis",
+     "addressed": "Maren",
+     "next": "Maren"
+    }
+   },
+   "record": {
+    "setting": {
+     "place": "Ferry deck, the Meade valley",
+     "time": "late afternoon",
+     "days_rolled_over": null,
+     "days_passed": 0,
+     "date": ""
+    },
+    "world": {
+     "weather": "clear, dry",
+     "the river": "completely dry, evidence of water flowing uphill (scour marks, combed grass, waterline stains)",
+     "the map": "the inked river line moved on its own, leaning toward Tallis's finger"
+    },
+    "stage": {
+     "joined": [],
+     "left": [],
+     "renamed": {}
+    },
+    "conversation": {
+     "spoke": "Tallis",
+     "addressed": "Maren",
+     "next": "Maren",
+     "intervene": ""
+    },
+    "question": "",
+    "characters": {
+     "Maren": {
+      "mood": "shocked, analytical",
+      "goal": "understand why the river has disappeared"
+     },
+     "Tallis": {
+      "mood": "somber, cautious",
+      "goal": "show Maren where the river went"
+     }
+    }
+   },
+   "overrides": {},
+   "portraits": {
+    "Maren": {
+     "file": "crd-0001-20260101-8aeeff74.jpg",
+     "width": 768,
+     "height": 1024,
+     "size": 133429,
+     "kind": "portrait",
+     "name": ""
+    },
+    "Tallis": {
+     "file": "crd-0002-20260101-3c1e7abb.jpg",
+     "width": 768,
+     "height": 1024,
+     "size": 125673,
+     "kind": "portrait",
+     "name": ""
+    }
+   },
+   "updated_at": "2026-01-01T00:00:00+00:00"
+  },
+  {
+   "message_id": 14,
+   "update": {
+    "setting": {
+     "place": "Harrow Lock",
+     "time": "dusk"
+    },
+    "world": {
+     "the map": "the river's true course marked in red ink"
+    },
+    "characters": {
+     "Maren": {
+      "mood": "determined, curious",
+      "goal": "investigate the source of the running water sound at Harrow Lock"
+     }
+    },
+    "stage": {
+     "left": [
+      "Tallis"
+     ]
+    }
+   },
+   "record": {
+    "setting": {
+     "place": "Harrow Lock",
+     "time": "dusk",
+     "days_rolled_over": null,
+     "days_passed": 0,
+     "date": ""
+    },
+    "world": {
+     "weather": "clear, dry",
+     "the river": "completely dry, evidence of water flowing uphill (scour marks, combed grass, waterline stains)",
+     "the map": "the river's true course marked in red ink"
+    },
+    "stage": {
+     "joined": [],
+     "left": [
+      "Tallis"
+     ],
+     "renamed": {}
+    },
+    "conversation": {
+     "spoke": "",
+     "addressed": "",
+     "next": "",
+     "intervene": ""
+    },
+    "question": "",
+    "characters": {
+     "Maren": {
+      "mood": "determined, curious",
+      "goal": "investigate the source of the running water sound at Harrow Lock"
+     }
+    }
+   },
+   "overrides": {},
+   "portraits": {
+    "Maren": {
+     "file": "crd-0001-20260101-8aeeff74.jpg",
+     "width": 768,
+     "height": 1024,
+     "size": 133429,
+     "kind": "portrait",
+     "name": ""
+    }
+   },
+   "updated_at": "2026-01-01T00:00:00+00:00"
+  },
+  {
+   "message_id": 16,
+   "update": {
+    "setting": {
+     "place": "Lock chamber, Harrow Lock",
+     "time": "night"
+    },
+    "world": {
+     "the river": "completely dry, except for a thin sheet of water flowing uphill through the lock chamber and into the culvert"
+    },
+    "characters": {
+     "Maren": {
+      "mood": "alert, cautious",
+      "goal": "investigate the voice in the culvert"
+     }
+    },
+    "stage": {
+     "joined": [
+      "the voice from the culvert"
+     ]
+    },
+    "conversation": {
+     "spoke": "the voice from the culvert",
+     "addressed": "Maren",
+     "next": "Maren"
+    }
+   },
+   "record": {
+    "setting": {
+     "place": "Lock chamber, Harrow Lock",
+     "time": "night",
+     "days_rolled_over": null,
+     "days_passed": 0,
+     "date": ""
+    },
+    "world": {
+     "weather": "clear, dry",
+     "the river": "completely dry, except for a thin sheet of water flowing uphill through the lock chamber and into the culvert",
+     "the map": "the river's true course marked in red ink"
+    },
+    "stage": {
+     "joined": [
+      "the voice from the culvert"
+     ],
+     "left": [],
+     "renamed": {}
+    },
+    "conversation": {
+     "spoke": "the voice from the culvert",
+     "addressed": "Maren",
+     "next": "Maren",
+     "intervene": ""
+    },
+    "question": "",
+    "characters": {
+     "Maren": {
+      "mood": "alert, cautious",
+      "goal": "investigate the voice in the culvert"
+     },
+     "the voice from the culvert": {}
+    }
+   },
+   "overrides": {},
+   "portraits": {
+    "Maren": {
+     "file": "crd-0001-20260101-8aeeff74.jpg",
+     "width": 768,
+     "height": 1024,
+     "size": 133429,
+     "kind": "portrait",
+     "name": ""
+    },
+    "the voice from the culvert": null
+   },
+   "updated_at": "2026-01-01T00:00:00+00:00"
+  },
+  {
+   "message_id": 18,
+   "update": {
+    "world": {
+     "the map": "the red line runs on past the lock and up the hill, into unsurveyed country"
+    },
+    "characters": {
+     "the voice from the culvert": {
+      "mood": "impatient, expectant",
+      "goal": "get Maren to enter the culvert"
+     }
+    },
+    "conversation": {
+     "spoke": "the voice from the culvert",
+     "addressed": "Maren",
+     "next": "Maren"
+    }
+   },
+   "record": {
+    "setting": {
+     "place": "Lock chamber, Harrow Lock",
+     "time": "night",
+     "days_rolled_over": null,
+     "days_passed": 0,
+     "date": ""
+    },
+    "world": {
+     "weather": "clear, dry",
+     "the river": "completely dry, except for a thin sheet of water flowing uphill through the lock chamber and into the culvert",
+     "the map": "the red line runs on past the lock and up the hill, into unsurveyed country"
+    },
+    "stage": {
+     "joined": [],
+     "left": [],
+     "renamed": {}
+    },
+    "conversation": {
+     "spoke": "the voice from the culvert",
+     "addressed": "Maren",
+     "next": "Maren",
+     "intervene": ""
+    },
+    "question": "",
+    "characters": {
+     "Maren": {
+      "mood": "alert, cautious",
+      "goal": "investigate the voice in the culvert"
+     },
+     "the voice from the culvert": {
+      "mood": "impatient, expectant",
+      "goal": "get Maren to enter the culvert"
+     }
+    }
+   },
+   "overrides": {},
+   "portraits": {
+    "Maren": {
+     "file": "crd-0001-20260101-8aeeff74.jpg",
+     "width": 768,
+     "height": 1024,
+     "size": 133429,
+     "kind": "portrait",
+     "name": ""
+    },
+    "the voice from the culvert": null
+   },
+   "updated_at": "2026-01-01T00:00:00+00:00"
+  }
+ ],
  "context": {
   "shape": {
-   "head": 18,
+   "head": 19,
    "middle": 0,
    "history": false,
    "rolled_up": 0,
@@ -1075,16 +1739,16 @@
    "tail_target": 150,
    "tail_setting": 150,
    "system_tokens": 73,
-   "transcript_tokens": 1587,
+   "transcript_tokens": 1716,
    "limit": 32574,
    "pictures_sent": 0,
    "pictures_omitted": 2,
    "pictures_held": 0,
-   "kept": 18,
-   "total_tokens": 1660,
+   "kept": 19,
+   "total_tokens": 1789,
    "used": 5
   },
-  "lede": "Context preview — the exact request to be sent. Context summary:\n\n  ~1,660 tokens projected · 5% of the 32,574 limit\n  system 73 · transcript 1,587\n  18 messages verbatim\n  2 pictures on the verbatim messages not sent: the model cannot see, or the file is gone\n  injected:\n  - questions (6th last, ~180 tokens)",
+  "lede": "Context preview — the exact request to be sent. Context summary:\n\n  ~1,789 tokens projected · 5% of the 32,574 limit\n  system 73 · transcript 1,716\n  19 messages verbatim\n  2 pictures on the verbatim messages not sent: the model cannot see, or the file is gone\n  injected (~308 total):\n  - questions (6th last, ~180 tokens)\n  - Supervisor agent (2nd last, ~128 tokens)",
   "note": "",
   "cards": [],
   "injections": [
@@ -1093,6 +1757,12 @@
     "position": 5,
     "position_text": "6th last",
     "tokens": 180
+   },
+   {
+    "label": "Supervisor agent",
+    "position": 1,
+    "position_text": "2nd last",
+    "tokens": 128
    }
   ],
   "parts": [
@@ -1240,26 +1910,6 @@
     "caption": "assistant"
    },
    {
-    "kind": "separator"
-   },
-   {
-    "kind": "part",
-    "role": "user",
-    "body": "((OOC: You may ask the reader ONE question when a choice is theirs to make rather than\nyours. Write it as the last thing in your reply, in a fenced code block marked\notk-question: the question on the first line, then the answers for the reader\nto pick from as numbered lines, at least two. Like this, from an unrelated\nstory:\n\n```otk-question\nDoes Mara confess tonight, or wait for the ball?\n1. She confesses tonight\n2. She waits for the ball\n3. She confesses, but to the wrong person\n```\n\nThe reader's next message is the answer.\n\nClose the block before anything else follows, never put a block inside another,\nand stop after the closing fence. Never mention the block's marker. Never write\nit outside the block itself.))",
-    "pictures": 0,
-    "provenance": "injection",
-    "scene_num": null,
-    "scene_title": "",
-    "injection_label": "questions",
-    "injection_position": 5,
-    "injection_position_text": "6th last",
-    "card_name": "",
-    "caption": "injection · questions · 6th last"
-   },
-   {
-    "kind": "separator"
-   },
-   {
     "kind": "part",
     "role": "user",
     "body": "((OOC: The user writes as Maren.))\nBack at the ferry, I unroll my survey on the deck and weight its corners with stones. \"Point,\" I say. \"Where did it bend wrong?\"",
@@ -1286,6 +1936,26 @@
     "injection_position_text": "",
     "card_name": "",
     "caption": "assistant"
+   },
+   {
+    "kind": "separator"
+   },
+   {
+    "kind": "part",
+    "role": "user",
+    "body": "((OOC: You may ask the reader ONE question when a choice is theirs to make rather than\nyours. Write it as the last thing in your reply, in a fenced code block marked\notk-question: the question on the first line, then the answers for the reader\nto pick from as numbered lines, at least two. Like this, from an unrelated\nstory:\n\n```otk-question\nDoes Mara confess tonight, or wait for the ball?\n1. She confesses tonight\n2. She waits for the ball\n3. She confesses, but to the wrong person\n```\n\nThe reader's next message is the answer.\n\nClose the block before anything else follows, never put a block inside another,\nand stop after the closing fence. Never mention the block's marker. Never write\nit outside the block itself.))",
+    "pictures": 0,
+    "provenance": "injection",
+    "scene_num": null,
+    "scene_title": "",
+    "injection_label": "questions",
+    "injection_position": 5,
+    "injection_position_text": "6th last",
+    "card_name": "",
+    "caption": "injection · questions · 6th last"
+   },
+   {
+    "kind": "separator"
    },
    {
     "kind": "part",
@@ -1384,6 +2054,23 @@
     "injection_position_text": "",
     "card_name": "",
     "caption": "assistant"
+   },
+   {
+    "kind": "separator"
+   },
+   {
+    "kind": "part",
+    "role": "user",
+    "body": "((OOC: Current story facts:\n\nScene:\n- place: Lock chamber, Harrow Lock\n- time: night\n- weather: clear, dry\n- the river: completely dry, except for a thin sheet of water flowing uphill through the lock chamber and into the culvert\n- the map: the red line runs on past the lock and up the hill, into unsurveyed country\n\nCharacters present:\n- Maren (mood: alert, cautious; goal: investigate the voice in the culvert)\n- the voice from the culvert (mood: impatient, expectant; goal: get Maren to enter the culvert)\n))\n",
+    "pictures": 0,
+    "provenance": "injection",
+    "scene_num": null,
+    "scene_title": "",
+    "injection_label": "Supervisor agent",
+    "injection_position": 1,
+    "injection_position_text": "2nd last",
+    "card_name": "",
+    "caption": "injection · Supervisor agent · 2nd last"
    }
   ]
  },

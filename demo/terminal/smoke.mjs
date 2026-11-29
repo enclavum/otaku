@@ -8,7 +8,7 @@
 //   cd demo/terminal && npm install pyodide@0.28.2 && node smoke.mjs
 //
 // Wheels come from the build's cache, the DEMO_CACHE demo/build_terminal.sh
-// filled (it builds otaku's wheel and downloads prompt_toolkit's) — the
+// filled (it builds otaku's wheel and downloads prompt_toolkit's and pyte's) — the
 // site's demos/build.sh runs the build and then this over the same cache.
 import { loadPyodide } from "pyodide";
 import { readFileSync, readdirSync } from "fs";
@@ -87,7 +87,7 @@ const bridge = {
 const py = await loadPyodide({ stderr: (s) => process.stderr.write("[pyodide] " + s + "\n") });
 console.log("pyodide up; loading packages…");
 await py.loadPackage(["sqlite3", "ssl", "cryptography", "click", "httpx", "httpcore", "idna", "pillow"], { messageCallback: () => {} });
-await py.loadPackage([wheel("prompt_toolkit-"), wheel("wcwidth-"), wheel("otaku-")], {
+await py.loadPackage([wheel("prompt_toolkit-"), wheel("pyte-"), wheel("wcwidth-"), wheel("otaku-")], {
   messageCallback: () => {},
 });
 py.registerJsModule("termbridge", bridge);

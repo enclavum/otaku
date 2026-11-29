@@ -6,8 +6,8 @@ The orchestrator submits every job with the reason it was asked for,
 writes what follows a job's end — the warm-up after a pass that closed a
 scene — and what it cancels or drops: a turn's start — a line or a
 regenerate — cancels every warm-up not ended, an undo or a revert drops
-the story's waiting jobs, a deletion stops its running one too, so
-nothing is written for a story gone. What fails in submitting a turn's
+the story's waiting jobs and stops its review running, a deletion stops
+its running one too, so nothing is written for a story gone. What fails in submitting a turn's
 jobs, or in following a job's end, is filed in the error log, and the
 turn and the app go on. Each line of the agents log reads
 `<time> - <source> - <LEVEL> - <message>`, the source padded.
@@ -25,13 +25,15 @@ extraction.
 
 The warm-up at a turn's end is sent only where the next request
 summarizes a scene this one sent verbatim, and is that request up to
-the reader's line; after a pass, nothing follows one that asked the
-turns' model and closed nothing, nor one before any turn this launch.
+the reader's line; after a pass, the warm-up isn't triggered by one
+that asked the turns' model and closed nothing, nor by one before any
+turn this launch.
 
 The supervisor is on until the story says otherwise: a turn that ended
-clean, and no regenerate, has it review the story once its delay is over
-— a reply cut midway is left to the next turn's review, and the next
-turn cancels a review not ended, its own covering both — and the update
+clean, a regenerate's too, has it review the story once its delay is
+over — a reply cut midway is left to the next turn's review, the next
+turn cancels a review not ended, its own covering both, and an undo
+cancels one running, its state taken back with the reply — and the update
 it answers, applied to the record, is stored as the state at the reply,
 its empty values left out. On an engine of this machine it reads the
 whole story (`full`): the turn's own request, cut where its new messages
@@ -43,14 +45,16 @@ story's own — it reads the last messages (`tail`) in a request of its
 own: the few before the state from a player's line, a card's row and a
 tool's call and result left out, and those since; never on a model its
 local engine is not running, nor loads one. Each way files its usage
-under a purpose of its own. A question that does not fit the context is
-skipped, not sent; a section switched off is not asked; a question to
+under a purpose of its own. A review of the whole story that no longer
+fits reads its last messages instead, and a question that does not fit
+either way is skipped, not sent; a section switched off is not asked; a question to
 the author is answered by asking again with the answer beside, three
 times at most over the same messages; the author's answers and tracker
-items and the names to choose from — a card's character and its player
-among them — ride the rules. The reader may force a review at a message
-— read as asked, else as the story's reviews read it, over the story as
-it stands up to there — read until done, or given up. The story's state
+items and the names to choose from — a card's character and its player,
+and a character the lore follows, among them — ride the rules. The
+reader may force a review at a message — read as asked, else as the
+story's reviews read it, over the story as it stands up to there — read
+until done, or given up. The story's state
 is read as it stands, or as it stood at a message, the faces of who is
 on its stage beside it; the author's edits are a merge patch on it,
 laid on the record wherever it is read — the play's request, the next
@@ -483,15 +487,23 @@ class TestSupervisor:
         wait_for_state(app, app.messages[-1].id)
         assert app.api.app.status.get().agents["supervisor"].state.value != "running"
 
-    def test_a_regenerate_asks_for_no_review(self, app: App) -> None:
-        # the next turn's review covers what it left
+    def test_a_regenerate_has_its_take_reviewed(self, app: App) -> None:
         supervised(app)
         app.play("I push the door.")
         wait_for_state(app, app.messages[-1].id)
         app.play("/regen")
+        wait_for_state(app, app.messages[-1].id)
+        assert len(supervisor_calls(app.server)) == 2
+
+    def test_a_reply_cut_and_taken_again_has_one_review_of_the_take(self, app: App) -> None:
+        supervised(app)
+        app.server.fail_after = 1  # the reply's stream hangs up after its first piece
+        app.play("I push the door.")
+        app.server.fail_after = None
+        app.play("/regen")
+        wait_for_state(app, app.messages[-1].id)
         time.sleep(0.3)
         assert len(supervisor_calls(app.server)) == 1
-        assert app.store.states.get(app.messages[-1].id) is None
 
     def test_on_this_machine_it_reads_the_whole_story_over_the_turns_request(
         self, server: scripted.ModelServer, tmp_path: Path
@@ -933,6 +945,34 @@ class TestSupervisor:
         finally:
             app.close()
 
+    def test_a_whole_story_no_longer_fitting_has_its_last_messages_read_instead(
+        self, server: scripted.ModelServer, tmp_path: Path
+    ) -> None:
+        server.status = True  # omlx's status: the engine states the window loaded
+        root = tmp_path / "state"
+        set_config_provider(root, server, name="omlx")
+        app = launch(root, server, spec="omlx/test-model")
+        try:
+            supervised(app)
+            line = "I walk on through the long dark hall, counting the doors. " * 10
+            for n in range(8):
+                app.play(f"Turn {n}. {line}")
+            wait_for_state(app, app.messages[-1].id)
+            # the whole story, as the last review read it, no longer fits with
+            # its answer; its last messages still do
+            whole = sum(
+                len(scripted.content_text(m)) // 4 for m in supervisor_calls(server)[-1]["messages"]
+            )
+            app.api.settings.update(context_limit=whole + 1024 - 20)
+            app.play("I stop.")
+            story = app.story_id
+            wait_for_state(app, app.messages[-1].id)
+            assert said(app, "supervisor", f"reading the last messages instead (story {story})")
+            call = supervisor_calls(server)[-1]
+            assert scripted.content_text(call["messages"][0]).startswith("SUPERVISE the last")
+        finally:
+            app.close()
+
     def test_the_last_messages_are_held_to_the_window_on_the_turns_model_alone(
         self, tmp_path: Path
     ) -> None:
@@ -1012,6 +1052,31 @@ class TestSupervisor:
         assert "Name: Ilse" not in first and "Name: Ilse" in second
         # and is asked how each item stands for them
         assert '"Ilse":{"Health":""}' in second
+
+    def test_a_character_the_lore_follows_is_a_name_to_choose_from(self, app: App) -> None:
+        supervised(app)
+        story = remembered(app)  # a scene closed, the Keeper followed through it
+        finished(app, story)
+        app.play("I go on.")
+        wait_for_state(app, app.messages[-1].id)
+        rules = scripted.content_text(supervisor_calls(app.server)[-1]["messages"][-1])
+        assert "Name: Keeper" in rules
+
+    def test_a_character_the_lore_follows_through_a_later_scene_is_no_name_yet(
+        self, app: App
+    ) -> None:
+        # a review at a message before the scene closes knows the names the
+        # story knew there
+        supervised(app)
+        story = remembered(app)
+        finished(app, story)
+        wait_for_state(app, app.messages[-1].id)
+        scene_end = min(scene.end_message_id for scene in app.store.scenes.list(story))
+        earlier = next(m for m in app.messages if m.role == "assistant" and m.id < scene_end)
+        app.api.stories.review.create(story, message_id=earlier.id)
+        wait_until(lambda: app.api.stories.review.get(story).status == "done")
+        rules = scripted.content_text(supervisor_calls(app.server)[-1]["messages"][-1])
+        assert "Name: Keeper" not in rules
 
     def test_an_item_the_author_stops_listing_leaves_the_states_made_after(self, app: App) -> None:
         supervised(app)
@@ -1133,6 +1198,21 @@ class TestSupervisor:
             scripted.content_text(m) for m in supervisor_calls(app.server)[-1]["messages"]
         )
         assert "I go down." in covering and "I wait." in covering
+
+    def test_an_undo_cancels_a_review_running_and_nothing_is_stored(self, app: App) -> None:
+        supervised(app)
+        app.play("I push the door.")
+        wait_for_state(app, app.messages[-1].id)
+        app.server.chunk_delay = 0.2  # the supervisor's answer takes its time
+        app.play("I go down.")
+        second, story = app.messages[-1], app.story_id
+        label = f"story {story}, message {second.id}"
+        wait_until(lambda: said(app, "supervisor", f"started ({label})"))
+        app.play("/undo")
+        app.server.chunk_delay = 0.0
+        wait_until(lambda: said(app, "supervisor", f"finished ({label}): cancelled"))
+        assert f"cancels supervisor ({label}): an undo" in by(app, "orchestrator")
+        assert app.store.states.get(second.id) is None
 
 
 @pytest.mark.usefixtures("quick_reviews")
@@ -1661,7 +1741,8 @@ class TestTheAgentsSwitches:
             app.play("/extract")
             wait_until(lambda: said(app, "orchestrator", f"after extractor (story {story})"))
             assert (
-                f"after extractor (story {story}): nothing follows — the story's warm-up is off"
+                f"after extractor (story {story}): warm-up isn't triggered — "
+                "the story's warm-up is off"
             ) in by(app, "orchestrator")
             assert not [body for body in server.requests if body.get("max_tokens") == 1]
         finally:
@@ -1697,6 +1778,18 @@ class TestAgentTimers:
         cancelled = f"cancels supervisor (story {story}, message {first.id}): a turn began"
         assert cancelled in by(app, "orchestrator")
         wait_for_state(app, second.id)
+        assert app.store.states.get(first.id) is None
+        assert len(supervisor_calls(app.server)) == 1
+
+    def test_a_take_regenerated_within_the_delay_has_the_one_review(self, app: App) -> None:
+        supervised(app)
+        app.play("I push the door.")
+        first, story = app.messages[-1], app.story_id
+        app.play("/regen")  # well within the first review's delay
+        take = app.messages[-1]
+        cancelled = f"cancels supervisor (story {story}, message {first.id}): a turn began"
+        assert cancelled in by(app, "orchestrator")
+        wait_for_state(app, take.id)
         assert app.store.states.get(first.id) is None
         assert len(supervisor_calls(app.server)) == 1
 
@@ -1962,7 +2055,7 @@ class TestWarmUpAfterAPass:
             story = app.story_id
             wait_until(lambda: said(app, "orchestrator", f"after extractor (story {story})"))
             assert (
-                f"after extractor (story {story}): nothing follows — "
+                f"after extractor (story {story}): warm-up isn't triggered — "
                 "the turns' window is unknown: no turn was played on it"
             ) in by(app, "orchestrator")
             assert not [body for body in server.requests if body.get("max_tokens") == 1]

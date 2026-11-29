@@ -143,10 +143,10 @@ const ROUTES = {
     changed(store.updateStorySetting(num(p.story), p.setting, settingFields(b))),
   "GET /api/stories/{story}/state": (p) => store.storyState(num(p.story), null),
   "GET /api/stories/{story}/messages/{message}/state": (p) => store.storyState(num(p.story), num(p.message)),
-  "PATCH /api/stories/{story}/messages/{message}/state/overrides": (p) =>
-    changed(store.updateState(num(p.story), num(p.message))),
+  "PATCH /api/stories/{story}/messages/{message}/state/overrides": (p, q, b) =>
+    changed(store.updateState(num(p.story), num(p.message), b)),
   "DELETE /api/stories/{story}/messages/{message}/state/overrides": (p) =>
-    changed(store.updateState(num(p.story), num(p.message))),
+    changed(store.updateState(num(p.story), num(p.message), null)),
   "POST /api/stories/{story}/review": (p, q, b) => {
     const story = num(p.story);
     if (b.mode != null && b.mode !== "full" && b.mode !== "tail") {
@@ -942,6 +942,29 @@ Object.defineProperty(HTMLAnchorElement.prototype, "href", {
     _REAL_HREF.set.call(this, fixtureAddress(String(value)));
   },
 });
+// …and a face the state draws as a background (`play/state.js`), by the
+// style's `backgroundImage`: each `url(…)` in it
+const _STYLE = (() => {
+  let found = Object.getPrototypeOf(document.createElement("span").style);
+  while (found && !Object.getOwnPropertyDescriptor(found, "backgroundImage")) found = Object.getPrototypeOf(found);
+  return found;
+})();
+const _REAL_BACKGROUND = _STYLE && Object.getOwnPropertyDescriptor(_STYLE, "backgroundImage");
+if (_REAL_BACKGROUND?.set) {
+  Object.defineProperty(_STYLE, "backgroundImage", {
+    configurable: true,
+    get() {
+      return _REAL_BACKGROUND.get.call(this);
+    },
+    set(value) {
+      const rewritten = String(value).replace(
+        /url\((["']?)([^"')]+)\1\)/g,
+        (_, quote, address) => `url(${quote}${fixtureAddress(address)}${quote})`,
+      );
+      _REAL_BACKGROUND.set.call(this, rewritten);
+    },
+  });
+}
 
 // ---------- the patch ----------
 

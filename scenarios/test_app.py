@@ -1857,12 +1857,32 @@ class TestFirstLaunch:
             assert all(s.history for s in app.store.scenes.get_current(story_id, ids))
             # The river ends on a question, and an off tool's calls are
             # neither drawn nor sent: it lands with the questions tool on.
-            assert [s.name for s in story.settings if s.enabled] == ["questions"]
+            assert "questions" in [s.name for s in story.settings if s.enabled]
+            # Each sample lands with its supervisor's trackers and the
+            # states it made, so the story state shows with no model asked.
+            supervisor = next(s for s in story.settings if s.name == "supervisor")
+            assert supervisor.values["world_trackers"] and supervisor.values["character_trackers"]
+            assert app.api.stories.state.get(story_id).record
             # The second sample landed whole: the long play, memory and all.
             others = [s for s in app.store.stories.list() if s.id != story_id]
             assert [s.title for s in others] == ["The Vermilion Tour"]
             tour = app.store.stories.get(others[0].id)
-            assert not [s.name for s in tour.settings if s.enabled]
+            assert "questions" not in [s.name for s in tour.settings if s.enabled]
+            assert app.api.stories.state.get(others[0].id).record
+            # Every state a sample ships lands at the message it names, its
+            # record as shipped; and the story's supervisor tracks the very
+            # items those records hold.
+            samples = Path(backend_launch.__file__).parent / "_samples"
+            for stem, landed_id in (("river", story_id), ("tour", others[0].id)):
+                shipped = json.loads((samples / f"{stem}.json").read_text(encoding="utf-8"))
+                chain = [m for m in app.store.stories.get_messages(landed_id) if m.role != "tool"]
+                for row in shipped:
+                    state = app.store.states.get(chain[row["message"] - 1].id)
+                    assert state is not None and state.record == row["record"]
+                setting = app.api.stories.settings.get(landed_id, "supervisor")
+                listed = next(v.value for v in setting.values if v.name == "world_trackers")
+                held = set(shipped[-1]["record"]["world"])
+                assert {item.strip() for item in listed.split(",")} == held
             tour_ids = app.store.stories.get_messages_ids(others[0].id)
             assert len(tour_ids) == 323
             assert app.store.messages.get(tour_ids[0]).kind == "chapter"

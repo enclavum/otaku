@@ -113,9 +113,6 @@ class Theme:
     selection: Color  # the band behind the selected row
     error: Color  # a failure the surface has to report
     ok: Color  # a confirmation (the model picker's tick)
-    # An agent at work's dot on the status row, at rest: it eases to `ok`
-    # and back while the agent works, so it must be a #rrggbb (`blend`).
-    pulse: Color
     # Inline, over the terminal's own background.
     band: Color  # the played turn's block, drawn across the row
     placeholder: Color  # the empty prompt's hint
@@ -147,20 +144,6 @@ def color(spec: str) -> Color:
     return Color(f"\x1b[38;2;{r};{g};{b}m", f"\x1b[48;2;{r};{g};{b}m", spec.strip().lower())
 
 
-def blend(start: Color, end: Color, share: float) -> Color:
-    """The shade `share` of the way from `start` to `end` (0 to 1), both
-    #rrggbb; `start` where either is not — a name or the default has no
-    shade between."""
-    first, last = _HEX.match(start.style), _HEX.match(end.style)
-    if first is None or last is None:
-        return start
-    mixed = (
-        round(int(a, 16) + (int(b, 16) - int(a, 16)) * share)
-        for a, b in zip(first.groups(), last.groups(), strict=True)
-    )
-    return color("#" + "".join(f"{part:02x}" for part in mixed))
-
-
 # A picker is the terminal with a list on it, not a card laid over one:
 # the pane, the body text and the headings are the reader's own colors, so
 # the browser sits inside their theme instead of punching a hole in it.
@@ -176,7 +159,6 @@ LIGHT = Theme(
     selection=color("#e4e4e4"),
     error=color("#c0392b"),
     ok=color("#2f9e44"),
-    pulse=color("#c8c8c8"),
     band=color("#f0f0f0"),
     placeholder=color("#8a8a8a"),
     caret=color("#aa5910"),
@@ -195,7 +177,6 @@ DARK = Theme(
     selection=color("#3a3a3a"),
     error=color("#ff6b6b"),
     ok=color("#51cf66"),
-    pulse=color("#bdbdbd"),
     band=color("#303030"),
     # A mid grey reads as a hint against either background, so the hint is
     # the one slot that does not turn over.

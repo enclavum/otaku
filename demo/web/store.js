@@ -135,6 +135,7 @@ export function seed(fixtures) {
       messages: structuredClone(sample.messages),
       settings: structuredClone(sample.settings),
       lore: structuredClone(sample.lore),
+      states: new Map(sample.states.map((row) => [row.message_id, structuredClone(row)])),
     });
     held.context = sample.context;
     held.fill = sample.fill;
@@ -155,7 +156,7 @@ export function seed(fixtures) {
   }
 }
 
-function hold(id, { title = "", premise = "", updatedAt = now(), storySoFar = "", messages = [], settings = null, lore = null, forkedFrom = null } = {}) {
+function hold(id, { title = "", premise = "", updatedAt = now(), storySoFar = "", messages = [], settings = null, lore = null, states = null, forkedFrom = null } = {}) {
   const held = {
     id,
     forkedFrom, // the story it was forked from: kept after that one goes, as `stories.forked_from_id`
@@ -166,6 +167,9 @@ function hold(id, { title = "", premise = "", updatedAt = now(), storySoFar = ""
     messages,
     settings: settings ?? structuredClone(state.defaults),
     lore: lore ?? { story_id: id, message_count: 0, extracted_up_to: 0, scenes: [], characters: [], journals: [] },
+    // message id → the state made there, as the page reads it, its record
+    // as the review left it: the author's edits are laid on as it is read
+    states: states ?? new Map(),
     context: null, // the captured preview, served until the story moves
     fill: null,
     persona: "",
@@ -254,7 +258,9 @@ const wordsOf = (story) =>
     }, 0);
 
 const settingOf = (story, name) => story.settings.find((row) => row.name === name);
-const layoutOf = (story) => settingOf(story, "layout")?.values.layout.value ?? "manuscript";
+// a setting's value by name: `values` is a list of {name, label, value, choices}
+const valueIn = (setting, name) => setting?.values.find((row) => row.name === name);
+const layoutOf = (story) => valueIn(settingOf(story, "layout"), "layout")?.value ?? "manuscript";
 // `Layout.mode`: the canvas and the novel are read as one text
 const modeOf = (layout) => (layout === "canvas" || layout === "novel" ? "story" : "chat");
 
@@ -283,7 +289,7 @@ function shownTools(story) {
   const shown = [];
   if (settingOf(story, "questions")?.enabled) shown.push("question");
   const notes = settingOf(story, "notes");
-  if (notes?.enabled && notes.values.display_notes.value) shown.push("note");
+  if (notes?.enabled && valueIn(notes, "display_notes")?.value) shown.push("note");
   return shown;
 }
 
@@ -557,18 +563,20 @@ export function supportRequest(body) {
 // ---------- providers and models ----------
 
 /* The panel: the demo's own provider, then the supported eight as a tab
-   reaches them — not at all. The vocabulary is the captured listing's. */
+   reaches them — not at all. Every one is listed whatever the scope, as
+   the product lists them (`app.providers.services.list_providers`): "local"
+   asks those running on this machine, "cloud" the rest, a name that one
+   alone, and a provider outside the scope is not asked. The vocabulary is
+   the captured listing's. */
 export function providers(scope = "") {
   const rows = [demoProvider(), ...state.listing.providers.map(unreachable)];
-  let shown = rows;
-  if (scope === "local") shown = rows.filter((row) => row.locality !== "remote");
-  else if (scope === "cloud") shown = rows.filter((row) => row.locality !== "local");
-  else if (scope) {
-    shown = rows.filter((row) => row.id === scope);
-    if (!shown.length) throw notFound(`No provider is named ${scope}.`);
-  }
+  const isNamed = scope && scope !== "local" && scope !== "cloud";
+  if (isNamed && !rows.some((row) => row.id === scope)) throw notFound(`No provider is named ${scope}.`);
+  const inScope = (row) =>
+    scope === "local" ? row.locality === "local" : scope === "cloud" ? row.locality !== "local" : !scope || row.id === scope;
+  const notAsked = (row) => ({ ...row, asked: false, answered: false, failure: null, capabilities: null, models: [] });
   return {
-    providers: shown,
+    providers: rows.map((row) => (inScope(row) ? row : notAsked(row))),
     parameters: [...state.listing.parameters],
     effort_levels: [...state.listing.effort_levels],
   };
@@ -607,7 +615,7 @@ function unreachable(row) {
     ...structuredClone(row),
     // none of them is reachable from a browser tab
     url: row.configured ? row.url : "",
-    asked: row.configured,
+    asked: true,
     answered: false,
     failure: row.configured ? `Could not reach ${row.id}.` : null,
     key_source: null,
@@ -913,6 +921,9 @@ export function fork(id, { at = null, title = "" } = {}) {
     messages: structuredClone(kept),
     settings: structuredClone(story.settings),
     lore: { ...structuredClone(story.lore), story_id: 0 },
+    states: new Map(
+      kept.filter((row) => story.states.has(row.id)).map((row) => [row.id, structuredClone(story.states.get(row.id))]),
+    ),
     forkedFrom: story.id,
   });
   copy.lore.story_id = copy.id;
@@ -1109,7 +1120,6 @@ function knownSetting(story, name) {
 // What a setting says of a switch it has not (`switch_refusal`), copied.
 const NO_SWITCH = {
   layout: "has no switch: a story is always read in one.",
-  supervisor: "has no switch: it is off, or reads full or tail.",
 };
 
 /* One setting, what is given laid over it — its switch, and any of its
@@ -1120,10 +1130,8 @@ export function updateStorySetting(id, name, { enabled, values = {} }) {
   const setting = knownSetting(story, name);
   if (enabled !== undefined && NO_SWITCH[name]) throw invalid(`${setting.label} ${NO_SWITCH[name]}`);
   const written = Object.entries(values).map(([key, given]) => [key, valueOf(setting, key, given)]);
-  for (const [key, value] of written) setting.values[key].value = value;
+  for (const [key, value] of written) valueIn(setting, key).value = value;
   if (enabled !== undefined) setting.enabled = enabled;
-  // with no switch of its own, the supervisor is on while it reads anything
-  if (name === "supervisor") setting.enabled = setting.values.mode.value !== "off";
   moved(story);
   return { value: structuredClone(setting), notice: standing(setting) };
 }
@@ -1134,8 +1142,8 @@ export function updateStorySetting(id, name, { enabled, values = {} }) {
    text's string. A value the setting does not declare is the caller's
    mistake. */
 function valueOf(setting, name, given) {
-  if (!Object.hasOwn(setting.values, name)) throw new Malformed(`KeyError: '${name}'`);
-  const { value, choices } = setting.values[name];
+  if (!valueIn(setting, name)) throw new Malformed(`KeyError: '${name}'`);
+  const { value, choices } = valueIn(setting, name);
   if (!choices.length && typeof value === "boolean") {
     if (typeof given !== "boolean") throw new Malformed(`TypeError: ${name} is not true or false`);
     return given;
@@ -1156,10 +1164,9 @@ function valueOf(setting, name, given) {
 
 // `StorySetting.standing`: where the setting stands, in words
 function standing(setting) {
-  if (setting.name === "layout") return `${setting.label}: ${setting.values.layout.value}`;
-  if (setting.name === "supervisor") return `${setting.label}: ${setting.values.mode.value}`;
+  if (setting.name === "layout") return `${setting.label}: ${valueIn(setting, "layout").value}`;
   if (!setting.enabled) return `${setting.label}: off.`;
-  const position = setting.values.position?.value.value ?? null;
+  const position = valueIn(setting, "position")?.value.value ?? null;
   if (position === null) return `${setting.label}: on.`;
   if (position === "system") return `${setting.label}: on, in the system message.`;
   // before which of the reader's messages, counted from the end
@@ -1420,23 +1427,76 @@ export function stopExtraction(id) {
   return { value: null, notice: story.extraction.report };
 }
 
-/* The story's state and its review: the demo has no supervisor, so no
-   state stands anywhere and no review runs — refused as
-   `story.state.services` refuses, its sentences copied. */
+/* The story's state: the samples' as the capture read them, a fork's as
+   it copied them, none for a story made here — read and edited as
+   `story.state.services` reads and edits it, its sentences copied. The
+   demo has no supervisor, so no review runs: refused as the product
+   refuses one that cannot. */
 const NO_SUCH_MESSAGE = "No such message in this story.";
 const NO_STATE = "The supervisor has made no state here yet.";
 
-export function storyState(id, messageId) {
-  const story = held(id);
-  if (messageId !== null && !story.messages.some((row) => row.id === messageId)) {
-    throw notFound(NO_SUCH_MESSAGE);
+/* The state as the story stood at `messageId` — the newest on its chain up
+   to it — or, for null, as it stands (`get_state`). */
+function stateAt(story, messageId) {
+  let upTo = story.messages.length - 1;
+  if (messageId !== null) {
+    upTo = story.messages.findIndex((row) => row.id === messageId);
+    if (upTo < 0) throw notFound(NO_SUCH_MESSAGE);
+  }
+  for (let at = upTo; at >= 0; at -= 1) {
+    const found = story.states.get(story.messages[at].id);
+    if (found) return found;
   }
   throw notFound(NO_STATE);
 }
 
-/* The state's edits, written or taken back: refused as its read is. */
-export function updateState(id, messageId) {
-  return storyState(id, messageId);
+// A stored state as the page reads it: its record as the author's edits leave it.
+function stateAnswer(found) {
+  return { ...structuredClone(found), record: mergePatch(found.record, found.overrides) };
+}
+
+export function storyState(id, messageId) {
+  return stateAnswer(stateAt(held(id), messageId));
+}
+
+/* The author's edits of the state at a message, `patch` merged into them
+   — null takes them all back (`update_overrides`, `merge_overrides`). */
+export function updateState(id, messageId, patch) {
+  if (patch !== null && (typeof patch !== "object" || Array.isArray(patch))) {
+    throw invalid("The edits are not an object.");
+  }
+  const found = stateAt(held(id), messageId);
+  found.overrides = patch === null ? {} : placeCapital(mergePatch(found.overrides, patch));
+  found.updated_at = now();
+  const notice = Object.keys(found.overrides).length
+    ? "The state's edits are kept."
+    : "The state's edits are taken back.";
+  return { value: stateAnswer(found), notice };
+}
+
+/* `target` once `patch`, a JSON Merge Patch (RFC 7396), is laid on: an
+   object's keys merged one by one, any other value — a list whole —
+   replacing what stood, null taking a key out, an object left empty
+   dropped (`agents.supervisor.schema.merge_patch`, copied). */
+function mergePatch(target, patch) {
+  const isObject = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
+  const laid = { ...target };
+  for (const [name, value] of Object.entries(patch)) {
+    if (value === null) delete laid[name];
+    else if (isObject(value)) {
+      const inner = mergePatch(isObject(laid[name]) ? laid[name] : {}, value);
+      if (Object.keys(inner).length) laid[name] = inner;
+      else delete laid[name];
+    } else laid[name] = value;
+  }
+  return laid;
+}
+
+// The place opening on a capital as it is saved (`state._normalize_fields`).
+function placeCapital(values) {
+  const place = values.setting?.place;
+  if (typeof place !== "string" || !/^\p{Ll}/u.test(place)) return values;
+  return { ...values, setting: { ...values.setting, place: place[0].toUpperCase() + place.slice(1) } };
 }
 
 export function startReview(id, messageId) {
@@ -1458,7 +1518,7 @@ export function stopReview(id) {
 }
 
 /* The state schema a state is laid out by: the same for every
-   story, so the product's answer, copied (`agents.supervisor.state.outline`,
+   story, so the product's answer, copied (`agents.supervisor.schema.outline`,
    over `agents/supervisor/format/schema.json`). */
 const OUTLINE = {
   setting: ["place", "date", "time", "days_passed", "days_rolled_over"],

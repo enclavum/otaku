@@ -1,7 +1,6 @@
 """The status row: the one line the terminal keeps on its bottom row —
 what the reply streaming is doing or how the last one ended, what the
-extractor agent is doing, the background agents at work, each after a
-pulsing dot, the page
+extractor agent is doing, the background agents at work, the page
 served beside the chat, and how full the next request is — composed and
 painted here alone, for the two places it is drawn, so the two never
 differ.
@@ -35,7 +34,6 @@ clean.
 
 import atexit
 import contextlib
-import math
 import os
 import shutil
 import sys
@@ -61,21 +59,15 @@ from otaku.terminal.tty import (
     SCROLL_ALL,
     UP_ONE,
 )
-from otaku.terminal.tty.theme import blend, theme
+from otaku.terminal.tty.theme import theme
 
 # The mark of the page served beside the chat: the dot, painted in the
-# theme's green, and the label after it, a link to the page where
+# theme's error color, and the label after it, a link to the page where
 # the terminal makes links.
 _SERVING_DOT = "●"
 _SERVING_LABEL = "web server on ↗"
 # The width the mark stands in, blank where no page is served.
 _SERVING_WIDTH = len(f"{_SERVING_DOT} {_SERVING_LABEL}")
-# An agent at work's mark, before its name: a dot easing from the theme's
-# rest shade to its green and back once a `_PULSE_SECONDS`, repainted each
-# `_PULSE_FRAME` while the row shows one (`keep_pulsing`).
-_AGENT_DOT = "●"
-_PULSE_SECONDS = 1.0
-_PULSE_FRAME = 0.1
 # The width the context size stands in ("999% of 128K"), so what stands
 # left of it does not move as it changes.
 _FILL_WIDTH = 12
@@ -98,9 +90,8 @@ class StatusLine:
     REPL builds one per session. The prompt's toolbar draws `fragments`;
     `pinned()` holds the bottom row while no prompt runs and `hand_over()`
     gives it to the prompt opening, `set_note` says what the reply
-    streaming is doing there, `refresh()` (safe from the agents'
-    thread) is a no-op whenever the row isn't held, and `keep_pulsing`
-    repaints both surfaces while an agent's dot shows."""
+    streaming is doing there, and `refresh()` (safe from the agents'
+    thread) is a no-op whenever the row isn't held."""
 
     def __init__(
         self,
@@ -117,7 +108,6 @@ class StatusLine:
         self._last_note = last_note
         self._waiting_to_wrap = waiting_to_wrap
         self._held = False  # a repaint asked for while the cursor waited to wrap
-        self._pulsing = False  # the row last drawn shows an agent's dot
         self._note = ""  # what the reply streaming is doing, while it streams
         self._noted_at = 0.0  # when the note standing was shown
         self._clearing: threading.Timer | None = None  # a clear waiting out the minimum
@@ -263,22 +253,9 @@ class StatusLine:
         if self._held:
             self.refresh()
 
-    def keep_pulsing(self, repaint: Callable[[], None], until: threading.Event) -> None:
-        """Have `repaint` — the row's every surface — called each
-        `_PULSE_FRAME` while the row shows an agent's dot, so it pulses,
-        until `until` is set: a daemon thread of its own."""
-
-        def frames() -> None:
-            while not until.wait(_PULSE_FRAME):
-                if self._pulsing:
-                    repaint()
-
-        threading.Thread(target=frames, name="status-pulse", daemon=True).start()
-
     def _line(self, width: int, note: str) -> str:
         agents = self._agents()
         at_work = [name for name, agent in agents.items() if agent.state is AgentState.RUNNING]
-        self._pulsing = bool(at_work) and not self._note
         # the extractor's line alone, at work, held or failed: a pass runs long;
         # the other agents are named in the right cell while they work
         return _render(agents["extractor"].message, self._right_part(width, at_work), width, note)
@@ -286,34 +263,34 @@ class StatusLine:
     def _right_part(self, width: int, at_work: list[str]) -> str:
         """The row's right, three cells set apart by vertical lines, both
         always drawn: what the reply streaming is doing — or, while it
-        says nothing there, the background agents at work, each after its
-        dot — cut first where
+        says nothing there, the background agents at work — cut first where
         the row is short; the page served, where it is; how full the next
         request is. The last two keep fixed widths, blank while there is
         nothing to show, so the lines stand still."""
         mark = f"{_SERVING_DOT} {_SERVING_LABEL}" if self._served_at() else ""
         cells = f" | {mark:<{_SERVING_WIDTH}} | {self._fill():>{_FILL_WIDTH}}"
-        note = self._note or "  ".join(f"{_AGENT_DOT} {name}" for name in at_work)
+        note = self._note or "  ".join(at_work)
         return truncate(note, max(0, width - 2 - len(cells))) + cells
 
     def _pieces(self, line: str) -> list[tuple[str, str]]:
         """The line cut into its pieces, each with its paint (`_paints`):
-        the text, each agent's dot, and where the line shows the served
-        mark, its dot and the label between its link's ends — the one cut
-        both places the row is drawn paint from."""
+        the text, and where the line shows the served mark, its dot and
+        the label between its link's ends — the one cut both places the
+        row is drawn paint from."""
         url = self._served_at()
-        before, mark, after = line.partition(f"{_SERVING_DOT} {_SERVING_LABEL}")
-        if not (url and mark):
-            return _dotted(line)
+        before, dot, rest = line.partition(_SERVING_DOT)
+        between, label, after = rest.partition(_SERVING_LABEL)
+        if not (url and dot and label):
+            return [("text", line)]
         opening, closing = link_ends(url)
         return [
-            *_dotted(before),
+            ("text", before),
             ("dot", _SERVING_DOT),
-            ("text", " "),
+            ("text", between),
             (_LINK, opening),
             ("text", _SERVING_LABEL),
             (_LINK, closing),
-            *_dotted(after),
+            ("text", after),
         ]
 
     def _drop_note(self) -> None:
@@ -361,32 +338,13 @@ def _render(status: str, aside: str = "", width: int = 0, note: str = "") -> str
     return left + " " * (space - len(left)) + aside
 
 
-def _dotted(text: str) -> list[tuple[str, str]]:
-    """`text` as the row's pieces, each agent's dot in it apart (`pulse`)."""
-    pieces: list[tuple[str, str]] = []
-    for at, part in enumerate(text.split(_AGENT_DOT)):
-        if at:
-            pieces.append(("pulse", _AGENT_DOT))
-        if part:
-            pieces.append(("text", part))
-    return pieces
-
-
 def _paints() -> dict[str, tuple[str, str]]:
     """Each paint of the row in both forms it is drawn in — prompt_toolkit's
     style for the toolbar, the escape for the pinned row — side by side,
     so the two cannot differ: the text dimmed, never a guessed grey
-    (`theme`), the served dot in the theme's green, undimmed, and
-    an agent's dot as the clock stands in its pulse — from the theme's
-    rest shade to its green and back, eased."""
-    shades = theme()
-    phase = time.monotonic() % _PULSE_SECONDS / _PULSE_SECONDS
-    pulse = blend(shades.pulse, shades.ok, (1 - math.cos(2 * math.pi * phase)) / 2)
-    return {
-        "text": ("dim", DIM),
-        "dot": (f"fg:{shades.ok.style}", shades.ok.fg),
-        "pulse": (f"fg:{pulse.style}", pulse.fg),
-    }
+    (`theme`), and the served dot in the theme's error color, undimmed."""
+    error = theme().error
+    return {"text": ("dim", DIM), "dot": (f"fg:{error.style}", error.fg)}
 
 
 def _terminal() -> TextIO:

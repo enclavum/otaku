@@ -9,10 +9,12 @@ the next record (`apply_update`): a key the record shows and the update
 asks for is reported as a change, one only asked for is the update's
 own (`schema.merge_by_scope`). What an update must hold is decided here, never
 in the file (`_is_required`): a text shown as "[requested]" (`_is_requested`),
-and who joined an empty stage. No section is named here but in special
+who joined an empty stage, and a date the days rolled past without moving
+it (`_is_date_stale`). No section is named here but in special
 cases, each in its own function: who is in the scene, the characters
 section's keys (`in_scene`, `_add_everyone_present`), moved by the
-stage's reports (`_stage_schema`, `_move_scene`); the trackers, whose
+stage's reports of those there and not (`_stage_schema`, `_move_scene`),
+the conversation naming only them (`_drop_absent_names`); the trackers, whose
 keys are the author's items (`_tracker_properties`) and which a record
 holds only while listed (`_drop_unlisted`) — a review still shown those
 it starts from (`_add_unlisted`); the days passed and the date, moved
@@ -62,9 +64,10 @@ _LEFT = "left"
 _JOINED = "joined"
 _RENAMED = "renamed"
 
-# The setting: its place, opening on a capital as it is saved; its date,
-# never requested, and the days passed since the story began, both moved
-# on by the days rolled over, none where an update leaves them out.
+# The setting: its place, opening on a capital as it is saved; its date and
+# the days passed since the story began, both moved on by the days rolled
+# over, none where an update leaves them out — a date the code cannot move
+# required of the next update (`_is_date_stale`).
 _SETTING = "setting"
 _PLACE = "place"
 _DATE = "date"
@@ -73,6 +76,9 @@ _DAYS_ROLLED_OVER = "days_rolled_over"
 # The texts never requested however empty (`_is_requested`): the date, given
 # only where the story says it.
 _UNREQUESTED: tuple[tuple[str, ...], ...] = ((_SETTING, _DATE),)
+# The conversation: who spoke, was addressed, speaks next or cuts in — each
+# a name, kept only of someone in the scene (`_drop_absent_names`).
+_CONVERSATION = "conversation"
 # The forms a date is read in and written back in alike (`_date_after`):
 # the standard library's own (`strptime`), each naming its day, month and
 # year so it can move by days — a month's and a weekday's names as the C
@@ -106,7 +112,9 @@ def _check_names() -> None:
     """The schema checked to hold every name the code gives: a section
     renamed fails at import, never on a call."""
     missing = [
-        name for name in (_WORLD, _CHARACTERS, QUESTION, _STAGE, _SETTING) if name not in PROPERTIES
+        name
+        for name in (_WORLD, _CHARACTERS, QUESTION, _STAGE, _SETTING, _CONVERSATION)
+        if name not in PROPERTIES
     ]
     inside = {
         _STAGE: (_LEFT, _JOINED, _RENAMED),
@@ -168,8 +176,9 @@ def in_scene(record: Record) -> list[str]:
 
 def cast(record: Record, known: Sequence[str]) -> list[str]:
     """The names a call chooses from: those the story knows (`known`: its
-    cards' characters and the player each was brought in for) and whoever
-    is in the record's scene, each once."""
+    cards' characters, the player each was brought in for, and the
+    characters its lore follows) and whoever is in the record's scene,
+    each once."""
     return _unique([*known, *in_scene(record)])
 
 
@@ -195,10 +204,13 @@ def scope_out(record: Record, config: StoryStateConfig) -> Schema:
     (`_is_required`), the rest left out where nothing changed — no other
     key allowed."""
     is_stage_empty = not in_scene(record)
+    is_date_stale = _is_date_stale(record)
     return response_schema(
         _call_schemas(record, config, "out"),
         record,
-        lambda path, node, value: _is_required(path, node, value, is_stage_empty=is_stage_empty),
+        lambda path, node, value: _is_required(
+            path, node, value, is_stage_empty=is_stage_empty, is_date_stale=is_date_stale
+        ),
     )
 
 
@@ -237,6 +249,10 @@ def apply_update(record: Record, update: Record, config: StoryStateConfig) -> Re
     )
     if _STAGE in update:
         applied.update(_move_scene(applied, as_object(update.get(_STAGE)), in_scene(record)))
+        if _CONVERSATION in update:
+            applied[_CONVERSATION] = _drop_absent_names(
+                as_object(applied.get(_CONVERSATION)), [*in_scene(record), *in_scene(applied)]
+            )
     if _SETTING in update:
         applied[_SETTING] = _move_setting(
             as_object(record.get(_SETTING)),
@@ -297,11 +313,18 @@ def _stage_schema(node: Schema, present: Sequence[str]) -> Schema:
 
 def _move_scene(applied: Record, said: Record, present: Sequence[str]) -> dict[str, Any]:
     """The stage and the characters section of `applied` once an update's
-    stage (`said`) moves them: who left, joined and was renamed as it says
-    — a rename only of someone `present` (`_renames`) — and the characters
-    section moved by them (`_move_characters`)."""
-    left, joined = as_texts(said.get(_LEFT)), as_texts(said.get(_JOINED))
+    stage (`said`) moves them: who left of those `present`, who joined of
+    those not — a name it reports both ways, or the name a rename gives,
+    moving no one — and who was renamed, only someone present
+    (`_renames`); the characters section moved by them
+    (`_move_characters`). The stage keeps only the moves made."""
+    said_left, said_joined = as_texts(said.get(_LEFT)), as_texts(said.get(_JOINED))
     renamed = _renames(said, present)
+    here = {name.casefold() for name in present}
+    both = {name.casefold() for name in said_left} & {name.casefold() for name in said_joined}
+    named = {name.casefold() for name in renamed.values()}
+    left = _unique([name for name in said_left if name.casefold() in here - both])
+    joined = _unique([name for name in said_joined if name.casefold() not in here | both | named])
     return {
         _STAGE: {**as_object(applied.get(_STAGE)), _LEFT: left, _JOINED: joined, _RENAMED: renamed},
         _CHARACTERS: _move_characters(as_object(applied.get(_CHARACTERS)), left, joined, renamed),
@@ -337,6 +360,20 @@ def _move_date(before: object, said: object, rolled: int) -> str:
         return given
     held = before.strip() if isinstance(before, str) else ""
     return _date_after(held, rolled) or held
+
+
+def _is_date_stale(record: Record) -> bool:
+    """Whether the record's date may have stood still while the days rolled
+    over: a date it holds, in a form the code cannot move (`_date_after`),
+    at a record whose update said days rolled over — so the next update
+    must give it again, the day it is now. One the update gave already the
+    new day's is asked once more all the same: the record does not say."""
+    setting = as_object(record.get(_SETTING))
+    held = setting.get(_DATE)
+    rolled = as_integer(setting.get(_DAYS_ROLLED_OVER)) or 0
+    return (
+        rolled > 0 and isinstance(held, str) and bool(held.strip()) and _date_after(held, 0) is None
+    )
 
 
 def _date_after(text: object, days: int) -> str | None:
@@ -383,6 +420,17 @@ def _renames(said: Record, present: Sequence[str]) -> dict[str, str]:
         and isinstance(name, str)
         and name.strip()
         and name.strip().casefold() != label.casefold()
+    }
+
+
+def _drop_absent_names(conversation: Record, present: Sequence[str]) -> dict[str, Any]:
+    """`conversation` with each name not of someone `present` — in the scene
+    before the update or after it, in whatever case — emptied: nobody, a
+    group or someone elsewhere is no one in the conversation."""
+    here = {name.casefold() for name in present}
+    return {
+        key: "" if isinstance(name, str) and name.strip().casefold() not in here else name
+        for key, name in conversation.items()
     }
 
 
@@ -536,12 +584,24 @@ def _call_schemas(record: Record, config: StoryStateConfig, scope: str) -> dict[
     return keys_in_scope(inherit_scopes(called), scope)
 
 
-def _is_required(path: Sequence[str], node: Schema, value: object, *, is_stage_empty: bool) -> bool:
+def _is_required(
+    path: Sequence[str],
+    node: Schema,
+    value: object,
+    *,
+    is_stage_empty: bool,
+    is_date_stale: bool,
+) -> bool:
     """Whether an update must hold the key at `path`: a text shown as
-    "[requested]" (`_is_requested`), and who joined an empty stage —
-    everyone in the scene there (`_stage_schema`)."""
-    is_first_joined = is_stage_empty and tuple(path) == (_STAGE, _JOINED)
-    return is_first_joined or _is_requested(path, node, value)
+    "[requested]" (`_is_requested`), who joined an empty stage — everyone
+    in the scene there (`_stage_schema`) — and a date the days rolled past
+    without moving it (`_is_date_stale`), shown as it stands."""
+    key = tuple(path)
+    return (
+        (is_stage_empty and key == (_STAGE, _JOINED))
+        or (is_date_stale and key == (_SETTING, _DATE))
+        or _is_requested(path, node, value)
+    )
 
 
 def _is_requested(path: Sequence[str], node: Schema, value: object) -> bool:

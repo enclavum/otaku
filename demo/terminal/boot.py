@@ -80,6 +80,23 @@ def _flush_out() -> None:
         termbridge.write(data)
 
 
+class _TermBytes:
+    """sys.stdout.buffer: bytes decoded and handed to the text stream —
+    prompt_toolkit writes its frames there, and the screen's shadow
+    (`terminal.tty.shadow`) wraps it."""
+
+    def __init__(self, text: "_TermWriter") -> None:
+        self._text = text
+        self._decoder = codecs.getincrementaldecoder("utf-8")("replace")
+
+    def write(self, data: bytes) -> int:
+        self._text.write(self._decoder.decode(bytes(data)))
+        return len(data)
+
+    def flush(self) -> None:
+        self._text.flush()
+
+
 class _TermWriter:
     """sys.stdout (and __stdout__): text straight to the terminal, with
     light batching — a newline or an explicit flush sends the batch, so
@@ -87,6 +104,9 @@ class _TermWriter:
     rides one message."""
 
     encoding = "utf-8"
+
+    def __init__(self) -> None:
+        self.buffer = _TermBytes(self)
 
     def write(self, data: str) -> int:
         _out_buffer.append(data)
@@ -547,7 +567,8 @@ def _build_demo_client():
 
 def _patch_threads() -> None:
     import otaku.terminal.chat.stream as chat_stream
-    import otaku.terminal.screens.models as screens_models
+    import otaku.terminal.screens.models.models as picker_models
+    import otaku.terminal.screens.models.providers as picker_providers
     from otaku.agents.runner import AgentRunner
     from otaku.backend.app.thread import AppThread
     from otaku.providers import smoothing
@@ -606,12 +627,14 @@ def _patch_threads() -> None:
     def demo_start(self) -> None:
         pass
 
-    def demo_submit(self, job, *, now: bool = False):
-        future = real_submit(self, job, now=now)
-        if now:
+    def demo_submit(self, job, *, deferred: bool = False):
+        future = real_submit(self, job, deferred=deferred)
+        if not deferred:
             with self._cond:
-                claimed = self._claim((self._agent_of(job).name, job.key))
-            self._run_job(*claimed)
+                ready = self._ready()
+                claimed = None if ready is None else self._claim(ready)
+            if claimed is not None:
+                self._run_job(*claimed)
         return future
 
     AgentRunner.start = demo_start
@@ -629,9 +652,9 @@ def _patch_threads() -> None:
 
     # Provider fan-out without its pool: one scripted provider answers
     # instantly, so configuration order needs no overlap.
-    def demo_map(self, fn, names=None):
-        asked = list(self.configs) if names is None else list(names)
-        return [fn(name, self.configs[name]) for name in asked]
+    def demo_map(self, fn, ids=None):
+        asked = list(self.configs) if ids is None else list(ids)
+        return [fn(name) for name in asked]
 
     Registry.map = demo_map
 
@@ -651,9 +674,10 @@ def _patch_threads() -> None:
         def join(self, timeout=None) -> None:
             pass
 
-    screens_models.threading = SimpleNamespace(
-        Thread=InlineThread, Lock=threading.Lock, Event=threading.Event
-    )
+    for module in (picker_models, picker_providers):
+        module.threading = SimpleNamespace(
+            Thread=InlineThread, Lock=threading.Lock, Event=threading.Event
+        )
 
 
 # ---------- the home folder ----------
@@ -720,7 +744,7 @@ def main() -> None:
     tty_mod.ask = _demo_ask
     # No local engines to detect: first-run and the ensure-providers
     # migration would otherwise write sections probing this machine.
-    backend_launch.autoconfigure_providers = lambda: {}
+    backend_launch.autoconfigure = lambda: {}
     providers_registry.ALL_CLIENTS[PROVIDER] = _build_demo_client()
     _patch_threads()
 

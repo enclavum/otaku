@@ -34,6 +34,7 @@ XTERM_VERSION="5.5.0"
 FIT_VERSION="0.10.0"
 WEBGL_VERSION="0.18.0"
 PTK_VERSION="3.0.53"
+PYTE_VERSION="0.8.2"
 RUN="${RUN:-python3}"
 
 mkdir -p "$CACHE"
@@ -93,9 +94,14 @@ if [ ! -f "$CACHE/prompt_toolkit-${PTK_VERSION}-py3-none-any.whl" ]; then
   $RUN -m pip download --no-deps -q -d "$CACHE" "prompt_toolkit==${PTK_VERSION}"
 fi
 [ -f "$CACHE"/wcwidth-*-py3-none-any.whl ] || $RUN -m pip download --no-deps -q -d "$CACHE" wcwidth
+# the screen's shadow behind the state box (`terminal.tty.shadow`)
+if [ ! -f "$CACHE/pyte-${PYTE_VERSION}-py3-none-any.whl" ]; then
+  $RUN -m pip download --no-deps -q -d "$CACHE" "pyte==${PYTE_VERSION}"
+fi
 rm -f "$CACHE"/otaku-*-py3-none-any.whl
 $RUN -m pip wheel --no-deps -q -w "$CACHE" .
-cp "$CACHE/prompt_toolkit-${PTK_VERSION}-py3-none-any.whl" "$CACHE"/wcwidth-*-py3-none-any.whl "$CACHE"/otaku-*-py3-none-any.whl "$TARGET/wheels/"
+cp "$CACHE/prompt_toolkit-${PTK_VERSION}-py3-none-any.whl" "$CACHE/pyte-${PYTE_VERSION}-py3-none-any.whl" \
+  "$CACHE"/wcwidth-*-py3-none-any.whl "$CACHE"/otaku-*-py3-none-any.whl "$TARGET/wheels/"
 
 # main.js names the wheels it hands the worker; keep them true to what landed.
 WCWIDTH="$(basename "$(ls "$TARGET"/wheels/wcwidth-*-py3-none-any.whl)")"

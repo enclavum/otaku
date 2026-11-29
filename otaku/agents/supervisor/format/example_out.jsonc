@@ -1,6 +1,6 @@
 {
   "setting": {  // where and when the scene is happening
-    "time": "morning",  // current time of the day, e.g. morning, day, evening or night
+    "time": "morning",  // current time of the day in a word or two, e.g. morning, day, evening or night, never a clock time
     "days_rolled_over": 1  // the number of days rolled over: if a new day has begun (after a night, or a skip in time) - put 1; in case of a large skip in time, e.g. a week has passed - put the number of days
   },
   "stage": {  // who is in the scene now

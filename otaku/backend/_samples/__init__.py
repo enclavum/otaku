@@ -1,8 +1,9 @@
 """The sample stories a first launch lands, shipped in this folder as
-the package's own data: each document, its pictures in `images/` and the
-cards its characters become (`cards.toml`), seeded through the app's own
-import, intake and library — no pass runs and no model is called. The
-launch calls `seed` on a database created from scratch."""
+the package's own data: each document, its pictures in `images/`, the
+cards its characters become (`cards.toml`) and its supervisor's states
+(`<name>.json`), seeded through the app's own import, intake and
+library — no pass runs and no model is called. The launch calls `seed` on
+a database created from scratch."""
 
 import re
 import tomllib
@@ -14,7 +15,11 @@ from otaku.backend.api import Api
 from otaku.backend.app.core.services import App
 from otaku.backend.app.pictures.services import RawFile, read_picture, save
 from otaku.backend.errors import NotFound, Refused
-from otaku.backend.story.settings.services import StorySettingQuestions
+from otaku.backend.formats.stories.imports import import_states
+from otaku.backend.story.settings.services import (
+    StorySettingQuestions,
+    StorySettingSupervisor,
+)
 from otaku.store.pictures import Attachment
 
 # What the launch says once a sample landed (`LaunchFacts.hint`).
@@ -37,6 +42,14 @@ _SAMPLE_PICTURE = re.compile(r"^(?P<stem>.+)\.(?P<message>\d+)\.(?P<order>\d+)\.
 _ASKING_SAMPLE = "river.md"
 # Which of the samples' characters are kept in Characters, beside them.
 _SAMPLE_CARDS = "cards.toml"
+# A sample's states ship beside it under its name: river.json.
+_STATES_SUFFIX = ".json"
+# The items each sample's supervisor tracks, its states holding them: the
+# world's, and each character's — set before its states land.
+_SAMPLE_TRACKERS = {
+    "river.md": ("weather, the river, the map", "mood, goal"),
+    "tour.md": ("weather, the company's money, the iron trunk", "mood, goal"),
+}
 # The text fields a manifest row may set on its card, beside `examples`.
 _CARD_TEXTS = ("tagline", "description", "personality", "scenario", "greeting")
 
@@ -46,10 +59,10 @@ def seed(app: App) -> list[str]:
     stories, through the import operation's own machinery — native
     imports, so no pass runs and no model is called — and remembered, so
     the user lands (and stays) in the middle of a playable story. Every
-    samples/*.md lands, in name order, its pictures and its characters'
-    cards with it, and the app settles in the FIRST of them: the short
-    story is the landing, the rest wait in /stories. Returns what went
-    wrong, as notices."""
+    samples/*.md lands, in name order, its pictures, its characters'
+    cards, its trackers and its states with it, and the app settles in the
+    FIRST of them: the short story is the landing, the rest wait in
+    /stories. Returns what went wrong, as notices."""
     api = Api(app)
     notices: list[str] = []
     landed: list[int] = []
@@ -67,6 +80,14 @@ def seed(app: App) -> list[str]:
             landed.append(imported.story_id)
             notices += _seed_pictures(app, imported.story_id, file)
             notices += _seed_cards(api, imported.story_id, file)
+            if file.name in _SAMPLE_TRACKERS:
+                world, characters = _SAMPLE_TRACKERS[file.name]
+                api.stories.settings.update(
+                    imported.story_id,
+                    StorySettingSupervisor.name,
+                    values={"world_trackers": world, "character_trackers": characters},
+                )
+            notices += _seed_states(app, imported.story_id, file)
             if file.name == _ASKING_SAMPLE:
                 api.stories.settings.update(
                     imported.story_id, StorySettingQuestions.name, enabled=True
@@ -148,6 +169,21 @@ def _card_fields(row: dict[str, Any]) -> dict[str, Any]:
     if row.get("examples"):
         fields["examples"] = tuple(str(example) for example in row["examples"])
     return fields
+
+
+def _seed_states(app: App, story_id: int, document: Path) -> list[str]:
+    """The sample's states, shipped beside it (`_STATES_SUFFIX`), put at
+    the messages they stand at through the states file's own import. Best
+    effort: a file that cannot be read says so — the notice returned —
+    and the story lands without them; a sample shipping none lands none."""
+    path = document.with_name(document.stem + _STATES_SUFFIX)
+    if not path.is_file():
+        return []
+    try:
+        import_states(app._store, story_id, path.read_text(encoding="utf-8"))
+    except (ValueError, OSError) as e:
+        return [f"The sample states {path.name} could not be added ({e})."]
+    return []
 
 
 def _sample_pictures(names: Iterable[str], stem: str) -> list[tuple[int, str]]:

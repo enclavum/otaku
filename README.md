@@ -28,54 +28,54 @@ actually send prompts.
 
 Main page:
 
-![Web: story with state](images/capture-web-light.png?v=0.11.0)
+![Web: story with state](https://raw.githubusercontent.com/enclavum/otaku/main/images/capture-web-light.png?v=0.11.0)
 
 <details>
 <summary>More screenshots</summary>
 
 Expanded story state (updated by the supervisor agent and injected in the context tail):
 
-![Web: story state](images/capture-web-state-light.png?v=0.11.0)
+![Web: story state](https://raw.githubusercontent.com/enclavum/otaku/main/images/capture-web-state-light.png?v=0.11.0)
 
 Model selection:
 
-![Web: model picker](images/capture-web-models-light.png?v=0.11.0)
+![Web: model picker](https://raw.githubusercontent.com/enclavum/otaku/main/images/capture-web-models-light.png?v=0.11.0)
 
 Story list:
 
-![Web: stories](images/capture-web-stories-light.png?v=0.11.0)
+![Web: stories](https://raw.githubusercontent.com/enclavum/otaku/main/images/capture-web-stories-light.png?v=0.11.0)
 
 Story premise (goes to the system message):
 
-![Web: premise](images/capture-web-dossier-premise-light.png?v=0.11.0)
+![Web: premise](https://raw.githubusercontent.com/enclavum/otaku/main/images/capture-web-dossier-premise-light.png?v=0.11.0)
 
 Story messages:
 
-![Web: messages](images/capture-web-dossier-messages-light.png?v=0.11.0)
+![Web: messages](https://raw.githubusercontent.com/enclavum/otaku/main/images/capture-web-dossier-messages-light.png?v=0.11.0)
 
 Story scenes (summaries and long-term memory):
 
-![Web: scenes](images/capture-web-dossier-scenes-light.png?v=0.11.0)
+![Web: scenes](https://raw.githubusercontent.com/enclavum/otaku/main/images/capture-web-dossier-scenes-light.png?v=0.11.0)
 
 Story cast (some characters are linked to cards in the character gallery):
 
-![Web: cast](images/capture-web-dossier-cast-light.png?v=0.11.0)
+![Web: cast](https://raw.githubusercontent.com/enclavum/otaku/main/images/capture-web-dossier-cast-light.png?v=0.11.0)
 
 Tools and injections:
 
-![Web: tools](images/capture-web-dossier-tools-light.png?v=0.11.0)
+![Web: tools](https://raw.githubusercontent.com/enclavum/otaku/main/images/capture-web-dossier-tools-light.png?v=0.11.0)
 
 Supervisor agent configuration:
 
-![Web: supervisor settings](images/capture-web-dossier-agents-supervisor-light.png?v=0.11.0)
+![Web: supervisor settings](https://raw.githubusercontent.com/enclavum/otaku/main/images/capture-web-dossier-agents-supervisor-light.png?v=0.11.0)
 
 Character gallery:
 
-![Web: character gallery](images/capture-web-cards-light.png?v=0.11.0)
+![Web: character gallery](https://raw.githubusercontent.com/enclavum/otaku/main/images/capture-web-cards-light.png?v=0.11.0)
 
 Context explorer:
 
-![Web: context explorer](images/capture-web-context-light.png?v=0.11.0)
+![Web: context explorer](https://raw.githubusercontent.com/enclavum/otaku/main/images/capture-web-context-light.png?v=0.11.0)
 
 </details>
 
@@ -83,30 +83,30 @@ Context explorer:
 
 Main view:
 
-![Terminal: story](images/capture-terminal-light.png?v=0.11.0)
+![Terminal: story](https://raw.githubusercontent.com/enclavum/otaku/main/images/capture-terminal-light.png?v=0.11.0)
 
 <details>
 <summary>More screenshots</summary>
 
 Model selection:
 
-![Terminal: model picker](images/capture-terminal-models-light.png?v=0.11.0)
+![Terminal: model picker](https://raw.githubusercontent.com/enclavum/otaku/main/images/capture-terminal-models-light.png?v=0.11.0)
 
 Story messages:
 
-![Terminal: messages](images/capture-terminal-dossier-messages-light.png?v=0.11.0)
+![Terminal: messages](https://raw.githubusercontent.com/enclavum/otaku/main/images/capture-terminal-dossier-messages-light.png?v=0.11.0)
 
 Story scenes (summaries and long-term memory):
 
-![Terminal: scenes](images/capture-terminal-dossier-scenes-light.png?v=0.11.0)
+![Terminal: scenes](https://raw.githubusercontent.com/enclavum/otaku/main/images/capture-terminal-dossier-scenes-light.png?v=0.11.0)
 
 Story cast:
 
-![Terminal: cast](images/capture-terminal-dossier-cast-light.png?v=0.11.0)
+![Terminal: cast](https://raw.githubusercontent.com/enclavum/otaku/main/images/capture-terminal-dossier-cast-light.png?v=0.11.0)
 
 Agents, tools and injections:
 
-![Terminal: agents and tools](images/capture-terminal-dossier-tools-light.png?v=0.11.0)
+![Terminal: agents and tools](https://raw.githubusercontent.com/enclavum/otaku/main/images/capture-terminal-dossier-tools-light.png?v=0.11.0)
 
 </details>
 
@@ -121,7 +121,7 @@ backends and models, so you can start playing immediately.
 
 **Terminal interface** — in addition to the web interface, you can also play in your terminal
 window as if it were a coding agent session. Stories and all functions are shared with the web
-interface. See the [terminal user guide](docs/terminal_guide.md).
+interface. See the [terminal user guide](https://github.com/enclavum/otaku/blob/main/docs/terminal_guide.md).
 
 **Memory system** — otaku has *short-term* and *long-term* memories. Short-term memory is updated
 after each turn and tracks the current story state (configurable); long-term memory splits the
@@ -129,7 +129,7 @@ story into scenes and generates two-level summaries — per scene and from the b
 story to the scene. Characters also get their long-term memories in the story: summaries are
 generated from each character's perspective too.
 
-**[Context management](docs/context_design.md)** — the first few and the last messages are sent as
+**[Context management](https://github.com/enclavum/otaku/blob/main/docs/context_design.md)** — the first few and the last messages are sent as
 they are, and as the context grows, the middle messages are replaced by summaries. Character cards
 and pinned messages are always sent as is. You can see the final context to be sent to the LLM in
 the "Context" menu section, showing how many tokens will be spent on each context section (system,

@@ -1,8 +1,8 @@
 {
   "setting": {  // where and when the scene is happening
     "place": "The crypt",  // the place name
-    "date": "1891-10-31",  // current date, exact if known, otherwise your best approximate guess
-    "time": "morning"  // current time of the day, e.g. morning, day, evening or night
+    "date": "1891-10-31",  // current date, exact if known, otherwise your best approximate guess (a season if nothing more is known); leave it out rather than call it unknown
+    "time": "morning"  // current time of the day in a word or two, e.g. morning, day, evening or night, never a clock time
   },
   "world": {  // value of each item, e.g. weather: cloudy
     "Who is lying": "Mara, about the letter",
