@@ -9,12 +9,18 @@ from dataclasses import dataclass, replace
 from otaku.backend.app.core.services import App
 from otaku.backend.errors import NO_SUCH_STORY, Conflict, NotFound
 from otaku.backend.story import request
-from otaku.backend.story.settings.services import InjectingSetting, StorySettings, settings_of
+from otaku.backend.story.settings.services import (
+    InjectingSetting,
+    StorySettings,
+    settings_of,
+    wire_template,
+)
 from otaku.context.assembler import ContextOverflowError, context_in_force
 from otaku.context.prompt import AssembledPrompt, PromptPiece, Provenance, estimate_tokens
 from otaku.formatting import printable
 from otaku.providers import Locality, ModelInfo, ModelState
 from otaku.settings.state import ModelRole
+from otaku.store.schema import Message
 
 
 @dataclass(frozen=True)
@@ -97,14 +103,19 @@ def get_context_fill(app: App, story_id: int | None) -> tuple[int, int] | None:
 
 def _preview(app: App, story_id: int, found: ModelInfo | None) -> Preview:
     """A story's next request over the model's row as the caller found
-    it — the one computation both reports read their figure from.
-    Raises `ContextOverflowError` for a story that cannot fit."""
+    it — the one computation both reports read their figure from — up to
+    the reader's line, as the warm-up sends it. Raises
+    `ContextOverflowError` for a story that cannot fit."""
     context_window = found.context_window if found else None
-    prompt = request.assemble(app, story_id, context_window)
+    # The reader's line, empty: every injection rides where the next turn
+    # puts it, and the state of the reply it answers with them; a piece
+    # with no words, it never reaches the wire.
+    chain = [*app._store.stories.get_messages(story_id), Message(role="user", body="")]
+    prompt = request.assemble(app, story_id, context_window, chain)
     settings = settings_of(app, story_id)
     # Rendered as the turn renders it: over the text wire the request is
     # one text, and its pieces are cut out of it.
-    template = app._model_facts().wire_template(settings.layout)
+    template = wire_template(app._model_facts(), settings.layout)
     if template is None:
         pieces, total = prompt.pieces, prompt.total_tokens
     else:
@@ -131,8 +142,8 @@ def separate(previous: Provenance, current: Provenance) -> bool:
     by where each comes from — a separator between them: the one rule
     every frontend draws by."""
     match previous, current:
-        # a header — the summary's, the pinned messages' — opens what follows it
-        case Provenance.HEADER | Provenance.PINNED_HEADER, _:
+        # a helper line — the summary's, the pinned messages' — opens what follows it
+        case Provenance.HELPER, _:
             return False
         # a run reads as one: of messages, of the summary's history and
         # scene summaries, of the pinned messages one header heads

@@ -4,7 +4,11 @@ themselves when nothing listens on the default port.
 The dictation smoke writes down a sentence spoken by this machine's
 voice with OTAKU_LIVE_LLAMACPP_DICTATION_MODEL, default its own model
 where it takes audio (Gemma 4 E4B with its projector); it skips where no
-dictation model is offered.
+dictation model is offered. The decision smoke puts a question of each
+type to a decision model, which a second `llama-server` fronts on :8081
+(a single one holds one model; the script launches it too, with Laya) —
+OTAKU_LIVE_LLAMACPP_DECISION_MODEL names one where that server is a
+router; it skips where nothing listens there.
 """
 
 import os
@@ -12,12 +16,22 @@ from pathlib import Path
 
 import pytest
 
+from otaku.providers.clients.llamacpp import LlamaCppClient
 from otaku.settings.providers import ProviderConfig
-from scenarios.support.live import assert_written_down, dictation_model, first_model, spoken_wav
+from scenarios.support.live import (
+    assert_decided,
+    assert_written_down,
+    decision_model,
+    dictation_model,
+    first_model,
+    spoken_wav,
+)
 from scenarios.support.live import live_app as build_app
 
 URL = "http://127.0.0.1:8080/v1"
+DECISION_URL = "http://127.0.0.1:8081/v1"
 DICTATION_MODEL = os.environ.get("OTAKU_LIVE_LLAMACPP_DICTATION_MODEL", "")
+DECISION_MODEL = os.environ.get("OTAKU_LIVE_LLAMACPP_DECISION_MODEL", "")
 
 pytestmark = pytest.mark.live
 
@@ -37,6 +51,14 @@ class TestLlamaCpp:
     def test_a_recording_is_written_down(self, live_app, tmp_path: Path) -> None:  # type: ignore[no-untyped-def]
         model = dictation_model(live_app, "llamacpp", DICTATION_MODEL)
         assert_written_down(live_app, "llamacpp", model, spoken_wav(tmp_path))
+
+    def test_typed_questions_are_decided(self, decision_client: LlamaCppClient) -> None:
+        assert_decided(decision_client, decision_model(decision_client, DECISION_MODEL))
+
+
+@pytest.fixture
+def decision_client() -> LlamaCppClient:
+    return LlamaCppClient(ProviderConfig(name="llamacpp", url=DECISION_URL))
 
 
 @pytest.fixture

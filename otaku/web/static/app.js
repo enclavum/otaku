@@ -16,7 +16,7 @@
 
 import { api, login, whenUnauthorized } from "./js/api/index.js";
 import { closeAll, putDown, topmost } from "./js/kit/browser.js";
-import { editTurn, keepsScreen, openCodex, openTab, run as runCommand } from "./js/commands.js";
+import { editTurn, keepsScreen, openLibrary, openTab, run as runCommand } from "./js/commands.js";
 import { showSignOut, signIn, signOut } from "./js/screens/login.js";
 import { draft, focusComposer, primeHistory, submit, wire as wireComposer } from "./js/composer.js";
 import { wire as wireDictation } from "./js/dictation.js";
@@ -36,6 +36,7 @@ import {
   wireTheme,
 } from "./js/play/shell.js";
 import { load as loadLanguage } from "./js/play/language.js";
+import { wire as wireState } from "./js/play/state.js";
 import { whenEdited } from "./js/play/transcript.js";
 
 async function boot() {
@@ -86,6 +87,8 @@ function start() {
   // the mode among them
   wireLayout(landed);
   wireFullscreen();
+  // the story's state over the transcript, following the reader's place
+  wireState();
   watchTextareas();
   /* The page opens with the caret where the story is written, so the
      first keystroke is the first word. Not on a phone: a focused box
@@ -128,15 +131,17 @@ function start() {
     }
     // The contents row of a screen with no command yet: Characters.
     if (event.target.closest("[data-characters]")) {
-      openCodex();
+      openLibrary();
       foldRail();
       return;
     }
     // The contents rows that are no command: a tab of the open story's
-    // dossier — its messages, its tools.
+    // dossier — its messages, its tools — and a link to one thing on a
+    // tab, which it opens on (`data-pick`: the state's "configure", the
+    // supervisor on Agents).
     const goto = event.target.closest("button[data-goto]");
     if (goto) {
-      openTab(goto.dataset.goto);
+      openTab(goto.dataset.goto, goto.dataset.pick ?? null);
       foldRail();
       return;
     }

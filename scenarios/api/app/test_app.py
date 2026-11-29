@@ -1,12 +1,14 @@
 """The app itself: the model each role asks — the one it plays with,
 /model, switched and remembered, written down as its provider lists it;
 the one lore extraction asks, its own or the model in use; the one that
-writes down what is said, none until one is saved — and the update
-check, once a day, named on the next launch's banner.
+writes down what is said, none until one is saved; the one decisions
+ask, none until one is saved either — and the update check, once a day,
+named on the next launch's banner.
 """
 
 import datetime
 import http.server
+import re
 import threading
 import time
 from collections.abc import Iterator
@@ -135,6 +137,48 @@ class TestModel:
                 app.play("/model ollama/local-model")
                 assert not _info(app).on_cloud
                 assert _window(app) == 8192
+            finally:
+                app.close()
+        finally:
+            server.close()
+
+
+class TestAStorysCloud:
+    """Whether what is typed in a story leaves the machine: the app's
+    roles, or the story's supervisor asking a model of its own on a
+    hosted catalog while it is on."""
+
+    def test_a_supervisor_asking_a_hosted_model_puts_the_story_on_the_cloud(self, tmp_path) -> None:
+        server = scripted.ModelServer(models=("local-model", "cloud"), managed=True)
+        server.remote = {"cloud"}
+        server.loaded = {"local-model"}
+        try:
+            set_config_provider(tmp_path / "state", server, name="ollama")
+            app = launch(tmp_path / "state", server, spec="ollama/local-model")
+            try:
+                story = app.ensure_story()
+                assert not app.api.stories.get(story).is_on_cloud
+                settings = app.api.stories.settings
+                settings.update(story, "supervisor", values={"model": "ollama/cloud"})
+                assert app.api.stories.get(story).is_on_cloud
+                assert not _info(app).on_cloud  # the app holds no story
+                settings.update(story, "supervisor", enabled=False)
+                assert not app.api.stories.get(story).is_on_cloud
+                settings.update(story, "supervisor", enabled=True, values={"model": ""})
+                assert not app.api.stories.get(story).is_on_cloud
+            finally:
+                app.close()
+        finally:
+            server.close()
+
+    def test_a_story_is_on_the_cloud_wherever_the_app_is(self, tmp_path) -> None:
+        server = scripted.ModelServer(models=("local-model", "cloud"), managed=True)
+        server.remote = {"cloud"}
+        try:
+            set_config_provider(tmp_path / "state", server, name="ollama")
+            app = launch(tmp_path / "state", server, spec="ollama/cloud")
+            try:
+                assert app.api.stories.get(app.ensure_story()).is_on_cloud
             finally:
                 app.close()
         finally:
@@ -310,6 +354,72 @@ class TestDictationModel:
             app.close()
 
 
+class TestDecisionModel:
+    """Decisions have no model until one is saved for them — one of its
+    kind, here oMLX's decision model — remembered and unset back to none."""
+
+    @pytest.fixture
+    def omlx(self, tmp_path) -> Iterator[App]:
+        """The app over an oMLX serving a chat model, played with, and a
+        decision one."""
+        server = scripted.ModelServer(models=("test-model", "judge"))
+        server.status = True
+        server.types = {"test-model": "llm", "judge": "decision"}
+        set_config_provider(tmp_path / "state", server, name="omlx")
+        app = launch(tmp_path / "state", server, spec="omlx/test-model")
+        try:
+            yield app
+        finally:
+            app.close()
+            server.close()
+
+    def test_none_is_saved_until_one_is_chosen(self, omlx: App) -> None:
+        assert ModelRole.DECISION not in _info(omlx).models
+        assert _saved(omlx, ModelRole.DECISION) == ""
+
+    def test_a_saved_model_is_remembered_and_unset_back_to_none(self, omlx: App) -> None:
+        _set(omlx, ModelRole.DECISION, ModelRef("omlx", "judge"))
+        relaunched = launch(omlx.paths.root, omlx.server, spec="omlx/test-model")
+        try:
+            assert _asks(relaunched, ModelRole.DECISION) == "omlx/judge"
+            assert _spec(relaunched) == "omlx/test-model"  # the story's model never moved
+            _set(relaunched, ModelRole.DECISION, None)
+            assert ModelRole.DECISION not in _info(relaunched).models
+            assert _saved(relaunched, ModelRole.DECISION) == ""
+        finally:
+            relaunched.close()
+
+    def test_a_model_of_another_kind_is_refused_and_a_decision_model_for_any_other_role(
+        self, omlx: App
+    ) -> None:
+        with pytest.raises(Refused):
+            _set(omlx, ModelRole.DECISION, ModelRef("omlx", "test-model"))
+        for role in (ModelRole.WRITING, ModelRole.EXTRACTION, ModelRole.DICTATION):
+            with pytest.raises(Refused):
+                _set(omlx, role, ModelRef("omlx", "judge"))
+        assert ModelRole.DECISION not in _info(omlx).models
+        assert _spec(omlx) == _asks(omlx, ModelRole.EXTRACTION) == "omlx/test-model"
+
+    def test_a_hosted_decision_model_lights_the_cloud_marker(
+        self, server: ModelServer, tmp_path
+    ) -> None:
+        # What is typed leaves the machine with the questions asked about
+        # it, whether or not idle extraction runs.
+        root = tmp_path / "state"
+        set_config(root, lore_enabled=False)
+        set_config_provider(root, server, name="llamacpp")
+        set_config_provider(root, server, name="openrouter")
+        app = launch(root, server, spec="llamacpp/test-model")
+        try:
+            assert not _info(app).on_cloud
+            _set(app, ModelRole.DECISION, ModelRef("openrouter", "cloud-judge"))
+            assert _info(app).on_cloud
+            _set(app, ModelRole.DECISION, None)
+            assert not _info(app).on_cloud
+        finally:
+            app.close()
+
+
 class TestUpdateCheck:
     """Once more than 24 hours have passed since the last ask, the moment
     taken before asking; the answer named on the NEXT launch's banner,
@@ -395,39 +505,32 @@ class TestUpdateCheck:
         assert relaunched.api.app.get().launch_facts.newer_version == ""
         relaunched.close()
 
-    def test_otakus_own_init_reads_as_its_version(self, monkeypatch) -> None:
+    def test_otakus_own_init_reads_as_its_version(self) -> None:
         # The promise to every installed copy: the file keeps its place and
         # its `__version__` line its shape, or old clients stop seeing updates.
-        init = Path(otaku.__file__).parent / "__init__.py"
-        with _Serving(init.read_text(encoding="utf-8")) as url:
-            monkeypatch.setenv("OTAKU_UPDATE_URL", url)
-            assert updater.fetch_latest_version() == __version__
+        init = (Path(otaku.__file__).parent / "__init__.py").read_text(encoding="utf-8")
+        found = re.search(r'__version__\s*=\s*\\?"(\d+\.\d+\.\d+)\\?"', init)
+        assert found and found.group(1) == __version__
 
-    def test_githubs_page_for_the_file_reads_by_either_copy_of_its_line(self, monkeypatch) -> None:
-        # The page carries the line among the file's lines as JSON, its
-        # quotes escaped, and in the drawn code, split by tags, its quotes
-        # entities: either alone is enough.
-        json_copy = (
-            '<script type="application/json">{"rawLines":["","__version__ = \\"1.2.3\\""]}</script>'
-        )
-        drawn_code = (
-            '<div data-line-number="9"><span class="pl-s1">__version__</span> '
-            '<span class="pl-c1">=</span> <span class="pl-s">&quot;1.2.3&quot;</span></div>'
-        )
-        for page in (json_copy + drawn_code, json_copy, drawn_code):
-            with _Serving(f"<html><body>{page}</body></html>") as url:
-                monkeypatch.setenv("OTAKU_UPDATE_URL", url)
-                assert updater.fetch_latest_version() == "1.2.3", page
+    def test_the_file_reads_as_its_version_through_a_redirect(self, monkeypatch) -> None:
+        with _Serving("1.2.3\n", redirected=True) as url:
+            monkeypatch.setenv("OTAKU_UPDATE_URL", url)
+            assert updater.fetch_latest_version() == "1.2.3"
 
     def test_no_answer_where_the_file_is_not_in_shape_or_out_of_reach(self, monkeypatch) -> None:
         for body in (
-            '__version__ = "0.9.0rc1"\n',
-            '{"rawLines":["__version__ = \\"0.9.0rc1\\""]}',
+            "0.9.0rc1\n",
+            "v0.9.0\n",
+            '__version__ = "0.9.0"\n',
             "<html>Not Found</html>",
+            "",
         ):
             with _Serving(body) as url:
                 monkeypatch.setenv("OTAKU_UPDATE_URL", url)
                 assert updater.fetch_latest_version() is None, body
+        with _Serving("0.9.0\n", status=404) as url:
+            monkeypatch.setenv("OTAKU_UPDATE_URL", url)
+            assert updater.fetch_latest_version() is None
         monkeypatch.setenv("OTAKU_UPDATE_URL", "http://127.0.0.1:9/")
         assert updater.fetch_latest_version() is None
 
@@ -502,14 +605,20 @@ class _Asker:
 
 class _Serving:
     """A file served on a free local port for the block — the announced
-    version's stand-in for GitHub."""
+    version's stand-in for GitHub; `redirected`, behind a redirect to where
+    it is kept, as GitHub serves a release's files."""
 
-    def __init__(self, body: str) -> None:
+    def __init__(self, body: str, *, status: int = 200, redirected: bool = False) -> None:
         encoded = body.encode()
 
         class Handler(http.server.BaseHTTPRequestHandler):
             def do_GET(self) -> None:
-                self.send_response(200)
+                if redirected and self.path != "/kept":
+                    self.send_response(302)
+                    self.send_header("Location", "/kept")
+                    self.end_headers()
+                    return
+                self.send_response(status)
                 self.send_header("Content-Length", str(len(encoded)))
                 self.end_headers()
                 self.wfile.write(encoded)

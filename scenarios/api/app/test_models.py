@@ -10,11 +10,15 @@ import time
 import tomllib
 
 import pytest
+from prompt_toolkit.application import create_app_session
+from prompt_toolkit.input import create_pipe_input
+from prompt_toolkit.output import DummyOutput
 
 from otaku.backend.api import ModelRole, NotFound, Refused
 from otaku.backend.app.models.schemas import ParameterSetting
 from otaku.backend.app.models.services import PARAMETERS, THINK_MENU
 from otaku.backend.app.paths import Paths
+from otaku.providers import ModelKind
 from otaku.terminal.api import models as api_models
 from otaku.terminal.screens import models as screen_models
 from scenarios.api.app.test_app import (
@@ -710,7 +714,7 @@ class TestManagedPicker:
         app = launch(tmp_path / "state", server, spec="ollama/alpha")
         return app, server
 
-    def settled_pick(self, app: App) -> str | None:
+    def settled_pick(self, app: App, story_id: int | None = None) -> str | None:
         """`pick`, but not run until its rows are in. The picker lists
         every provider in the background now, and `run_screen` queues its
         keys before the app starts — so a key would otherwise act on an
@@ -719,7 +723,12 @@ class TestManagedPicker:
         queued keys wait in the pipe meanwhile."""
         providers = list(app.api.providers.list(probe=False).providers)
         picker = screen_models.ModelPicker(
-            app.api, providers, [], initial_spec="ollama/alpha", fetch=["ollama"]
+            app.api,
+            providers,
+            [],
+            initial_spec="ollama/alpha",
+            fetch=["ollama"],
+            story_id=story_id,
         )
         deadline = time.monotonic() + 5
         while picker.pending and time.monotonic() < deadline:
@@ -790,6 +799,31 @@ class TestManagedPicker:
             app.close()
             server.close()
 
+    def test_s_sets_the_storys_supervisor_model_and_again_unsets_it(self, tmp_path) -> None:
+        # the held story's setting, never a role of the app's: the story's
+        # model and the extraction pin stay where they stood
+        app, server = self.launch_managed(tmp_path)
+        try:
+            story = app.ensure_story()
+            with contextlib.suppress(EOFError):
+                run_screen(
+                    _DOWN + "s" + ESC,
+                    lambda: self.settled_pick(app, story),
+                    patience=_SETTLING,
+                )
+            assert _supervisor_model(app, story) == "ollama/beta"
+            with contextlib.suppress(EOFError):
+                run_screen(
+                    _DOWN + "s" + ESC,
+                    lambda: self.settled_pick(app, story),
+                    patience=_SETTLING,
+                )
+            assert _supervisor_model(app, story) == ""
+            assert _model(app) == "alpha" and _saved(app, ModelRole.EXTRACTION) == ""
+        finally:
+            app.close()
+            server.close()
+
     def test_d_lists_the_dictation_models_where_enter_saves_one_and_again_unsets_it(
         self, tmp_path
     ) -> None:
@@ -806,6 +840,36 @@ class TestManagedPicker:
                 run_screen("d" + ENTER + ESC, lambda: self.settled_pick(app), patience=_SETTLING)
             assert _saved(app, ModelRole.DICTATION) == ""
             assert _model(app) == "alpha"
+        finally:
+            app.close()
+            server.close()
+
+    def test_a_decision_model_is_listed_among_neither_the_models_nor_the_dictation_ones(
+        self, tmp_path
+    ) -> None:
+        # The picker has a view for the models to play with and one for
+        # dictation, none for decisions: a decision model arrives with
+        # its provider's rows and is shown in neither.
+        app, server = self.launch_managed(tmp_path)
+        server.models.append("judge")
+        server.capabilities = {
+            "alpha": ["completion"],
+            "beta": ["completion", "audio"],
+            "judge": ["decision"],
+        }
+        try:
+            providers = list(app.api.providers.list(probe=False).providers)
+            # Built off any console, as every screen here is (Windows has none).
+            with create_pipe_input() as pipe, create_app_session(input=pipe, output=DummyOutput()):
+                picker = screen_models.ModelPicker(
+                    app.api, providers, [], initial_spec="ollama/alpha", fetch=["ollama"]
+                )
+                _settled(lambda: not picker.pending)
+                kinds = {entry.model: entry.kinds for entry in picker.all}
+                assert kinds["judge"] == {ModelKind.DECISION}
+                assert {entry.model for entry in picker.filtered} == {"alpha", "beta"}
+                dictating = {name for name, held in kinds.items() if ModelKind.DICTATION in held}
+                assert dictating == {"beta"}
         finally:
             app.close()
             server.close()
@@ -919,6 +983,12 @@ class TestManagedPicker:
         finally:
             app.close()
             server.close()
+
+
+def _supervisor_model(app: App, story_id: int) -> object:
+    """The model a story's supervisor asks, as its setting holds it."""
+    setting = app.api.stories.settings.get(story_id, "supervisor")
+    return next(value.value for value in setting.values if value.name == "model")
 
 
 def _settled(done, deadline: float = 5.0) -> None:

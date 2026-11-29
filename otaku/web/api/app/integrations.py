@@ -6,7 +6,7 @@ and a support request sent from the Support docket."""
 from typing import Any
 
 from otaku.backend.api import Api
-from otaku.web.api._request import Ask, Route, changed, plain
+from otaku.web.api.request import Ask, Route, changed, plain
 
 
 def _send_support_request(api: Api, ask: Ask) -> dict[str, Any]:

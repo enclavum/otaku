@@ -25,7 +25,7 @@ A model uses a tool by writing a TOOL CALL in its reply, an `otk-NAME`
 fenced block (`context.tools`). otaku owns the convention, never the
 API's `tools` field, so it works on every engine (`docs/tools_design.md`
 is the decision and the engine facts behind it). The grammar lives in
-`context` because the worker and the assembler read it below the
+`context` because the agents and the assembler read it below the
 backend.
 
 A tool that is OFF does not exist for the model: its prompt is not
@@ -39,13 +39,22 @@ The tools are `backend.story.tools`'. "Answer" is the question
 tool's word alone: the user's. A tool otaku runs is handed the whole app
 (`run(app)`), so a tool to come finds what it needs.
 
-One pattern names every tool: what is ONE call is singular — the block,
-the name, the class (`otk-question`, `question`, `ToolQuestion`) — and
-what names the feature is plural — the label, the setting, its injection
-and its prompt key (Questions, `allow_questions`, "questions",
+One pattern names every tool, telling the tool in general from one use
+of it. What is ONE call is singular — the block, the tool's tag (the
+word after `otk-`), the class, whose instance is one call
+(`otk-question`, `Tool.tag` `question`, `ToolQuestion`); what names the
+tool in general is plural — its name, which its setting is stored under
+and the interface names it by, its label, its injection and its prompt
+key (`Tool.name` `questions`, Questions, "questions",
 `tool_questions_prompt`); an uncountable one reads the same in both
-(`otk-web-search`, Web search). The notes are the one exception, kept as
-shipped: `otk-note`, Notes, `allow_assistant_notes`.
+(`otk-web-search`, `web_search`, Web search). The notes follow the
+pattern in everything but their switch's label, which keeps what they
+shipped with (Allow assistant notes). A reminder, which is no tool, is
+one text: singular (`story_reminder`, `shared_reminder`).
+
+All of that but the switch's label is the TOOL's: its setting takes the
+name it is stored under, what it injects as named (the tool's label,
+lowercase) and its prompt's key (`Tool.prompt_name`) from it.
 
 ## The play
 

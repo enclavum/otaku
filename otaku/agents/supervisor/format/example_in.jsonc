@@ -1,0 +1,23 @@
+{
+  "setting": {  // where and when the scene is happening
+    "place": "The crypt",  // the place name
+    "date": "1891-10-30",  // current date, exact if known, otherwise your best approximate guess (a season if nothing more is known); leave it out rather than call it unknown
+    "time": "night"  // current time of the day in a word or two, e.g. morning, day, evening or night, never a clock time
+  },
+  "world": {  // value of each item, e.g. weather: cloudy
+    "Who is lying": "Mara, about the letter",
+    "Days until the ritual": "[requested]"
+  },
+  "characters": {  // characters' properties
+    "Ilse": {
+      "Health": "Bruised ribs",
+      "Trust": "Wary of Mara",
+      "Wearing": "Grey travelling cloak, soaked"
+    },
+    "Mara": {
+      "Health": "Unhurt",
+      "Trust": "Trusts no one",
+      "Wearing": "Black dress, silver brooch"
+    }
+  }
+}

@@ -24,16 +24,18 @@ share. A resource's own schemas are imported from its folder's
 `schemas`.
 """
 
+from otaku.agents.runner import AgentState, AgentStatus
+from otaku.agents.supervisor.job import SupervisorMode
 from otaku.backend.app.core.resources import AppResource
 from otaku.backend.app.core.services import App
 from otaku.backend.app.history.resources import HistoryResource
 from otaku.backend.app.integrations.resources import IntegrationsResource
+from otaku.backend.app.models.services import CompletionType
 from otaku.backend.app.pictures.resources import PicturesResource
 from otaku.backend.app.providers.resources import ProvidersResource
 from otaku.backend.app.reports.resources import BalanceResource, InfoResource, UsageResource
 from otaku.backend.app.settings.resources import SettingsResource
 from otaku.backend.base import UNCHANGED, Changed, Report, Resource, Schema, Unchanged
-from otaku.backend.codex.cards.resources import CardsResource
 from otaku.backend.errors import (
     NO_MODEL_HINT,
     NO_STORY_HINT,
@@ -46,6 +48,7 @@ from otaku.backend.errors import (
     StoppingError,
     Unavailable,
 )
+from otaku.backend.library.cards.resources import CardsResource
 from otaku.backend.story.language.resources import LanguageResource
 from otaku.backend.story.messages.services import Actor
 from otaku.backend.story.prompts.resources import (
@@ -53,13 +56,16 @@ from otaku.backend.story.prompts.resources import (
     SharedReminderResource,
     ToolsResource,
 )
+from otaku.backend.story.settings.services import Layout
+from otaku.backend.story.state.resources import StateSchemaResource
 from otaku.backend.story.stories.resources import StoriesResource
 from otaku.backend.story.transfer.resources import ImportsResource
+from otaku.context.injections import InjectionPosition
 from otaku.context.prompt import JoinType
 from otaku.providers import KeySource, Locality, ModelKind, ModelState
 from otaku.settings.state import ModelRef, ModelRole
 from otaku.store.pictures import Attachment
-from otaku.store.story import CompletionType, InjectionPosition, Layout, StoryMode
+from otaku.store.story import StoryMode
 
 
 class Api:
@@ -85,6 +91,7 @@ class Api:
         self.history = HistoryResource(app)
         self.integrations = IntegrationsResource(app)
         self.language = LanguageResource(app)
+        self.state_schema = StateSchemaResource(app)
 
 
 __all__ = [
@@ -93,6 +100,8 @@ __all__ = [
     "NO_SUCH_STORY",
     "UNCHANGED",
     "Actor",
+    "AgentState",
+    "AgentStatus",
     "Api",
     "App",
     "Attachment",
@@ -117,6 +126,7 @@ __all__ = [
     "Schema",
     "StoppingError",
     "StoryMode",
+    "SupervisorMode",
     "Unavailable",
     "Unchanged",
 ]

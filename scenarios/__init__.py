@@ -3,7 +3,7 @@
 The layout follows the app's own seams:
 
 - `api/` — everything inside the running app, laid out as the interface
-  is: `app/`, `codex/` and `story/`, a module for each of its twins a story
+  is: `app/`, `library/` and `story/`, a module for each of its twins a story
   reaches (`story/test_messages.py` a line played and its reply), classes in
   `/help` order, with the screen a command opens tested beside it — and
   `test_meta.py`, the commands no resource answers.

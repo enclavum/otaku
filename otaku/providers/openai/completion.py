@@ -10,15 +10,17 @@ ends without `[DONE]` is a lost connection; closing a stream closes
 the connection, which stops the server. Every request and its answer
 are filed with the `RequestSink`, a stream's failure with the
 transport, past the retry; bursty output is paced (`smoothing`) unless
-nobody watches. The half reads the server off its config and asks it
-through the transport it is handed; it knows nothing of the model half.
+nobody watches. A chat may be held to a JSON schema (`response_format`),
+for a model listed as able to be. The half reads the server off its
+config and asks it through the transport it is handed; of the model half
+it reads what a model honours, off its cache, and nothing else.
 """
 
 import contextlib
 import enum
 import json
 import time
-from collections.abc import Callable, Generator, Iterator, Sequence
+from collections.abc import Callable, Generator, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, ClassVar, Protocol, final
 
@@ -218,6 +220,7 @@ class OpenAICompletion:
         params: dict[str, object],
         *,
         level: str | None = None,
+        schema: Mapping[str, object] | None = None,
         timeout: float = REPLY_TIMEOUT,
         purpose: str = "chat",
         watched: bool = True,
@@ -226,8 +229,11 @@ class OpenAICompletion:
         """Stream one chat completion: Reasoning and Text deltas, then a
         final Stats. `level` is a thinking level in `reasoning`'s
         vocabulary — a rung, off or on, a budget — sent on every knob
-        the engine reads; `watched=False` skips the pacing for a call nobody
-        watches, so its cancel is not delayed. `on_idle` is ticked
+        the engine reads; `schema` is a JSON schema the answer is held
+        to, sent for a model listed as able to be and left out for any
+        other, whose answer the caller reads as it comes;
+        `watched=False` skips the pacing for a call nobody watches, so
+        its cancel is not delayed. `on_idle` is ticked
         while the reply is waited on — before the first token above all
         — and may answer False to say nobody reads any more: the stream
         ends as cancelled then, its request cut. Given, it is ticked
@@ -235,6 +241,8 @@ class OpenAICompletion:
         pacing, the caller's own thread is in the read and nothing
         ticks."""
         body, knobs = self._chat_request(model, messages, params, level=level)
+        if schema is not None and self._can_hold_schema(model):
+            body["response_format"] = requests.response_format(purpose, schema)
         url = f"{self._config.url}/chat/completions"
         return self._relayed(
             url, body, knobs, purpose, timeout, frames.chat_delta, watched, on_idle
@@ -324,6 +332,14 @@ class OpenAICompletion:
         found = self._models.cached(model) if self._models is not None else None
         stated = found.capabilities.supported_params if found and found.capabilities else None
         return self.supported_params if stated is None else self.supported_params & stated
+
+    def _can_hold_schema(self, model: str) -> bool:
+        """Whether `model`'s answer can be held to a JSON schema, as
+        listed (`ModelCapabilities.structured_output`) — off the cache;
+        no for a model not listed, or one whose engine cannot say."""
+        found = self._models.cached(model) if self._models is not None else None
+        caps = found.capabilities if found is not None else None
+        return caps is not None and caps.structured_output is True
 
     def _wire_params(self, params: dict[str, object], model: str) -> dict[str, object]:
         """The params as they go out: the ones that reach `model`

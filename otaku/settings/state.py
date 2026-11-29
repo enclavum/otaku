@@ -40,11 +40,13 @@ class ModelRole(enum.Enum):
     """What a model is saved for, each under its own key in `[models]`:
     writing the story — the model in use, played with and resumed; lore
     extraction, which asks the writing one while none is saved for it;
-    and dictation, which has none then."""
+    dictation, which has none then; and decisions, which have none
+    then either."""
 
     WRITING = "writing"
     EXTRACTION = "extraction"
     DICTATION = "dictation"
+    DECISION = "decision"
 
 
 @dataclass(frozen=True)
@@ -115,6 +117,7 @@ def save(path: Path, state: StateConfig) -> None:
             row(f"writing = {toml_scalar(writing)}", 'bare `otaku` resumes this model; "" = open the picker'),
             row(f"extraction = {toml_scalar('' if extraction == writing else extraction)}", 'lore extraction uses this model; "" = the writing one'),
             row(f"dictation = {toml_scalar(state.models.get(ModelRole.DICTATION, ''))}", 'dictation uses this model; "" = none'),
+            row(f"decision = {toml_scalar(state.models.get(ModelRole.DECISION, ''))}", 'decisions use this model; "" = none'),
         ]
     )
     # fmt: on

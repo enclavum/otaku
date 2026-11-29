@@ -20,7 +20,9 @@ provider, the purpose the request served and the exception, cause and
 all, so a traceback can land in a log and the sentence in the request
 log's status. A `quiet` failure is answered with None and filed nowhere
 — best-effort reads are asked often, of servers that are often down. A
-stream's failure is the caller's to file, past its own retry: a 400 the
+view that skips errors (`skip_errors`) raises as ever and files
+nothing — a listing, whose every caller tells its failure to the
+reader. A stream's failure is the caller's to file, past its own retry: a 400 the
 completion half sends again without the reasoning knobs was no failure.
 `record` is the one door for that, and for any sentence a caller makes
 itself — a load that did not take, a key the engine's own check
@@ -66,6 +68,7 @@ LISTING_TIMEOUT = 5.0  # the picker's fan-out: one dead provider costs at most t
 REPLY_TIMEOUT = 600.0  # a reply, read chunk by chunk for as long as a model takes
 LOAD_TIMEOUT = 600.0  # a load or unload, start to finish: weights read from disk, or fetched
 DICTATION_TIMEOUT = 120.0  # a recording written down, the model loaded first where it was not
+DECISION_TIMEOUT = 30.0  # a request's typed questions, answered by a model that is loaded
 # How often a thread waiting on another's call asks its caller whether
 # anybody still waits (`ticking`).
 _IDLE_TICK = 0.05
@@ -131,8 +134,8 @@ class Http:
         `timeout` seconds from now, its calls filed under `purpose`
         unless they say otherwise. The remaining budget caps every call
         made through it — or the call's own cap, where that is shorter —
-        and a call once it is spent fails as unreachable, unsent. Inside
-        a view, the tighter of the two deadlines holds."""
+        and a call once it is spent fails as unreachable, unsent. Inside a
+        view, the tighter of the two deadlines holds."""
         deadline = time.monotonic() + timeout
         if self._deadline is not None:
             deadline = min(deadline, self._deadline)
@@ -142,6 +145,18 @@ class Http:
             self._error_sink,
             purpose=purpose or self._purpose,
             deadline=deadline,
+        )
+
+    def skip_errors(self) -> Http:
+        """This transport, or view, with nothing filed: its failures raise
+        as ever, and none is written to the sink — `record` included. A
+        view within it skips them too."""
+        return Http(
+            self._name,
+            self._headers,
+            None,
+            purpose=self._purpose,
+            deadline=self._deadline,
         )
 
     def get(
@@ -251,7 +266,8 @@ class Http:
 
     def record(self, exc: ProviderError, purpose: str = "") -> None:
         """File `exc` with the error sink under `purpose` — the call's
-        own, else the view's — the way the transport files its own."""
+        own, else the view's — the way the transport files its own;
+        nothing where errors are skipped (`skip_errors`)."""
         purpose = purpose or self._purpose
         if not purpose:
             raise ValueError("a failure needs a purpose to be filed under")

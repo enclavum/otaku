@@ -4,13 +4,16 @@ that differ each getting their row.
 
 The chat wire: the transcript as messages, streaming with usage, an
 effort on every knob the provider reads, images on the last message, one
-retry without the knobs when a 400 refuses them, and the answer filed
+retry without the knobs when a 400 refuses them, an answer held to a
+JSON schema where the model is listed as able to be, and the answer filed
 under the request. The text wire: the prompt alone, an effort on the
 text knobs, the continuation as text. The listing: one pass per provider,
 the rows read as far as the native API sees, capabilities decoded from
 what each provider reports and None where it reports nothing, the one
 model ask reading Ollama's card. Dictation: which models each provider
 files for it, and a recording sent up as a form and its text read back.
+Decisions: which models each provider files as decision models, and
+typed questions sent up and a probability for every option read back.
 The counts, the loads, the keys, the
 probe, the balance, and the error family, each with its sentence — and
 the provider panel: a section's url and key saved where they live, the
@@ -18,6 +21,7 @@ generic provider, and what the panel says of each engine.
 """
 
 import base64
+import json
 import time
 import tomllib
 from collections.abc import Iterator
@@ -35,6 +39,8 @@ from otaku.encryption import unseal
 from otaku.providers import (
     ALL_CLIENTS,
     Chunk,
+    DecisionQuestion,
+    DecisionQuestionType,
     DeclinedError,
     Image,
     KeySource,
@@ -85,6 +91,20 @@ TEMPLATE_OFF = {"chat_template_kwargs": {"enable_thinking": False, "reasoning_ef
 BUDGETS_OFF = {"thinking_budget_tokens": 0, "thinking_budget": 0}
 
 DEAD = "http://127.0.0.1:9/v1"
+
+# A question of each type, as a decision request names them.
+_QUESTIONS = {
+    "asleep": DecisionQuestion(DecisionQuestionType.YES_NO, "Is anyone asleep?"),
+    "place": DecisionQuestion(
+        DecisionQuestionType.CHOICE,
+        "Where is the scene set?",
+        ("kitchen", "forest", "ship"),
+        {"ship": "anywhere aboard"},
+    ),
+    "tension": DecisionQuestion(
+        DecisionQuestionType.SCORE, "How tense is the scene?", ("calm", "uneasy", "violent")
+    ),
+}
 
 
 class TestProviderPanel:
@@ -616,6 +636,43 @@ class TestChatCompletion:
         off = OpenRouterClient(_config(server, "openrouter", api_key="k", prompt_cache="off"))
         _drain(off.completion.chat("m", [Turn("system", "s"), Turn("user", "u")], {}))
         assert server.requests[-1]["messages"][0]["content"] == "s"
+
+    def test_a_schema_holds_the_answer_of_a_model_listed_as_able_to_be(
+        self, server: ModelServer
+    ) -> None:
+        # The schema goes out labelled with the call's purpose — strict,
+        # every key of it required — for a model its listing says can be
+        # held to one. A model that
+        # cannot, one the listing does not say of and one never listed
+        # are asked without it: their answer is read as it comes.
+        server.models = ["held", "loose", "unsaid"]
+        server.extras = {
+            "held": {"supported_parameters": ["response_format"]},
+            "loose": {"supported_parameters": ["temperature"]},
+        }
+        schema = {
+            "type": "object",
+            "properties": {"moved": {"type": "boolean"}},
+            "required": ["moved"],
+        }
+        client = OpenRouterClient(_config(server, "openrouter", api_key="k"))
+        client.models.list()
+        sent = {}
+        for model in ("held", "loose", "unsaid", "unlisted"):
+            stream = client.completion.chat(
+                model, [Turn("user", "u")], {}, schema=schema, purpose="track"
+            )
+            _drain(stream)
+            sent[model] = _sent(server, "messages").get("response_format")
+        assert sent == {
+            "held": {
+                "type": "json_schema",
+                "json_schema": {"name": "track", "strict": True, "schema": schema},
+            },
+            "loose": None,
+            "unsaid": None,
+            "unlisted": None,
+        }
 
     def test_a_cancel_while_smoothing_cuts_the_wait_for_the_first_token(
         self, server: ModelServer
@@ -1576,6 +1633,237 @@ class TestDictation:
             client.dictation.transcribe("whisper", b"RIFF", "wav")
 
 
+class TestDecisions:
+    """Which models a provider files as decision models — beside, or apart
+    from, its completion ones — and the decision wire: typed questions
+    about a state sent up in one request, a probability for every option
+    read back."""
+
+    def test_ollama_files_a_model_whose_row_names_decision(self) -> None:
+        # Beside "completion" it is both kinds; alone it is a decision
+        # model and nothing else — listed where an embedder is not, with
+        # none of a chat's capabilities, here or on ollama.com.
+        server = ModelServer(
+            models=("writes", "judge", "both", "embed", "cloud-judge"), managed=True
+        )
+        server.capabilities = {
+            "writes": ["completion"],
+            "judge": ["decision"],
+            "both": ["completion", "decision"],
+            "embed": ["embedding"],
+            "cloud-judge": ["decision"],
+        }
+        server.remote = {"cloud-judge"}
+        try:
+            client = OllamaClient(_config(server, "ollama"))
+            rows = {r.name: r for r in client.models.list()}
+            assert set(rows) == {"writes", "judge", "both", "cloud-judge"}
+            assert rows["writes"].kinds == {ModelKind.COMPLETION}
+            assert rows["judge"].kinds == rows["cloud-judge"].kinds == {ModelKind.DECISION}
+            assert rows["both"].kinds == {ModelKind.COMPLETION, ModelKind.DECISION}
+            assert rows["cloud-judge"].capabilities == ModelCapabilities()
+            # The card says the same of it, and the read keeps its kind.
+            judge = client.models.get("judge")
+            assert judge is not None
+            assert (judge.kinds, judge.capabilities) == ({ModelKind.DECISION}, ModelCapabilities())
+        finally:
+            server.close()
+
+    def test_omlx_lists_its_decision_models_for_decisions_alone(self) -> None:
+        # A type of its own in the status listing, as a speech-to-text
+        # model's is: no chat, so none of a chat's capabilities.
+        server = ModelServer(models=("lm", "judge"))
+        server.status = True
+        server.types = {"lm": "llm", "judge": "decision"}
+        server.contexts["judge"] = 2048
+        try:
+            rows = {r.name: r for r in OmlxClient(_config(server, "omlx")).models.list()}
+            assert rows["lm"].kinds == {ModelKind.COMPLETION}
+            assert rows["judge"].kinds == {ModelKind.DECISION}
+            assert (rows["judge"].context_length, rows["judge"].capabilities) == (2048, None)
+        finally:
+            server.close()
+
+    def test_llamacpp_files_its_model_by_what_the_entry_says_it_puts_out(self) -> None:
+        # "decisions" alone is a decision model, which has no chat: no
+        # template is asked and none of a chat's capabilities read.
+        # Beside "text" it is both kinds, read as any chat model is.
+        server = ModelServer(models=("m",))
+        server.window = 2048
+        server.template_reads = {"enable_thinking"}
+        try:
+            server.extras["m"] = {"architecture": {"output_modalities": ["decisions"]}}
+            row = LlamaCppClient(_config(server, "llamacpp")).models.list()[0]
+            assert (row.kinds, row.capabilities) == ({ModelKind.DECISION}, ModelCapabilities())
+            assert "/apply-template" not in server.posts
+            server.extras["m"] = {"architecture": {"output_modalities": ["text", "decisions"]}}
+            row = LlamaCppClient(_config(server, "llamacpp")).models.list()[0]
+            assert row.kinds == {ModelKind.COMPLETION, ModelKind.DECISION}
+            assert row.capabilities is not None and row.capabilities.reasoning_switch is True
+        finally:
+            server.close()
+
+    def test_a_llamacpp_router_files_each_entry_the_same_way(self) -> None:
+        # A running decision model is asked no template either, in the
+        # listing or when it is read alone.
+        server = ModelServer(models=("chat", "judge"))
+        server.router = True
+        server.loaded = {"chat", "judge"}
+        server.template_reads = {"enable_thinking"}
+        server.extras["judge"] = {
+            "architecture": {"input_modalities": ["text"], "output_modalities": ["decisions"]}
+        }
+        try:
+            client = LlamaCppClient(_config(server, "llamacpp"))
+            rows = {r.name: r for r in client.models.list()}
+            assert rows["chat"].kinds == {ModelKind.COMPLETION}
+            assert rows["chat"].capabilities is not None
+            assert rows["chat"].capabilities.reasoning_switch is True
+            assert rows["judge"].kinds == {ModelKind.DECISION}
+            assert rows["judge"].capabilities == ModelCapabilities()
+            renders = server.posts.count("/apply-template")
+            judge = client.models.get("judge")
+            assert judge is not None
+            assert (judge.kinds, judge.capabilities) == ({ModelKind.DECISION}, ModelCapabilities())
+            assert server.posts.count("/apply-template") == renders
+        finally:
+            server.close()
+
+    @pytest.mark.parametrize("kind", ["openrouter", "nanogpt"])
+    def test_a_catalog_files_its_decision_list_beside_its_other_models(
+        self, server: ModelServer, kind: str
+    ) -> None:
+        # A model on two lists is both kinds; one on the decision list
+        # alone is a decision model, with the max context its entry states.
+        server.models = ["chat", "both"]
+        server.dictation_models = ["whisper"]
+        server.decision_models = ["judge", "both"]
+        server.contexts["judge"] = 32_768
+        client = ALL_CLIENTS[kind](_config(server, kind, api_key="k"))
+        rows = {r.name: r for r in client.models.list()}
+        assert rows["chat"].kinds == {ModelKind.COMPLETION}
+        assert rows["whisper"].kinds == {ModelKind.DICTATION}
+        assert rows["judge"].kinds == {ModelKind.DECISION}
+        assert rows["both"].kinds == {ModelKind.COMPLETION, ModelKind.DECISION}
+        assert (rows["judge"].context_length, rows["judge"].capabilities) == (32_768, None)
+
+    @pytest.mark.parametrize("kind", ["openrouter", "nanogpt"])
+    def test_a_decision_list_that_does_not_answer_costs_its_rows_alone(
+        self, server: ModelServer, kind: str
+    ) -> None:
+        server.models = ["chat"]
+        server.dictation_models = ["whisper"]
+        server.decision_models = None
+        rows = ALL_CLIENTS[kind](_config(server, kind, api_key="k")).models.list()
+        assert [(r.name, r.kinds) for r in rows] == [
+            ("chat", {ModelKind.COMPLETION}),
+            ("whisper", {ModelKind.DICTATION}),
+        ]
+
+    def test_the_questions_go_up_typed_and_a_probability_comes_back_for_every_option(
+        self, server: ModelServer
+    ) -> None:
+        # One request for all of them, each spelled as the endpoint reads
+        # it; a yes/no's one number is the yes, a score's are keyed by
+        # the level's place, and what the engine read is counted.
+        server.decisions = {
+            "answers": {
+                "asleep": {"type": "noul", "noul": 0.75},
+                "place": {
+                    "type": "choice",
+                    "choice": "kitchen",
+                    "probabilities": {"kitchen": 0.7, "forest": 0.2, "ship": 0.1},
+                    "confidence": 0.6,
+                },
+                "tension": {
+                    "type": "score",
+                    "score": 0.4,
+                    "legend": ["calm", "uneasy", "violent"],
+                    "probabilities": {"0": 0.7, "1": 0.2, "2": 0.1},
+                    "confidence": 0.5,
+                },
+            },
+            "usage": {"input_tokens": 41, "output_tokens": 0},
+        }
+        client = OllamaClient(_config(server, "ollama"))
+        decided = client.decision.decide("judge", "Mara sleeps by the stove.", _QUESTIONS)
+        assert server.posts == ["/v1/systemone"]
+        assert server.requests == [
+            {
+                "model": "judge",
+                "state": "Mara sleeps by the stove.",
+                "questions": {
+                    "asleep": {"type": "noul", "instructions": "Is anyone asleep?"},
+                    "place": {
+                        "type": "choice",
+                        "instructions": "Where is the scene set?",
+                        "criteria": {"kitchen": None, "forest": None, "ship": "anywhere aboard"},
+                    },
+                    "tension": {
+                        "type": "score",
+                        "instructions": "How tense is the scene?",
+                        "criteria": ["calm", "uneasy", "violent"],
+                    },
+                },
+            }
+        ]
+        assert decided.answers["asleep"].probabilities == {"yes": 0.75, "no": 0.25}
+        assert decided.answers["place"].probabilities == {
+            "kitchen": 0.7,
+            "forest": 0.2,
+            "ship": 0.1,
+        }
+        assert decided.answers["tension"].probabilities == {
+            "calm": 0.7,
+            "uneasy": 0.2,
+            "violent": 0.1,
+        }
+        assert decided.input_tokens == 41
+
+    def test_a_state_goes_up_as_json_spells_it(self, server: ModelServer) -> None:
+        server.decisions = {"answers": {"asleep": {"type": "noul", "noul": 0.1}}}
+        state = {"cast": ["Mara", "Ilse"], "place": "the kitchen"}
+        client = OmlxClient(_config(server, "omlx"))
+        decided = client.decision.decide("judge", state, {"asleep": _QUESTIONS["asleep"]})
+        assert server.requests[-1]["state"] == state
+        assert decided.input_tokens is None  # the engine did not say
+
+    def test_an_engine_without_the_endpoint_is_never_asked(self, server: ModelServer) -> None:
+        server.decisions = {"answers": {"asleep": {"type": "noul", "noul": 0.1}}}
+        client = GenericClient(_config(server, "generic"))
+        with pytest.raises(ProviderError):
+            client.decision.decide("judge", "A state.", {"asleep": _QUESTIONS["asleep"]})
+        assert server.posts == []
+
+    def test_a_refusal_is_the_error_familys(self, server: ModelServer) -> None:
+        # llama.cpp's answer for a model that is no decision model, and
+        # any engine's for a state longer than its model reads.
+        server.refuse = lambda body: 501
+        client = LlamaCppClient(_config(server, "llamacpp"))
+        with pytest.raises(StatusError) as refused:
+            client.decision.decide("chat", "A state.", {"asleep": _QUESTIONS["asleep"]})
+        assert refused.value.status == 501
+
+    def test_an_answer_that_lacks_a_question_s_is_refused(self, server: ModelServer) -> None:
+        server.decisions = {"answers": {"asleep": {"type": "noul", "noul": 0.1}}}
+        client = OllamaClient(_config(server, "ollama"))
+        with pytest.raises(ProviderError):
+            client.decision.decide("judge", "A state.", _QUESTIONS)
+
+    def test_the_request_and_what_came_of_it_are_filed(self, server: ModelServer) -> None:
+        # As a completion's are: the body, then the answers as they came
+        # — or the failure, with whatever arrived.
+        server.decisions = {"answers": {"asleep": {"type": "noul", "noul": 0.1}}}
+        sink = Sink()
+        client = OllamaClient(_config(server, "ollama"), request_sink=sink)
+        client.decision.decide("judge", "A state.", {"asleep": _QUESTIONS["asleep"]})
+        with pytest.raises(ProviderError):
+            client.decision.decide("judge", "A state.", _QUESTIONS)
+        assert sink.requests == server.requests
+        assert sink.statuses[0] == "ok" and sink.statuses[1].startswith("failed")
+        assert [json.loads(text) for text in sink.texts] == [server.decisions["answers"]] * 2
+
+
 class TestTokenCounts:
     def test_llamacpp_counts_the_chat_body_and_a_raw_prompt(self, server: ModelServer) -> None:
         server.token_count = 42
@@ -2168,18 +2456,30 @@ class TestFailures:
     def test_a_failure_is_filed_under_the_provider_and_its_purpose(
         self, server: ModelServer
     ) -> None:
-        # Filed before it raises, a listing's and a stream's alike, with
-        # the exception itself so a traceback can follow it.
+        # Filed before it raises, with the exception itself so a traceback
+        # can follow it.
         errors = Errors()
-        dead = GenericClient(ProviderConfig(name="generic", url=DEAD), error_sink=errors)
-        with pytest.raises(UnreachableError):
-            dead.models.list()
         client = GenericClient(_config(server, "generic"), error_sink=errors)
         server.refuse = lambda body: 500
         with pytest.raises(StatusError):
             _drain(client.completion.chat("m", [Turn("user", "u")], {}))
-        assert [context for context, _ in errors.filed] == ["generic [listing]", "generic [chat]"]
-        assert [type(exc) for _, exc in errors.filed] == [UnreachableError, StatusError]
+        assert [context for context, _ in errors.filed] == ["generic [chat]"]
+        assert [type(exc) for _, exc in errors.filed] == [StatusError]
+
+    def test_a_listing_that_fails_raises_and_files_nothing(self) -> None:
+        # Every caller of a listing tells the reader why itself — a picker
+        # row, a refusal — and an engine not running is an answer, not a
+        # crash worth a traceback in the error log.
+        errors = Errors()
+        dead = GenericClient(ProviderConfig(name="generic", url=DEAD), error_sink=errors)
+        with pytest.raises(UnreachableError):
+            dead.models.list()
+        registry = Registry(
+            {"generic": ProviderConfig(name="generic", url=DEAD)}, error_sink=errors
+        )
+        failure = registry.info("generic")
+        assert isinstance(failure, ProviderFailure) and failure.status is ProbeStatus.UNREACHABLE
+        assert errors.filed == []
 
     def test_a_retried_knob_and_a_quiet_read_file_nothing(self, server: ModelServer) -> None:
         # The 400 a take sends again without the knobs was no failure,

@@ -1,2 +1,0 @@
-((OOC: {tool} result:
-{body}))

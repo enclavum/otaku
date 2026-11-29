@@ -9,7 +9,8 @@ paths:
   - "otaku/backend/app/providers/*.py"
   - "otaku/backend/app/integrations/*.py"
   - "otaku/backend/story/prompts/*.py"
-  - "otaku/agents/__init__.py"
+  - "otaku/agents/runner.py"
+  - "otaku/agents/extractor/**/*"
   - "otaku/terminal/screens/models/**/*"
   - "otaku/web/static/js/screens/models.js"
   - "otaku/store/migrations/**/*"
@@ -48,9 +49,19 @@ the terminal's `x`); one that is the writing model is not saved apart
 (`settings.state.save`), and `/app` carries no flag for it; a pinned
 model the engine no longer serves fails the pass and holds the status —
 never a quiet fall back to the writing model. Dictation has no model until one is pinned (the terminal
-picker's dictation view, `d`; the page's Dictation tab). A role asks a
+picker's dictation view, `d`; the page picker's Dictation role). Decisions have
+none until one is pinned either, through `api.app.update` alone: neither
+picker has a view for decision models. A role asks a
 kind of model (`providers.ModelKind`): a pin of the wrong kind is
-refused. A new purpose is a new role, never a field of its own.
+refused (`listed_model`). Every model but dictation's is moving into a
+story's settings, one model to a setting; the supervisor's is the first
+(`StorySettingSupervisor`'s `model`), held to what a pin is — the
+writing model stored as none, as extraction's is — set by the page
+picker's Supervisor role and the terminal picker's `s`, there while a
+story is held. A role asking the writing model takes no tag of its own
+in either picker. A new
+purpose is a model of the story's setting, never a role or a field of
+its own.
 
 ## Migrations
 
@@ -60,9 +71,9 @@ release — a format change lands inside one of them, never beside them:
 - **Settings** (`otaku/settings/migrations`, prompts.toml's in
   `otaku/prompts/migrations`) — convergent, rerun at every launch,
   self-healing. A change to a built-in template
-  (`otaku/prompts/templates/framing_card.txt`) lands with the text it
+  (`otaku/prompts/templates/framing_card.hbs`) lands with the text it
   replaces, frozen from the last release tag beside the migrations under
-  the same name, the version appended
+  the same name, the version appended, as plain text
   (`otaku/prompts/migrations/framing_card-0.7.0.txt`): the refresh that
   carries it to the prompts.toml files still holding the old text is
   built from that folder, and a template changed without it stays old in

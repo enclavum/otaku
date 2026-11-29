@@ -117,6 +117,7 @@ worker.postMessage({
   dims: dimsBuffer,
   wheels: [
     "./wheels/prompt_toolkit-3.0.53-py3-none-any.whl",
+    "./wheels/pyte-0.8.2-py3-none-any.whl",
     "./wheels/wcwidth-0.8.3-py3-none-any.whl",
     "./wheels/otaku-0.4.0-py3-none-any.whl",
   ],

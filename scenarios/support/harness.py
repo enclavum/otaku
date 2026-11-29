@@ -70,7 +70,7 @@ class App:
         # The story the last run landed in, resumed — as `run.run` does.
         if (resumed := self.api.settings.get().last_story) is not None:
             self.chat.land(resumed)
-        self.backend.start_worker()
+        self.backend.start_agents()
         self.store = read_store(root)
 
     @property

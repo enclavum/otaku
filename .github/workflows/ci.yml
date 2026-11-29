@@ -39,7 +39,9 @@ jobs:
   tests:
     name: tests (${{ matrix.os }}, Python ${{ matrix.python }})
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
+    # Windows on Python 3.11 and 3.12 runs the suite two to three times
+    # slower than any other job.
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
@@ -52,7 +54,7 @@ jobs:
           python-version: ${{ matrix.python }}
       # Windows has no pty, so it cannot even import the pseudo-terminal scenarios.
       - name: offline suite, without the pseudo-terminal scenarios
-        run: uv run pytest tests/ scenarios/ -m "not live and not cli and not slow" --ignore=scenarios/cli
+        run: uv run pytest tests/ scenarios/ -m "not live and not cli and not slow" --ignore=scenarios/cli --durations=25
       - name: pseudo-terminal scenarios, failures tolerated
         if: runner.os != 'Windows' && !cancelled()
         continue-on-error: true

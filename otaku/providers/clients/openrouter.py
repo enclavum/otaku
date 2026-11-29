@@ -9,7 +9,8 @@ the catalog itself being public. A rung goes out as
 spends either as the model takes it (`_thinking_of`). On Anthropic's
 models a rung is a share of `max_tokens`, and a share under
 Anthropic's floor of 1024 thinking tokens is dropped: a small
-`max_tokens` turns the level off there, not the level.
+`max_tokens` turns the level off there, not the level. Its decision
+models are a list of their own in the catalog, asked at /v1/systemone.
 """
 
 from dataclasses import replace
@@ -23,6 +24,7 @@ from otaku.providers.openai.client import OpenAIClient
 from otaku.providers.openai.completion import PROTOCOL_PARAMS, SAMPLER_PARAMS, OpenAICompletion
 from otaku.providers.openai.dictation import OpenAIDictation
 from otaku.providers.openai.models import Locality, ModelCapabilities, ModelInfo, OpenAIModels
+from otaku.providers.systemone.decision import SystemOneDecision
 from otaku.settings.providers import ProviderConfig
 
 # OpenRouter attributes a request to the app that sent it, by three
@@ -54,6 +56,7 @@ class OpenRouterAuth(OpenAIAuth):
 class OpenRouterModels(OpenAIModels):
     listing_keyed = True
     dictation_query = "/models?output_modalities=transcription"
+    decision_query = "/models?output_modalities=decisions"
 
     def _decode(self, listed: dict[str, Any], model: ModelInfo) -> ModelInfo:
         architecture = listed.get("architecture")
@@ -164,6 +167,10 @@ class OpenRouterDictation(OpenAIDictation):
     formats = frozenset({"wav", "mp3", "flac", "m4a", "ogg", "webm", "aac"})
 
 
+class OpenRouterDecision(SystemOneDecision):
+    can_decide = True
+
+
 class OpenRouterClient(OpenAIClient):
     id = "openrouter"
     label = "OpenRouter"
@@ -173,6 +180,7 @@ class OpenRouterClient(OpenAIClient):
     models_class = OpenRouterModels
     completion_class = OpenRouterCompletion
     dictation_class = OpenRouterDictation
+    decision_class = OpenRouterDecision
 
     @classmethod
     def autoconfigure(cls) -> ProviderConfig:

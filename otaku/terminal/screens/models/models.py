@@ -28,21 +28,18 @@ from otaku.terminal.tty.spinner import FRAMES as SPINNER_FRAMES
 # the pane would wrap, and the scroll maths counts one line per model.
 _ROW_PREFIX = 4
 
-
 # The fewest columns a name keeps beside its marks ("[ writing ]"):
 # on a pane narrower than that the marks give way — the name is what
 # tells the row.
 _MIN_NAME = 8
 
-
-_MARK_GAP = 4
-
+# The columns between the marks and the size column: every row's marks end
+# in one column, a size like "15.6 GB" standing two from them.
+_MARK_GAP = 1
 
 _SIZE_COL = 8
 
-
 _CONTEXT_COL = 4
-
 
 _COL_GAP = 3
 
@@ -67,11 +64,18 @@ class ModelList(ModelPickerBase):
 
     def _marks(self, entry: ModelEntry, story: str, pinned: dict[ModelRole, str]) -> str:
         """What the model is to the app in the view shown — "[ writing ]",
-        "[ extraction ]", or both, among the completion models; "[ dictation ]"
-        among the dictation ones — standing against the figures; "" for
-        none."""
+        "[ extraction ]", the story's "[ supervisor ]", any of them together,
+        among the completion models; "[ dictation ]" among the dictation
+        ones — standing against the figures; "" for none. A role pinned to
+        the writing model takes no mark of its own: it asks that model
+        anyway (the page's `rolesOf`)."""
+        extraction = pinned.get(ModelRole.EXTRACTION, "")
         held = (
-            (("writing", story), ("extraction", pinned.get(ModelRole.EXTRACTION, "")))
+            (
+                ("writing", story),
+                ("extraction", "" if extraction == story else extraction),
+                ("supervisor", "" if self.supervisor_spec == story else self.supervisor_spec),
+            )
             if self.view is ModelKind.COMPLETION
             else (("dictation", pinned.get(ModelRole.DICTATION, "")),)
         )
@@ -111,9 +115,12 @@ class ModelList(ModelPickerBase):
         sizes = ["" if e.cloud else format_size(e.size_bytes) for e in rows]
         labels: list[str] = []
         for i, entry in enumerate(rows):
-            # The marks sit `_MARK_GAP` before the size's own text, so what
-            # they take from the name is whatever overflows the size column.
-            marked = sizes[i] if not marks[i] else marks[i] + " " * _MARK_GAP + sizes[i]
+            # The marks sit `_MARK_GAP` before the size column, the size
+            # right-aligned in it, so they end in one column whatever the
+            # size's length; what they take from the name is what they add.
+            marked = (
+                sizes[i] if not marks[i] else marks[i] + " " * _MARK_GAP + sizes[i].rjust(_SIZE_COL)
+            )
             room = self._name_width() - max(0, len(marked) - _SIZE_COL)
             if marks[i] and room < min(len(entry.model), _MIN_NAME):
                 marked, room = sizes[i], self._name_width()
@@ -317,6 +324,26 @@ class ModelList(ModelPickerBase):
             ).notice
         except Refused as e:
             self.notice = str(e)
+
+    def _toggle_supervisor(self) -> None:
+        """`s` among the completion models: the held story's supervisor set
+        to ask the highlighted model, or — on the one it asks — back to the
+        writing model, through `backend.api` at once. The row's mark is the
+        answer; a refusal is kept in `notice`, drawn nowhere."""
+        if self.story_id is None or self.side != "models" or self.in_filter:
+            return
+        if self.confirming_action or not self.filtered:
+            return
+        entry = self.filtered[self.cursor]
+        spec = "" if entry.full_spec == self.supervisor_spec else entry.full_spec
+        try:
+            self.notice = self.api.stories.settings.update(
+                self.story_id, "supervisor", values={"model": spec}
+            ).notice
+        except Refused as e:
+            self.notice = str(e)
+            return
+        self._read_supervisor()
 
     def _switch_view(self) -> None:
         """`d`: the completion models for the dictation ones, or back — the

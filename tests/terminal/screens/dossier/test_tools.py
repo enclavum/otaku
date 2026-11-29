@@ -50,4 +50,4 @@ class TestCaptionTable:
         assert names[0] not in _OPENS_GROUP
         assert set(names) >= _OPENS_GROUP
         # the tools, then the reminders, then the canvas's own
-        assert names.index("use_story_reminder") < names.index("emulate_text_completion")
+        assert names.index("story_reminder") < names.index("emulate_text_completion")

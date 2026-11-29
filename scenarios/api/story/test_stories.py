@@ -21,7 +21,7 @@ import pytest
 
 from otaku.backend.api import Api, Layout, Refused
 from otaku.backend.app.paths import Paths
-from otaku.backend.codex.cards.schemas import RawFile
+from otaku.backend.library.cards.schemas import RawFile
 from otaku.store.pictures import Attachment
 from otaku.store.schema import Message
 from otaku.terminal.api.prompts import read_prompt
@@ -722,7 +722,7 @@ class TestRevert:
 
 
 class TestStartWithCards:
-    """A story started with codex cards: a card row and a linked character
+    """A story started with library cards: a card row and a linked character
     each, in pick order, then the first card's greeting — one voice opens
     it — and the portraits of the cards asked for on their rows."""
 

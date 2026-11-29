@@ -34,20 +34,20 @@ class ToolPromptResource(Resource):
     def get(self, tool: str) -> Prompt:
         """The prompt as the file holds it now, a hand edit included.
         Raises NotFound for a name no tool answers to."""
-        key = domain_prompts.of_tool(self._app, tool)
+        key = domain_prompts.of_tool(tool)
         return Prompt(key, domain_prompts.get_prompt(self._app, key))
 
     def update(self, tool: str, *, text: str) -> Changed[Prompt]:
         """The prompt written into prompts.toml and read back. An empty
         text restores the built-in."""
-        key = domain_prompts.of_tool(self._app, tool)
+        key = domain_prompts.of_tool(tool)
         standing, said = domain_prompts.update_prompt(self._app, key, text)
         return Changed(Prompt(key, standing), said)
 
     def delete(self, tool: str) -> Changed[Prompt]:
         """The prompt dropped from prompts.toml, so the built-in stands
         again."""
-        key = domain_prompts.of_tool(self._app, tool)
+        key = domain_prompts.of_tool(tool)
         standing, said = domain_prompts.delete_prompt(self._app, key)
         return Changed(Prompt(key, standing), said)
 

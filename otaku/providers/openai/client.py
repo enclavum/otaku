@@ -2,8 +2,9 @@
 class knowledge (its id, the panel's caption, where the server runs,
 the key's environment variable) plus the configuration. It owns the
 `auth` (the key in force), the one transport built on it, and the
-three halves, `models`, `completion` and `dictation`, each built from
-the class the engine names; the halves are unrelated, read only what
+four halves, `models`, `completion`, `dictation` and — System One's, the
+one that is not this protocol's — `decision`, each built from the class
+the engine names; the halves are unrelated, read only what
 they are handed, and the client is the one that knows them all — and
 composes, from their facts, `ProviderCapabilities`: what the provider can do, as one object
 for the rest of the app. A local engine's url names its
@@ -26,6 +27,7 @@ from otaku.providers.openai.completion import (
 )
 from otaku.providers.openai.dictation import OpenAIDictation
 from otaku.providers.openai.models import Locality, OpenAIModels
+from otaku.providers.systemone.decision import SystemOneDecision
 from otaku.settings.providers import ProviderConfig
 
 
@@ -56,6 +58,7 @@ class OpenAIClient:
     models_class: ClassVar[type[OpenAIModels]] = OpenAIModels
     completion_class: ClassVar[type[OpenAICompletion]] = OpenAICompletion
     dictation_class: ClassVar[type[OpenAIDictation]] = OpenAIDictation
+    decision_class: ClassVar[type[SystemOneDecision]] = SystemOneDecision
 
     def __init__(
         self,
@@ -78,6 +81,7 @@ class OpenAIClient:
             config, self._http, request_sink=request_sink, smooth=smooth, models=self.models
         )
         self.dictation = self.dictation_class(config, self._http)
+        self.decision = self.decision_class(config, self._http, request_sink=request_sink)
 
     def supported_params_of(self, model: str) -> frozenset[str]:
         """The app's parameters that reach `model`: the wire's set, and

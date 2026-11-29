@@ -23,7 +23,7 @@ from otaku.backend.story.messages.schemas import (
     UserMessage,
 )
 from otaku.backend.story.messages.schemas import PlayEvent as PlayEvent
-from otaku.web.api._request import Ask, Route, Stream, changed, plain
+from otaku.web.api.request import Ask, Route, Stream, changed, plain
 from otaku.web.api.story.stories import expected_head, tagged
 
 
@@ -85,7 +85,7 @@ def event(happened: PlayEvent) -> dict[str, Any]:
             # is called ride along where the tool is known.
             return {
                 "type": "assistant_tool_call",
-                "tool": happened.name,
+                "tag": happened.tag,
                 "label": happened.label,
                 "actor": plain(happened.actor),
                 "status": happened.status,

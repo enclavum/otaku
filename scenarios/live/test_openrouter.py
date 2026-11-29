@@ -5,7 +5,9 @@ model comes from OTAKU_LIVE_OPENROUTER_MODEL, default openai/gpt-4o-mini.
 The dictation smoke writes down a sentence spoken by this machine's
 voice with OTAKU_LIVE_OPENROUTER_DICTATION_MODEL, default
 mistralai/voxtral-mini-transcribe-3-0; it skips where no dictation model
-is offered.
+is offered. The decision smoke puts a question of each type to
+OTAKU_LIVE_OPENROUTER_DECISION_MODEL, default typesafe/jev-1.14 (set
+empty for the first decision model the catalog lists).
 """
 
 import os
@@ -15,7 +17,14 @@ import pytest
 
 from otaku.providers.clients.openrouter import OpenRouterClient
 from otaku.settings.providers import ProviderConfig
-from scenarios.support.live import assert_written_down, dictation_model, require_env, spoken_wav
+from scenarios.support.live import (
+    assert_decided,
+    assert_written_down,
+    decision_model,
+    dictation_model,
+    require_env,
+    spoken_wav,
+)
 from scenarios.support.live import live_app as build_app
 
 URL = "https://openrouter.ai/api/v1"
@@ -23,6 +32,7 @@ MODEL = os.environ.get("OTAKU_LIVE_OPENROUTER_MODEL", "openai/gpt-4o-mini")
 DICTATION_MODEL = os.environ.get(
     "OTAKU_LIVE_OPENROUTER_DICTATION_MODEL", "mistralai/voxtral-mini-transcribe-3-0"
 )
+DECISION_MODEL = os.environ.get("OTAKU_LIVE_OPENROUTER_DECISION_MODEL", "typesafe/jev-1.14")
 
 pytestmark = pytest.mark.live
 
@@ -48,6 +58,9 @@ class TestOpenRouter:
     def test_a_recording_is_written_down(self, live_app, tmp_path: Path) -> None:  # type: ignore[no-untyped-def]
         model = dictation_model(live_app, "openrouter", DICTATION_MODEL)
         assert_written_down(live_app, "openrouter", model, spoken_wav(tmp_path))
+
+    def test_typed_questions_are_decided(self, client: OpenRouterClient) -> None:
+        assert_decided(client, decision_model(client, DECISION_MODEL))
 
 
 @pytest.fixture

@@ -1,0 +1,101 @@
+"""The status row's pure parts, tested from the module's contract: its
+left holds what the reply says and the extractor's line alone, with no
+label; its right names the background agents at work while the reply
+says nothing there; the page served is a dot in the theme's error color
+and a link, the one dot on the row."""
+
+from collections.abc import Mapping
+
+import pytest
+
+from otaku.terminal.api import AgentState, AgentStatus
+from otaku.terminal.tty import statusline
+from otaku.terminal.tty.statusline import StatusLine, _render
+from otaku.terminal.tty.theme import DARK
+
+IDLE = AgentStatus(state=AgentState.IDLE, message="")
+WIDTH = 100
+
+
+@pytest.fixture(autouse=True)
+def dark(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The row painted in the dark theme, whatever the session settled."""
+    monkeypatch.setattr(statusline, "theme", lambda: DARK)
+
+
+class TestTheLeft:
+    def test_the_extractors_line_alone_with_no_label(self) -> None:
+        agents = {
+            "extractor": running("reading scene 3 of 5"),
+            "supervisor": running("tracking the story state"),
+        }
+        line = row(agents)._line(WIDTH, "")
+        assert line.startswith(" reading scene 3 of 5")
+        assert "tracking" not in line and "background task" not in line
+
+    def test_its_line_held_or_failed_stays_when_it_is_not_at_work(self) -> None:
+        agents = {"extractor": AgentStatus(state=AgentState.ERROR, message="the pass failed")}
+        assert row(agents)._line(WIDTH, "").startswith(" the pass failed")
+
+    def test_what_the_reply_says_comes_first(self) -> None:
+        assert _render("reading", "", 0, "replying") == " replying · reading"
+        assert _render("", "", 0, "replying") == " replying"
+        assert _render("", "", 0, "") == ""
+
+
+class TestTheRight:
+    def test_an_agent_at_work_is_named(self) -> None:
+        line = row({"supervisor": running("tracking")})._line(WIDTH, "")
+        assert "supervisor" in line
+
+    def test_each_agent_at_work_is_named(self) -> None:
+        line = row({"extractor": running("reading"), "warm-up": running("")})._line(WIDTH, "")
+        assert "extractor" in line and "warm-up" in line
+
+    def test_an_idle_agent_is_not(self) -> None:
+        line = row({"supervisor": IDLE})._line(WIDTH, "")
+        assert "supervisor" not in line
+
+    def test_what_the_reply_is_doing_takes_the_cell(self) -> None:
+        status = row({"supervisor": running("tracking")})
+        status.set_note("thinking")
+        line = status._line(WIDTH, "")
+        assert "thinking" in line and "supervisor" not in line
+
+
+class TestPieces:
+    def test_the_served_mark_is_a_dot_and_a_link(self) -> None:
+        status = row({}, served_at="http://localhost:9600")
+        pieces = status._pieces(status._line(WIDTH, ""))
+        assert ("dot", "●") in pieces
+        assert ("text", "web server on ↗") in pieces
+        assert [paint for paint, _ in pieces].count(statusline._LINK) == 2
+
+    def test_an_agent_at_work_has_no_dot(self) -> None:
+        status = row({"supervisor": running("tracking")}, served_at="http://localhost:9600")
+        pieces = status._pieces(status._line(WIDTH, ""))
+        assert [paint for paint, _ in pieces].count("dot") == 1
+
+    def test_no_page_served_no_dot(self) -> None:
+        status = row({"supervisor": running("tracking")})
+        pieces = status._pieces(status._line(WIDTH, ""))
+        assert all(paint == "text" for paint, _ in pieces)
+
+    def test_the_served_dot_is_the_themes_error_color(self) -> None:
+        assert statusline._paints()["dot"][1] == DARK.error.fg
+
+
+def running(message: str) -> AgentStatus:
+    return AgentStatus(state=AgentState.RUNNING, message=message)
+
+
+def row(agents: Mapping[str, AgentStatus], *, served_at: str = "") -> StatusLine:
+    """A status row over `agents` — the extractor idle where not given —
+    no page served unless `served_at`, the context size known."""
+    return StatusLine(
+        agents=lambda: {"extractor": IDLE, **agents},
+        fill=lambda: "12% of 64K",
+        served_at=lambda: served_at,
+        last_note=lambda: "",
+        waiting_to_wrap=lambda: False,
+    )

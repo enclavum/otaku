@@ -5,9 +5,10 @@ and the files folder beside it for the bytes a row only names.
 files folder beside it under the same cipher, and exposes one ops group
 per table:
 
-    store.cards       the codex's character cards
+    store.cards       the library's character cards
     store.stories     stories and their message trees (source)
     store.messages    individual messages (source)
+    store.states      the story's state at each message, as the supervisor made it (derivatives)
     store.scenes      scenes and the story-so-far rollup (derivatives)
     store.characters  the cast (derivatives)
     store.journals    per-character memory (derivatives)
@@ -26,9 +27,10 @@ from typing import Self
 from otaku.encryption import Cipher
 from otaku.store.database import Database, DatabaseError, Note, is_encrypted
 from otaku.store.files import FileStore
-from otaku.store.ops.codex import CardOps
+from otaku.store.ops.library import CardOps
 from otaku.store.ops.lore import CharacterOps, JournalOps, SceneOps
 from otaku.store.ops.records import HistoryOps, SettingsOps, UsageOps
+from otaku.store.ops.states import StateOps
 from otaku.store.ops.stories import MessagesOps, StoryOps
 
 __all__ = ["DatabaseError", "Note", "Store", "is_encrypted"]
@@ -39,6 +41,7 @@ class Store:
         self.cards = CardOps(db)
         self.stories = StoryOps(db)
         self.messages = MessagesOps(db)
+        self.states = StateOps(db)
         self.scenes = SceneOps(db)
         self.characters = CharacterOps(db)
         self.journals = JournalOps(db)

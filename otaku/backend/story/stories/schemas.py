@@ -4,7 +4,9 @@ from __future__ import annotations
 
 from datetime import datetime
 
+from otaku.backend.app.models.services import CompletionType
 from otaku.backend.base import Schema
+from otaku.backend.story.settings.services import Layout
 
 # Re-exported: the refusals a frontend says itself where it has no story
 # to ask.
@@ -13,7 +15,7 @@ from otaku.backend.story.stories.services import NOTHING_TO_REVERT as NOTHING_TO
 from otaku.backend.story.stories.services import NOTHING_TO_UNDO as NOTHING_TO_UNDO
 from otaku.context.prompt import JoinType
 from otaku.formatting import LABEL_WIDTH, truncate_label
-from otaku.store.story import CompletionType, Layout, StoryMode
+from otaku.store.story import StoryMode
 
 
 class StorySummary(Schema):
@@ -44,7 +46,9 @@ class Story(Schema):
     typed now would join its newest row ("inline" or "paragraph"; None
     while nothing is played — the story to be begun), on the model in
     use the wire its next request goes over and whether a picture may
-    ride it, the question the story stands on (None for none: the next
+    ride it, whether what is typed in it leaves this machine — a role's
+    model or its supervisor's own on a hosted catalog (`is_on_cloud`) —
+    the question the story stands on (None for none: the next
     line played answers it), the tools whose calls a reader is shown,
     those a frontend that can fold draws by their label alone, and
     whether a revert would put something back now (`can_revert`: an
@@ -63,6 +67,7 @@ class Story(Schema):
     next_join: JoinType | None
     completion_type: CompletionType
     can_attach: bool
+    is_on_cloud: bool
     question: Question | None
     shown_tools: frozenset[str]
     can_revert: bool

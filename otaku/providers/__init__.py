@@ -6,8 +6,10 @@ as a client — `models` the half about models (the listing, the one
 model, its facts and state, load and unload), `completion` the half
 that is the wire (the streams, the counts), `dictation` the half that
 writes a recording down, and `client` the identity every engine
-subclasses (the section name, the key and its account, the three
-halves it owns) — `registry` the lookup, the fan-out and the
+subclasses (the section name, the key and its account, the four
+halves it owns) — `systemone/` the System One protocol the same servers
+speak beside it, its one half `decision` answering typed questions with
+probabilities — `registry` the lookup, the fan-out and the
 probe, `smoothing` the jitter buffer, and `clients/` one engine per
 module.
 
@@ -58,12 +60,23 @@ from otaku.providers.registry import (
     autoconfigure,
     probe,
 )
+from otaku.providers.systemone.decision import (
+    DecisionAnswer,
+    DecisionQuestion,
+    DecisionQuestionType,
+    Decisions,
+    SystemOneDecision,
+)
 from otaku.settings.providers import ProviderConfig
 
 __all__ = [
     "ALL_CLIENTS",
     "Bounds",
     "Chunk",
+    "DecisionAnswer",
+    "DecisionQuestion",
+    "DecisionQuestionType",
+    "Decisions",
     "DeclinedError",
     "Image",
     "KeySource",
@@ -91,6 +104,7 @@ __all__ = [
     "RequestSink",
     "Stats",
     "StatusError",
+    "SystemOneDecision",
     "Text",
     "UnauthorizedError",
     "UnreachableError",

@@ -47,7 +47,6 @@ from otaku.terminal.tty.typography import highlight_commands
 # sentence to say back, or None where it said its own.
 Handler = Callable[[Chat, str], str | None]
 
-
 # The commands that manage the screen ledger themselves (they take an
 # exchange back, or echo their own block). Every other command's output
 # lands below the last exchange and invalidates on its first say — the

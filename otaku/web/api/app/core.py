@@ -2,14 +2,14 @@
 `backend.app.core`: the running otaku, its version, what its launch had
 to say, the model in use and what it can do, the model each role asks,
 and what is said, written down by the model saved for dictation. What
-the background worker is doing (`/api/app/status`) is the server's own
+the background agents are doing (`/api/app/status`) is the server's own
 to answer: it never takes the app's thread."""
 
 import base64
 from typing import Any
 
 from otaku.backend.api import Api, ModelRef, ModelRole
-from otaku.web.api._request import Ask, Route, changed, plain, unqueued
+from otaku.web.api.request import Ask, Route, changed, plain, unqueued
 
 
 def _update(api: Api, ask: Ask) -> dict[str, Any]:

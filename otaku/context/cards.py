@@ -1,5 +1,5 @@
 """Character cards as context material: a card's `CharacterProfile`,
-normalized, and its TOML — a codex card's, or a story character's copy,
+normalized, and its TOML — a library card's, or a story character's copy,
 which adds the persona it binds — written and read back in ONE place
 (`to_toml`, `from_toml`), the name always the row's own; macro binding;
 the wire block
@@ -17,8 +17,8 @@ import tomllib
 from dataclasses import dataclass, fields
 from typing import Any, Self
 
-from otaku.context.injections import Injection
-from otaku.store.story import InjectionPosition
+from otaku.context.injections import Injection, InjectionPosition
+from otaku.templating import names, render
 
 # The macro spellings the corpus actually uses: `{{char}}`/`{{user}}` in
 # any case, and the TavernAI-era `<BOT>`/`<USER>`.
@@ -32,8 +32,6 @@ _ORIGINAL_MACRO = re.compile(r"\{\{\s*original\s*\}\}", re.IGNORECASE)
 # `reminder`, and answering "" where a template still names it: the
 # reminder rides on its own now.
 _RETIRED_REMINDER = "depth_note"
-# The card template's `{field}` holes (`card_to_wire`).
-_PLACEHOLDER = re.compile(r"\{(\w+)\}")
 # What a card block fills that is not the card's own text: its name, the
 # player's, and the reminder's depth, a number always set.
 _NOT_FIELDS = ("name", "user", "reminder_depth", _RETIRED_REMINDER)
@@ -49,13 +47,13 @@ CARD_PROVIDER = "card"
 @dataclass(frozen=True)
 class CharacterProfile:
     """Who a character is, as a card says it: its name and the card's
-    fields, normalized — what a codex card and a story character's copy
+    fields, normalized — what a library card and a story character's copy
     each keep as TOML (their `profile` columns) — and, in a story's copy,
     who `{{user}}` binds to there. `name` is the only required field;
     text fields keep their macros."""
 
     name: str
-    # The persona a story brought the card in with; "" in the codex, which
+    # The persona a story brought the card in with; "" in the library, which
     # binds nobody: a story's, not the card's to say.
     user: str = ""
     description: str = ""
@@ -76,7 +74,7 @@ class CharacterProfile:
 
     @classmethod
     def from_toml(cls, toml_text: str, *, name: str) -> Self:
-        """The profile a TOML text holds — a codex card's or a story
+        """The profile a TOML text holds — a library card's or a story
         character's copy alike — under `name`, its row's: every key of the
         profile's vocabulary but the name read back, a list as a tuple,
         `depth_note` as the reminder 0.7.0 and before wrote, a character
@@ -149,23 +147,21 @@ def card_injections(toml_text: str, *, char: str) -> tuple[Injection, Injection]
 
 
 def card_to_wire(toml_text: str, template: str, template_empty: str, *, char: str) -> str:
-    """What a card row sends: the template's `{field}` placeholders
-    filled from the story character's profile, `{name}` with `char` — its
-    name — and every text bound to it and to the profile's `user` on the
-    way — at WIRE time, so a correction to the profile reaches every
-    future request. One pass, so braces inside
-    card text are never re-read as placeholders; a template line whose
-    placeholders ALL came up empty is dropped — a card without a
+    """What a card row sends: the template filled from the story
+    character's profile — its fields by name, `{{name}}` with `char`, the
+    character's own — and every text bound to it and to the profile's
+    `user` on the way — at WIRE time, so a correction to the profile
+    reaches every future request. One pass, so braces inside card text are
+    never read as tags; a field the card lacks fills empty, which the
+    template's `{{#if}}` around its line leaves out — a card without a
     scenario ships no dangling `Scenario:` label. Where the template
     names the card's fields and none of them came up, the block is
     `template_empty` instead: its name, and no label introducing
     nothing."""
     data = read_toml(toml_text)
     user = str(data.get("user", ""))
-    # Every card field answers, empty when the profile omitted it — an
-    # absent scenario must drop its template line, not survive as a
-    # literal `{scenario}`. Only names outside the card's vocabulary are
-    # left as written, a key of the text's own among them.
+    # Every card field answers, empty when the profile omitted it, so the
+    # template's {{#if}} on it holds false.
     values: dict[str, str] = {field.name: "" for field in fields(CharacterProfile)}
     values["user"] = user
     for key, value in data.items():
@@ -181,22 +177,11 @@ def card_to_wire(toml_text: str, template: str, template_empty: str, *, char: st
     values["name"] = char
     values[_RETIRED_REMINDER] = ""
 
-    def fill(text: str) -> str:
-        return _PLACEHOLDER.sub(lambda m: values.get(m.group(1), m.group(0)), text)
-
-    out = []
-    # the card's own fields the template names, and whether one came up
-    fielded = shown = False
-    for line in template.split("\n"):
-        holes = _PLACEHOLDER.findall(line)
-        known = [name for name in holes if name in values]
-        own = [name for name in known if name not in _NOT_FIELDS]
-        fielded = fielded or bool(own)
-        if known and all(not values[name].strip() for name in known):
-            continue
-        shown = shown or any(values[name].strip() for name in own)
-        out.append(fill(line))
-    return fill(template_empty) if fielded and not shown else "\n".join(out)
+    # the card's own fields the template names
+    own = [name for name in names(template) if name in values and name not in _NOT_FIELDS]
+    if own and not any(values[name].strip() for name in own):
+        return render(template_empty, **values)
+    return render(template, **values)
 
 
 def read_toml(toml_text: str) -> dict[str, Any]:

@@ -21,10 +21,21 @@ one extra leading backslash, and the parser strips exactly one — so
 bodies, summaries, and the rest survive byte-exact whatever Markdown
 they hold.
 
+A story's STATES — the supervisor's at its messages — travel apart from
+the document, in a JSON file of their own that the sample stories ship
+their states in (`exports.export_states`, `imports.import_states`): a
+list of states, each at its message's NUMBER as the document numbers
+the messages — the story's chain, 1-based, a tool's turns not counted —
+with the update the model reported (none for one written by hand), the
+record, the author's edits, and who made it. A story's states exported
+and imported into the story its document makes stand at the same
+messages.
+
 This module holds the data model every reader and writer shares and the
-two facts that recognize a document; `exports` writes the document out,
-and `imports` reads a story file in — the document, or a foreign format
-beside it (`_sillytavern`, `_plaintext`)."""
+facts that recognize a document; `exports` writes a story and its states
+out, and `imports` reads a story file in — the document, or a foreign
+format beside it (`_sillytavern`, `_plaintext`) — and a states file into
+a story."""
 
 from __future__ import annotations
 

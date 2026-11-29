@@ -15,11 +15,11 @@ these tables and carries the result, and nothing else.
 The package mirrors the backend's resource folders, three packages of
 twins: `app`, the installation (`core`, the app itself, `machine`,
 `settings`, `providers`, `models`, `integrations`, `history`, `pictures`,
-`reports`), `codex`,
+`reports`), `library`,
 what every story may draw on (`cards`), and `story`, a story and what it
 holds (`stories`, `settings`, `messages`, `lore`, `cards`, `context`,
 `transfer`, `prompts`, `language`) — each module translating its twin's
-answers into the page's and holding its own rows — and `_request`, the
+answers into the page's and holding its own rows — and `request`, the
 layer's machinery: what every row is handed and hands back. A module
 calls its own twin's resources and nothing else of the interface; what
 it needs of another twin it takes from that twin's sibling here (every
@@ -55,6 +55,7 @@ from otaku.backend.api import (
     NO_SUCH_STORY,
     UNCHANGED,
     Actor,
+    AgentStatus,
     Api,
     App,
     Attachment,
@@ -77,18 +78,6 @@ from otaku.backend.api import (
     Unavailable,
     Unchanged,
 )
-from otaku.web.api._request import (
-    Accepted,
-    Ask,
-    Blob,
-    Created,
-    PreconditionRequired,
-    Route,
-    Stream,
-    Tagged,
-    etag,
-    is_unqueued,
-)
 from otaku.web.api.app import (
     core,
     history,
@@ -100,7 +89,19 @@ from otaku.web.api.app import (
     reports,
 )
 from otaku.web.api.app import settings as app_settings
-from otaku.web.api.codex import cards as codex_cards
+from otaku.web.api.library import cards as library_cards
+from otaku.web.api.request import (
+    Accepted,
+    Ask,
+    Blob,
+    Created,
+    PreconditionRequired,
+    Route,
+    Stream,
+    Tagged,
+    etag,
+    is_unqueued,
+)
 from otaku.web.api.story import (
     cards,
     context,
@@ -112,6 +113,7 @@ from otaku.web.api.story import (
     transfer,
 )
 from otaku.web.api.story import settings as story_settings
+from otaku.web.api.story import state as story_state
 from otaku.web.api.story.messages import event
 
 __all__ = [
@@ -123,6 +125,7 @@ __all__ = [
     "UNCHANGED",
     "Accepted",
     "Actor",
+    "AgentStatus",
     "Api",
     "App",
     "Ask",
@@ -153,7 +156,6 @@ __all__ = [
     "Unchanged",
     "app_settings",
     "cards",
-    "codex_cards",
     "context",
     "core",
     "etag",
@@ -162,6 +164,7 @@ __all__ = [
     "integrations",
     "is_unqueued",
     "language",
+    "library_cards",
     "lore",
     "machine",
     "messages",
@@ -174,7 +177,6 @@ __all__ = [
     "story_settings",
     "transfer",
 ]
-
 
 _Row = TypeVar("_Row")
 
@@ -210,9 +212,10 @@ ROUTES: dict[tuple[str, str], Route] = _merged(
     history.ROUTES,
     pictures.ROUTES,
     reports.ROUTES,
-    codex_cards.ROUTES,
+    library_cards.ROUTES,
     stories.ROUTES,
     story_settings.ROUTES,
+    story_state.ROUTES,
     messages.ROUTES,
     lore.ROUTES,
     cards.ROUTES,

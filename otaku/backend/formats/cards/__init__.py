@@ -12,7 +12,7 @@ above them are the two sides, which this face re-exports:
     exports   a card out as a file: its original patched, or written whole
 
 Everything here is pure: bytes and strings in, values out, no disk and
-no model — the codex owns the store."""
+no model — the library owns the store."""
 
 from otaku.backend.formats.cards._charx import is_charx, pack_charx
 from otaku.backend.formats.cards._json import Asset, CardError

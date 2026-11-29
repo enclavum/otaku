@@ -1,10 +1,12 @@
 """How a request is written: what a chat request needs of a message,
-how an image rides on one, and the two streaming bodies. Pure — nothing
-here touches the network or knows an engine.
+how an image rides on one, the two streaming bodies, and the field that
+holds an answer to a JSON schema. Pure — nothing here touches the
+network or knows an engine.
 """
 
 import base64
-from collections.abc import Sequence
+import re
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Protocol
 
@@ -87,6 +89,34 @@ def text_completion_body(model: str, prompt: str, params: dict[str, object]) -> 
         "stream_options": {"include_usage": True},
         **params,
     }
+
+
+def response_format(name: str, schema: Mapping[str, object]) -> dict[str, object]:
+    """The `response_format` that holds an answer to `schema`: the
+    protocol's `json_schema` form, which every engine here compiles into
+    a grammar — strict where every key of the schema is required, as the
+    protocol's strict mode demands, an optional key refused under it.
+    `name` labels the schema, as the protocol demands — letters, digits,
+    `_` and `-`, anything else respelled `_`, and "answer" for an empty
+    one."""
+    label = re.sub(r"[^A-Za-z0-9_-]", "_", name) or "answer"
+    return {
+        "type": "json_schema",
+        "json_schema": {"name": label, "strict": _is_closed(schema), "schema": dict(schema)},
+    }
+
+
+def _is_closed(schema: Mapping[str, object]) -> bool:
+    """Whether every object in `schema` requires all of its keys — an
+    array's items and an object's keys looked into alike."""
+    properties = schema.get("properties")
+    if isinstance(properties, Mapping):
+        required = schema.get("required")
+        if not isinstance(required, list) or set(required) != set(properties):
+            return False
+        return all(_is_closed(node) for node in properties.values() if isinstance(node, Mapping))
+    items = schema.get("items")
+    return _is_closed(items) if isinstance(items, Mapping) else True
 
 
 def _mark_cache(wire: list[dict[str, object]], ttl: str, stable: int) -> None:

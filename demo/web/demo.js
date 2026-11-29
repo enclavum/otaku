@@ -27,10 +27,10 @@ const realFetch = window.fetch.bind(window);
 const ready = (async () => {
   const load = async (name) =>
     (await realFetch(new URL(`./fixtures/${name}.json`, import.meta.url))).json();
-  const [app, river, tour, codex] = await Promise.all([
-    load("app"), load("river"), load("tour"), load("codex"),
+  const [app, river, tour, library] = await Promise.all([
+    load("app"), load("river"), load("tour"), load("library"),
   ]);
-  store.seed({ app, river, tour, codex });
+  store.seed({ app, river, tour, library });
 })();
 
 // ---------- the routes ----------
@@ -38,7 +38,7 @@ const ready = (async () => {
 /* One row per row of `web.api.ROUTES`, keyed the same way: the METHOD and
    a path template, `{name}` standing for one segment. A handler is handed
    the path's parameters, the query, the body and the request's
-   `If-Match`, and answers what `_request` makes of an answer: a payload
+   `If-Match`, and answers what `request` makes of an answer: a payload
    (200), `items`, `changed`, `created` or `accepted`. */
 const ROUTES = {
   // the app
@@ -80,7 +80,7 @@ const ROUTES = {
   // the stories
   "GET /api/stories": (p, q) => items(store.stories(q.get("query") ?? "")),
   "POST /api/stories": (p, q, b) => {
-    // a story started with codex cards: each brought in as the product
+    // a story started with library cards: each brought in as the product
     // brings it, its profile bound to the persona, its portrait riding its
     // row where `card_pictures` names it
     const persona = text(b, "persona");
@@ -141,6 +141,22 @@ const ROUTES = {
   "GET /api/stories/{story}/settings/{setting}": (p) => store.storySetting(num(p.story), p.setting),
   "PATCH /api/stories/{story}/settings/{setting}": (p, q, b) =>
     changed(store.updateStorySetting(num(p.story), p.setting, settingFields(b))),
+  "GET /api/stories/{story}/state": (p) => store.storyState(num(p.story), null),
+  "GET /api/stories/{story}/messages/{message}/state": (p) => store.storyState(num(p.story), num(p.message)),
+  "PATCH /api/stories/{story}/messages/{message}/state/overrides": (p, q, b) =>
+    changed(store.updateState(num(p.story), num(p.message), b)),
+  "DELETE /api/stories/{story}/messages/{message}/state/overrides": (p) =>
+    changed(store.updateState(num(p.story), num(p.message), null)),
+  "POST /api/stories/{story}/review": (p, q, b) => {
+    const story = num(p.story);
+    if (b.mode != null && b.mode !== "full" && b.mode !== "tail") {
+      throw new Fault(400, `ValueError: '${b.mode}' is not a valid SupervisorMode`);
+    }
+    return accepted(store.startReview(story, integer(b, "message_id")), `/api/stories/${story}/review`);
+  },
+  "GET /api/stories/{story}/review": (p) => store.review(num(p.story)),
+  "DELETE /api/stories/{story}/review": (p) => changed(store.stopReview(num(p.story))),
+  "GET /api/state-schema": () => store.stateSchema(),
   "GET /api/stories/{story}/context": (p) => store.context(num(p.story)),
   "GET /api/stories/{story}/context/fill": (p) => store.fill(num(p.story)),
   "POST /api/stories/{story}/cards": (p, q, b, ask) => card(num(p.story), q, b, ask),
@@ -177,7 +193,7 @@ const ROUTES = {
   },
   "GET /api/stories/{story}/extraction": (p) => store.extraction(num(p.story)),
   "DELETE /api/stories/{story}/extraction": (p) => changed(store.stopExtraction(num(p.story))),
-  // the codex: Characters
+  // the library: Characters
   "GET /api/cards": (p, q) => items(store.cards(q.get("query") ?? "")),
   "POST /api/cards": (p, q, b) => makeCard(q, b),
   "POST /api/cards/fetches": (p, q, b) => store.fetchCard(need(b, "url")),
@@ -284,7 +300,7 @@ function ids(body, name) {
   return value;
 }
 
-/* A card's parts as the body carries them (`web.api.codex.cards`): the
+/* A card's parts as the body carries them (`web.api.library.cards`): the
    texts, the lists and the reminder's depth — and, for a correction, its
    name, tagline, aliases and pictures besides, and the card it now goes
    before. */
@@ -356,22 +372,18 @@ function settingsFields(body) {
   return fields;
 }
 
+/* A setting's write as the body carries it (`web.api.story.settings`):
+   its switch, and its values by name — what each takes is the store's
+   to say, as it is the backend's. */
 function settingFields(body) {
   const fields = {};
-  for (const name of ["enabled", "display_notes"]) if (name in body) fields[name] = flag(body, name);
-  if ("reminder_text" in body) fields.reminder_text = need(body, "reminder_text");
-  if ("position" in body) {
-    const value = body.position;
-    if (value !== "system" && !(Number.isInteger(value) && value >= 1)) {
-      throw new Fault(400, 'TypeError: position is not "system" or a count from 1');
+  if ("enabled" in body) fields.enabled = flag(body, "enabled");
+  if ("values" in body) {
+    const { values } = body;
+    if (values === null || typeof values !== "object" || Array.isArray(values)) {
+      throw new Fault(400, "TypeError: values is not an object");
     }
-    fields.position = value;
-  }
-  if ("layout" in body) {
-    if (!["novel", "canvas", "manuscript", "chat"].includes(body.layout)) {
-      throw new Fault(400, "TypeError: layout is not one of novel, canvas, manuscript, chat");
-    }
-    fields.layout = body.layout;
+    fields.values = values;
   }
   return fields;
 }
@@ -579,8 +591,8 @@ async function _loadCard(bytes, fileName) {
 
 /** A card FILE read: the card it holds, what reading it noted, and
     whether it carries a picture — or the product's refusal. */
-/* Whether a file is a picture that holds no card, as the codex tells
-   (`codex.cards.services._is_bare_picture`): a PNG embedding none, or
+/* Whether a file is a picture that holds no card, as the library tells
+   (`library.cards.services._is_bare_picture`): a PNG embedding none, or
    anything that is no JSON object, a byte-order mark before it or not. */
 async function _isBarePicture(bytes) {
   if (_PNG_MAGIC.every((value, i) => bytes[i] === value)) return !(await _pngCandidates(bytes)).length;
@@ -600,7 +612,7 @@ async function readCardFile(data, fileName) {
   }
 }
 
-/* A card made three ways, as `web.api.codex.cards` makes it: a card file
+/* A card made three ways, as `web.api.library.cards` makes it: a card file
    (vetted alone with `?validate_only=true`; held already, or `reuse`d,
    it makes nothing and answers 200) or a picture that holds none — vetted
    as the product vets it, made nowhere: the demo keeps no picture — a
@@ -615,7 +627,7 @@ async function makeCard(query, body) {
     }
     const { found, notes, hasPicture } = await readCardFile(need(body, "data"), need(body, "file_name"));
     if (query.get("validate_only") === "true") {
-      // the codex's door says which cards alike it is made beside (`similar_note`)
+      // the library's door says which cards alike it is made beside (`similar_note`)
       const checked = store.checkCardFile(found, notes, hasPicture, text(body, "name"));
       return { ...checked, similar_note: store.similarNote(checked) };
     }
@@ -643,11 +655,11 @@ async function makeCard(query, body) {
   return created(made, `/api/cards/${made.value.id}`);
 }
 
-/* A card into a story, always through the codex (`story.cards.services`):
-   a file goes into the codex first — a file the codex holds brings its
-   card in, `reuse` names the one the reader says it is — and a codex
+/* A card into a story, always through the library (`story.cards.services`):
+   a file goes into the library first — a file the library holds brings its
+   card in, `reuse` names the one the reader says it is — and a library
    card (`card_id`) is invited as it stands. The head is checked before
-   the codex is written. No picture rides in the demo. */
+   the library is written. No picture rides in the demo. */
 async function card(story, query, body, ask) {
   store.story(story);
   // the name asked: an import must carry one, a check may
@@ -698,10 +710,10 @@ async function card(story, query, body, ask) {
   store.ensureFree(story, name, target?.id ?? null);
   let cardId = held?.id ?? null;
   let made = false;
-  // a file the codex holds not, into the story alone where asked (`story_only`)
+  // a file the library holds not, into the story alone where asked (`story_only`)
   const storyOnly = fromFile && !target && "story_only" in body && flag(body, "story_only");
   if (fromFile && !storyOnly) {
-    // the codex keeps the card as it came: another name is this story's
+    // the library keeps the card as it came: another name is this story's
     const answer = store.importCardFile(found, notes, hasPicture, {
       reuse: reuse?.id ?? null,
       tagline: text(body, "tagline"),
@@ -930,6 +942,29 @@ Object.defineProperty(HTMLAnchorElement.prototype, "href", {
     _REAL_HREF.set.call(this, fixtureAddress(String(value)));
   },
 });
+// …and a face the state draws as a background (`play/state.js`), by the
+// style's `backgroundImage`: each `url(…)` in it
+const _STYLE = (() => {
+  let found = Object.getPrototypeOf(document.createElement("span").style);
+  while (found && !Object.getOwnPropertyDescriptor(found, "backgroundImage")) found = Object.getPrototypeOf(found);
+  return found;
+})();
+const _REAL_BACKGROUND = _STYLE && Object.getOwnPropertyDescriptor(_STYLE, "backgroundImage");
+if (_REAL_BACKGROUND?.set) {
+  Object.defineProperty(_STYLE, "backgroundImage", {
+    configurable: true,
+    get() {
+      return _REAL_BACKGROUND.get.call(this);
+    },
+    set(value) {
+      const rewritten = String(value).replace(
+        /url\((["']?)([^"')]+)\1\)/g,
+        (_, quote, address) => `url(${quote}${fixtureAddress(address)}${quote})`,
+      );
+      _REAL_BACKGROUND.set.call(this, rewritten);
+    },
+  });
+}
 
 // ---------- the patch ----------
 
@@ -1004,6 +1039,7 @@ window.fetch = async (input, init = {}) => {
       return problem(e.status, e.detail, e.extra, headers);
     }
     if (e instanceof Fault) return problem(e.status, e.why);
+    if (e instanceof store.Malformed) return problem(400, e.why);
     throw e;
   }
 };

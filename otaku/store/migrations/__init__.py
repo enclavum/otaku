@@ -1,11 +1,12 @@
 """Schema migrations: an old database brought to the current version.
 
 This module is the machinery — the ladder, the backup, the refusals; the
-steps live one module per version (`v2` … `v15`), each frozen WHOLE: a
+steps live one module per version (`v2`, `v3`, …), each frozen WHOLE: a
 step writes what its target version WAS, as literals kept beside it, and
 its helpers are its own, shared with no sibling — so no later change can
 silently rewrite what an old step writes and break every precondition
-after it.
+after it. The ladder finds its steps by name — a module `vN` beside this
+one, its step `to_N` — so a new step is a new module, and nothing here.
 
 A versioned ladder, distinct from the settings migrations on purpose: a
 TOML file has no cursor, so those steps re-detect their own
@@ -39,33 +40,25 @@ How every case at open resolves:
                        app level, so schema steps never need the cipher
 """
 
+import importlib
+import pkgutil
+import re
 import sqlite3
+from collections.abc import Callable
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from otaku.store.migrations import v2, v3, v4, v5, v6, v7, v8, v9, v10, v11, v12, v13, v14, v15
 from otaku.store.schema import SCHEMA_VERSION
 
 if TYPE_CHECKING:  # circular at runtime: database runs this ladder
     from otaku.store.database import Note
 
 # The ladder itself: one entry per schema version, each a version
-# module's frozen step.
-_STEPS = {
-    2: v2.to_2,
-    3: v3.to_3,
-    4: v4.to_4,
-    5: v5.to_5,
-    6: v6.to_6,
-    7: v7.to_7,
-    8: v8.to_8,
-    9: v9.to_9,
-    10: v10.to_10,
-    11: v11.to_11,
-    12: v12.to_12,
-    13: v13.to_13,
-    14: v14.to_14,
-    15: v15.to_15,
+# module's frozen step — every module `vN` of this package, its `to_N`.
+_STEPS: dict[int, Callable[[sqlite3.Connection], None]] = {
+    int(name[1:]): getattr(importlib.import_module(f"{__name__}.{name}"), f"to_{name[1:]}")
+    for name in (module.name for module in pkgutil.iter_modules(__path__))
+    if re.fullmatch(r"v\d+", name)
 }
 
 

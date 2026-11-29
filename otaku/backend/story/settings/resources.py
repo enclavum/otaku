@@ -1,16 +1,17 @@
 """A story's settings as a frontend reaches them (`StorySettingsResource`):
-each switch and value, by the name a story stores it under, read as it
-stands — what the story stored laid over the defaults — and changed one
-field at a time. The work is the domain's (`story.settings.services`)."""
+each switch and its values, by the name a story stores it under, read as
+it stands — what the story stored laid over the defaults — and changed
+one field at a time. The work is the domain's (`story.settings.services`)."""
 
 from __future__ import annotations
 
+from collections.abc import Mapping
+
 from otaku.backend.base import UNCHANGED, Changed, Resource, Unchanged
 from otaku.backend.story.settings import services as domain_settings
-from otaku.backend.story.settings.schemas import StorySetting
+from otaku.backend.story.settings.schemas import StorySetting, StorySettingValue
 from otaku.backend.story.settings.services import InjectingSetting
 from otaku.backend.story.settings.services import StorySetting as DomainStorySetting
-from otaku.store.story import InjectionPosition, Layout
 
 
 class StorySettingsResource(Resource):
@@ -33,24 +34,21 @@ class StorySettingsResource(Resource):
         setting: str,
         *,
         enabled: bool | Unchanged = UNCHANGED,
-        position: InjectionPosition | Unchanged = UNCHANGED,
-        reminder_text: str | Unchanged = UNCHANGED,
-        display_notes: bool | Unchanged = UNCHANGED,
-        layout: Layout | Unchanged = UNCHANGED,
+        values: Mapping[str, object] | Unchanged = UNCHANGED,
     ) -> Changed[StorySetting]:
-        """Change one setting of a story; what is not given stays. The
-        notice is the setting's own confirmation. Raises NotFound for a
-        story or a setting that is not there, Invalid for what the
-        setting does not take."""
+        """Change one setting of a story: its switch, and any of its
+        values by the name the setting holds it under (`StorySetting.values`),
+        each as the setting holds it or in its plain form; what is not
+        given stays. The notice is the setting's own confirmation. Raises
+        NotFound for a story or a setting that is not there, Invalid for
+        what the setting does not take, and TypeError for a value of the
+        wrong shape."""
         said = domain_settings.update_setting(
             self._app,
             story_id,
             setting,
             enabled=None if isinstance(enabled, Unchanged) else enabled,
-            position=None if isinstance(position, Unchanged) else position,
-            reminder_text=None if isinstance(reminder_text, Unchanged) else reminder_text,
-            display_notes=None if isinstance(display_notes, Unchanged) else display_notes,
-            layout=None if isinstance(layout, Unchanged) else layout,
+            values=None if isinstance(values, Unchanged) else values,
         )
         return Changed(self.get(story_id, setting), said)
 
@@ -65,9 +63,13 @@ def _setting(setting: DomainStorySetting) -> StorySetting:
         enabled=setting.enabled,
         injection_label=injecting.injection_label if injecting is not None else None,
         prompt_name=injecting.prompt_name if injecting is not None else None,
-        injection_position=setting.injection_position,
-        allowed_positions=setting.allowed_positions,
-        reminder_text=setting.reminder_text,
-        display_notes=setting.display_notes,
-        layout=setting.layout,
+        values=tuple(
+            StorySettingValue(
+                name=value.name,
+                label=value.label,
+                value=setting.value(value.name),
+                choices=value.choices,
+            )
+            for value in setting.values
+        ),
     )

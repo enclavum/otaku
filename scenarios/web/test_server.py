@@ -22,10 +22,10 @@ from urllib.parse import urlsplit
 
 import pytest
 
-from otaku.backend.api import Layout
+from otaku.agents.supervisor.state import sections
 from otaku.backend.app.models.services import PARAMETERS, THINK_MENU
 from otaku.backend.app.paths import Paths
-from otaku.backend.codex.cards.services import NEW_CARD_NAME
+from otaku.backend.library.cards.services import NEW_CARD_NAME
 from otaku.integrations import SupportDesk
 from otaku.settings import models as models_file
 from otaku.store.files import Owner
@@ -37,6 +37,8 @@ from scenarios.web.conftest import Page, serving
 
 SERAPHINA = Path(__file__).parent.parent / "fixtures" / "seraphina.png"
 CAT = Path(__file__).parent.parent / "fixtures" / "cat.jpg"
+# A state's record, as the store keeps it.
+STATE_RECORD = {"setting": {"place": "the culvert"}, "characters": {"Ilse": {}}}
 
 
 class TestServing:
@@ -49,7 +51,7 @@ class TestServing:
     def test_the_client_is_served_from_its_own_directory(self, page: Page) -> None:
         # The page's modules live in folders of their own; a nested one is
         # served as any script is.
-        for module in ("/js/api/index.js", "/js/api/_http.js", "/js/api/story.js"):
+        for module in ("/js/api/index.js", "/js/api/http.js", "/js/api/story.js"):
             assert page.status(module) == 200, module
             assert "javascript" in page.headers(module)["content-type"], module
 
@@ -59,6 +61,20 @@ class TestServing:
         for asset in ("/", "/app.css", "/app.js", "/custom.css"):
             assert "no-store" in page.headers(asset)["cache-control"], asset
         assert "immutable" in page.headers("/fonts/IBMPlexSans-v3.201-400.woff2")["cache-control"]
+
+    def test_what_the_page_vendors_is_served_by_its_kind_and_kept(self, page: Page) -> None:
+        # each in a folder named by its version, so a browser may keep it
+        for path, kind in (
+            ("/vendor/onnxruntime-web-1.31.1/ort.wasm.min.mjs", "javascript"),
+            ("/vendor/onnxruntime-web-1.31.1/ort-wasm-simd-threaded.mjs", "javascript"),
+            ("/vendor/onnxruntime-web-1.31.1/ort-wasm-simd-threaded.wasm", "application/wasm"),
+            ("/vendor/anime-face-detection-v1.4-n/model.onnx", "application/octet-stream"),
+        ):
+            headers = page.headers(path)
+            assert kind in headers["content-type"], path
+            assert "immutable" in headers["cache-control"], path
+        # a vendored folder's other files are no asset
+        assert page.status("/vendor/onnxruntime-web-1.31.1/LICENSE") == 404
 
     def test_a_missing_stylesheet_of_the_reader_s_own_is_an_empty_one(self, page: Page) -> None:
         # Absent is the normal case: a red line in the console is not a
@@ -128,7 +144,13 @@ class TestTheHeartbeat:
     when the app's thread is not free."""
 
     def test_it_answers_what_can_be_answered_off_the_app_s_thread(self, page: Page) -> None:
-        assert page.get("/api/app/status") == {"status": "", "notices": []}
+        body = page.get("/api/app/status")
+        assert body["notices"] == []
+        # every agent, by its name, as it stands: idle, nothing to say
+        assert body["agents"] == {
+            name: {"state": "idle", "message": ""}
+            for name in ("extractor", "supervisor", "warm-up")
+        }
 
     def test_it_answers_while_a_reply_is_streaming(self, page: Page, server: ModelServer) -> None:
         # The one moment the app's thread is unavailable: it is holding a
@@ -229,8 +251,8 @@ class TestReading:
 
     def test_each_role_names_its_model_and_a_patch_sets_or_unsets_it(self, page: Page) -> None:
         # The app names the model each role asks — extraction the one in
-        # use until another is set, dictation none — and a patch keyed by
-        # role sets one, its null unsetting it.
+        # use until another is set, dictation and decisions none — and a
+        # patch keyed by role sets one, its null unsetting it.
         def models() -> dict[str, str]:
             found = page.get("/api/app")["models"]
             return {role: f"{model['provider']}/{model['name']}" for role, model in found.items()}
@@ -245,6 +267,13 @@ class TestReading:
         assert models()["extraction"] == "generic/test-model"
         # unsetting none is a no-op, and says so
         assert page.patch("/api/app", {"models": {"extraction": None}})["notice"]
+        # a role with no model is absent until one is set, and again after
+        answer = page.patch(
+            "/api/app", {"models": {"decision": {"provider": "generic", "name": "judge"}}}
+        )
+        assert answer["notice"] and models()["decision"] == "generic/judge"
+        assert page.patch("/api/app", {"models": {"decision": None}})["notice"]
+        assert "decision" not in models()
 
     def test_a_role_otaku_has_not_or_a_model_not_named_by_its_parts_is_400(
         self, page: Page
@@ -583,7 +612,7 @@ class TestPlaying:
         server.script = lambda body: "The door creaks.\n```otk-question\nGo in?\n1. Yes\n```"
         events = page.play("I enter the hall.")
         calls = [event for event in events if event["type"] == "assistant_tool_call"]
-        assert calls and all(event["tool"] == "question" for event in calls)
+        assert calls and all(event["tag"] == "question" for event in calls)
         assert "".join(event["text"] for event in calls) == "Go in?\n1. Yes"
         assert all("```" not in e["text"] for e in events if e["type"] == "assistant_text")
         landed = next(e for e in events if e["type"] == "assistant_message")["message"]
@@ -591,7 +620,7 @@ class TestPlaying:
             {"kind": "prose", "text": "The door creaks."},
             {
                 "kind": "tool_call",
-                "tool": "question",
+                "tag": "question",
                 "label": "Questions",
                 "actor": "user",
                 "text": "Go in?\n1. Yes",
@@ -801,64 +830,74 @@ class TestStorySettings:
     and a malformed flag as a bad request, the shared reminder and the
     prompts at their own paths."""
 
-    FIELDS = (
-        "name",
-        "label",
-        "tool",
-        "enabled",
-        "injection_label",
-        "prompt_name",
-        "injection_position",
-        "allowed_positions",
-        "reminder_text",
-        "display_notes",
-        "layout",
-    )
+    FIELDS = ("name", "label", "tool", "enabled", "injection_label", "prompt_name", "values")
 
     def test_every_setting_answers_the_same_questions(self, page: Page) -> None:
         story = page.made()
         settings = page.get(f"/api/stories/{story}/settings")["items"]
         assert settings and all(tuple(row) == self.FIELDS for row in settings)
         by_name = {row["name"]: row for row in settings}
-        # What a setting has none of is null: the questions tool no
-        # reminder and nothing to display, a reminder no tool.
-        assert by_name["allow_questions"]["tool"] == "question"
-        assert by_name["allow_questions"]["reminder_text"] is None
-        assert by_name["allow_questions"]["display_notes"] is None
-        assert by_name["allow_assistant_notes"]["display_notes"] is True
-        assert by_name["use_story_reminder"]["tool"] is None
+        # A setting carries the values it declares and no other, in its
+        # class's order, each named, labelled, as it stands and what it is
+        # one of: the questions tool its place alone, the notes their
+        # display beside it, a reminder its text.
+        assert by_name["questions"]["tool"] == "questions"
+        assert list(_values_of(by_name["questions"])) == ["position"]
+        notes = _values_of(by_name["notes"])
+        assert set(notes) == {"display_notes", "position"}
+        assert (notes["display_notes"]["value"], notes["display_notes"]["choices"]) == (True, [])
+        assert all(value["label"] for row in settings for value in row["values"])
+        assert by_name["story_reminder"]["tool"] is None
         # what each injects is named, lowercase
-        assert by_name["allow_assistant_notes"]["injection_label"] == "assistant notes"
-        assert by_name["use_story_reminder"]["injection_label"] == "story reminder"
-        assert by_name["use_story_reminder"]["reminder_text"] == ""
-        places = by_name["use_story_reminder"]["allowed_positions"]
+        assert by_name["notes"]["injection_label"] == "notes"
+        assert by_name["story_reminder"]["injection_label"] == "story reminder"
+        reminder = _values_of(by_name["story_reminder"])
+        assert (reminder["reminder_text"]["value"], reminder["reminder_text"]["choices"]) == (
+            "",
+            [],
+        )
+        places = reminder["position"]["choices"]
         assert [place["value"] for place in places] == list(range(1, 9))
         assert places[0]["text"] == "2nd last"
-        # the layout is a value, not a switch: always on, no position,
-        # the manuscript until the story says otherwise; a switch has none
-        assert by_name["layout"]["enabled"] is True
-        assert by_name["layout"]["allowed_positions"] == []
-        assert by_name["layout"]["layout"] == "manuscript"
-        assert by_name["allow_questions"]["layout"] is None
+        # the layout is a value, not a switch: always on, the manuscript
+        # until the story says otherwise, one of the four
+        layout = by_name["layout"]
+        assert (layout["enabled"], list(_values_of(layout))) == (True, ["layout"])
+        assert _values_of(layout)["layout"]["value"] == "manuscript"
+        assert sorted(_values_of(layout)["layout"]["choices"]) == [
+            "canvas",
+            "chat",
+            "manuscript",
+            "novel",
+        ]
         # the emulation is off until the story switches it on, as every
         # switch is, in the system message by default, its text named
         emulation = by_name["emulate_text_completion"]
         assert (emulation["enabled"], emulation["tool"]) == (False, None)
-        assert emulation["injection_position"] == {"value": "system", "text": "system"}
+        position = _values_of(emulation)["position"]
+        assert position["value"] == {"value": "system", "text": "system"}
+        assert [p["value"] for p in position["choices"]] == ["system", *range(1, 9)]
         assert emulation["injection_label"] == "text completion emulation"
-        assert [p["value"] for p in emulation["allowed_positions"]] == ["system", *range(1, 9)]
-        assert (emulation["reminder_text"], emulation["display_notes"]) == (None, None)
+        assert list(_values_of(emulation)) == ["position"]
+        # the agents' switches are on until the story says otherwise; the
+        # supervisor's model, its trackers' items and its sections beside it
+        assert all(by_name[name]["enabled"] for name in ("extractor", "warm_up", "supervisor"))
+        supervisor = _values_of(by_name["supervisor"])
+        assert list(supervisor) == ["model", "world_trackers", "character_trackers", "sections"]
+        assert supervisor["model"]["value"] == ""
+        assert set(supervisor["sections"]["value"]) == set(sections())
+        assert all(supervisor["sections"]["value"].values())
 
     def test_the_layout_is_patched_as_a_value_and_the_store_follows(self, page: Page) -> None:
         story = page.made()
         path = f"/api/stories/{story}/settings/layout"
-        answer = page.patch(path, {"layout": "canvas"})
-        assert answer["notice"] and answer["value"]["layout"] == "canvas"
+        answer = page.patch(path, {"values": {"layout": "canvas"}})
+        assert answer["notice"] and _values_of(answer["value"])["layout"]["value"] == "canvas"
         row = next(s for s in page.store.stories.get_settings(story) if s.name == "layout")
-        assert row.layout is Layout.CANVAS
+        assert row.values["layout"] == "canvas"
         # it has no switch to move, and takes the four names alone
         assert page.refused("PATCH", path, {"enabled": False})["status"] == 422
-        assert page.status(path, method="PATCH", data=b'{"layout": "scroll"}') == 400
+        assert page.status(path, method="PATCH", data=b'{"values": {"layout": "scroll"}}') == 400
         # the story carries the two derived facts: the look, and the wire —
         # the chat's, on a model that cannot complete text
         facts = page.facts()
@@ -869,7 +908,7 @@ class TestStorySettings:
         )
         assert page.get("/api/app")["model"]["can_complete_text"] is False
         # the novel stored on such a model is played as the canvas over the chat
-        page.patch(path, {"layout": "novel"})
+        page.patch(path, {"values": {"layout": "novel"}})
         facts = page.facts()
         assert (facts["layout"], facts["mode"], facts["completion_type"]) == (
             "novel",
@@ -883,7 +922,7 @@ class TestStorySettings:
         page.play("I listen at the culvert mouth.")
         assert page.facts()["next_join"] == "paragraph"
         # read as the canvas, the rows played in the manuscript still stand apart
-        page.patch(f"/api/stories/{page.story}/settings/layout", {"layout": "canvas"})
+        page.patch(f"/api/stories/{page.story}/settings/layout", {"values": {"layout": "canvas"}})
         assert page.facts()["next_join"] == "paragraph"
         # a row played in the canvas: the next line runs on from it
         page.play("I wade in.")
@@ -891,57 +930,69 @@ class TestStorySettings:
 
     def test_a_patch_moves_the_fields_given_and_the_store_follows(self, page: Page) -> None:
         story = page.made()
-        path = f"/api/stories/{story}/settings/use_story_reminder"
-        answer = page.patch(path, {"enabled": True, "position": 3, "reminder_text": "Rain."})
+        path = f"/api/stories/{story}/settings/story_reminder"
+        answer = page.patch(
+            path, {"enabled": True, "values": {"position": 3, "reminder_text": "Rain."}}
+        )
         row = answer["value"]
         assert answer["notice"]
-        assert (row["enabled"], row["injection_position"]["value"], row["reminder_text"]) == (
-            True,
-            3,
-            "Rain.",
-        )
+        assert (
+            row["enabled"],
+            _values_of(row)["position"]["value"]["value"],
+            _values_of(row)["reminder_text"]["value"],
+        ) == (True, 3, "Rain.")
         stored = {s.name: s for s in page.store.stories.get_settings(story)}
-        assert stored["use_story_reminder"].reminder_text == "Rain."
-        notes = f"/api/stories/{story}/settings/allow_assistant_notes"
-        assert page.patch(notes, {"display_notes": False})["value"]["display_notes"] is False
-        assert page.store.stories.get_settings(story)[-1].display_notes is False
+        assert stored["story_reminder"].values["reminder_text"] == "Rain."
+        notes = f"/api/stories/{story}/settings/notes"
+        answer = page.patch(notes, {"values": {"display_notes": False}})
+        assert _values_of(answer["value"])["display_notes"]["value"] is False
+        stored = {s.name: s for s in page.store.stories.get_settings(story)}
+        assert stored["notes"].values["display_notes"] is False
 
     def test_what_a_setting_does_not_take_is_a_refusal_not_a_fault(self, page: Page) -> None:
         story = page.made()
-        path = f"/api/stories/{story}/settings/allow_questions"
-        assert page.refused("PATCH", path, {"position": 9})["status"] == 422
-        assert page.refused("PATCH", path, {"display_notes": False})["status"] == 422
+        path = f"/api/stories/{story}/settings/questions"
+        assert page.refused("PATCH", path, {"values": {"position": 9}})["status"] == 422
 
-    def test_a_flag_that_is_not_a_boolean_is_a_bad_request(self, page: Page) -> None:
+    def test_a_malformed_value_is_a_bad_request(self, page: Page) -> None:
         story = page.made()
-        path = f"/api/stories/{story}/settings/allow_assistant_notes"
-        assert page.status(path, method="PATCH", data=b'{"display_notes": "yes"}') == 400
-        assert page.status(path, method="PATCH", data=b'{"enabled": 1}') == 400
-
-    def test_what_is_not_a_position_is_a_bad_request(self, page: Page) -> None:
-        # "system" or a count from 1 is a position (which the setting may
-        # still refuse); anything else is a malformed request.
-        story = page.made()
-        path = f"/api/stories/{story}/settings/allow_questions"
+        path = f"/api/stories/{story}/settings/notes"
         for body in (
-            b'{"position": "end"}',
-            b'{"position": 0}',
-            b'{"position": true}',
-            b'{"position": "2"}',
+            b'{"values": {"display_notes": "yes"}}',  # a flag that is no boolean
+            b'{"enabled": 1}',
+            b'{"values": ["display_notes"]}',  # values that is no object
+            # a value the setting does not declare: the page draws only those it does
+            b'{"values": {"layout": "canvas"}}',
         ):
             assert page.status(path, method="PATCH", data=body) == 400, body
+
+    def test_what_is_not_a_position_is_a_bad_request(self, page: Page) -> None:
+        # "system" or a count from 0 is a position (which the setting may
+        # still refuse); anything else is a malformed request.
+        story = page.made()
+        path = f"/api/stories/{story}/settings/questions"
+        for value in (b'"end"', b"-1", b"true", b'"2"'):
+            body = b'{"values": {"position": ' + value + b"}}"
+            assert page.status(path, method="PATCH", data=body) == 400, body
+
+    def test_a_position_the_setting_does_not_offer_is_refused(self, page: Page) -> None:
+        # depth 0, after the reader's newest line, no setting here offers
+        story = page.made()
+        path = f"/api/stories/{story}/settings/questions"
+        body = b'{"values": {"position": 0}}'
+        assert page.status(path, method="PATCH", data=body) == 422
 
     def test_the_context_preview_carries_the_injections(self, page: Page) -> None:
         page.play("I listen at the culvert mouth.")
         story = page.story
         assert page.get(f"/api/stories/{story}/context")["injections"] == []
         page.patch(
-            f"/api/stories/{story}/settings/allow_questions",
-            {"enabled": True, "position": "system"},
+            f"/api/stories/{story}/settings/questions",
+            {"enabled": True, "values": {"position": "system"}},
         )
         page.patch(
-            f"/api/stories/{story}/settings/use_story_reminder",
-            {"enabled": True, "position": 2, "reminder_text": "Rain."},
+            f"/api/stories/{story}/settings/story_reminder",
+            {"enabled": True, "values": {"position": 2, "reminder_text": "Rain."}},
         )
         injections = page.get(f"/api/stories/{story}/context")["injections"]
         assert [(i["label"], i["position"], i["position_text"]) for i in injections] == [
@@ -979,7 +1030,7 @@ class TestStorySettings:
         assert page.store.settings.get_shared_reminder() == "Stay grim."
 
     def test_a_tools_prompt_is_read_and_written_at_its_tool_s_path(self, page: Page) -> None:
-        path = "/api/tools/question/prompt"
+        path = "/api/tools/questions/prompt"
         shipped = page.get(path)["text"]
         assert shipped and page.get(path)["name"] == "tool_questions_prompt"
         answer = page.patch(path, {"text": "ASK ANEW"})
@@ -999,7 +1050,7 @@ class TestStorySettings:
         assert page.get(path)["text"] == "Go on."
         assert page.delete(path)["value"]["text"] == shipped
         # a key no setting sends, the reader's own text, and a tool's
-        for key in ("plan", "use_story_reminder", "tool_questions_prompt"):
+        for key in ("plan", "story_reminder", "tool_questions_prompt"):
             assert page.refused("GET", f"/api/prompts/{key}")["status"] == 404, key
 
 
@@ -1066,6 +1117,115 @@ class TestTheFlows:
         page.play("I listen at the culvert mouth.")
         exported = page.get(f"/api/stories/{page.story}/export")
         assert exported["name"] and "I listen at the culvert mouth." in exported["text"]
+
+
+class TestTheStoryState:
+    """A story's state over HTTP: as it stands, as it stood at a message,
+    the author's edits a merge patch on it — `null` taking one back, a
+    DELETE every one — and the review that makes it started, polled
+    where it lives and given up; each refusal the backend's."""
+
+    def test_it_is_read_as_it_stands_and_as_it_stood_at_a_message(self, page: Page) -> None:
+        page.play("I listen at the culvert mouth.")
+        line, reply = (m["id"] for m in page.messages())
+        story = page.story
+        assert page.refused("GET", f"/api/stories/{story}/state")["status"] == 404
+        page.store.states.set(
+            story, reply, update={"stage": {"joined": ["Ilse"]}}, record=STATE_RECORD
+        )
+        state = page.get(f"/api/stories/{story}/state")
+        assert (state["message_id"], state["record"], state["overrides"]) == (
+            reply,
+            STATE_RECORD,
+            {},
+        )
+        assert state["update"] == {"stage": {"joined": ["Ilse"]}}
+        assert state["portraits"] == {"Ilse": None} and state["updated_at"]
+        page.play("I wade in.")
+        later = page.messages()[-2]["id"]
+        at = page.get(f"/api/stories/{story}/messages/{later}/state")
+        assert at["message_id"] == reply  # where it was made
+        assert page.refused("GET", f"/api/stories/{story}/messages/{line}/state")["status"] == 404
+        assert page.refused("GET", f"/api/stories/{story}/messages/99999/state")["status"] == 404
+        assert page.refused("GET", "/api/stories/99999/state")["status"] == 404
+
+    def test_who_is_on_its_stage_comes_with_their_cards_portrait(self, page: Page) -> None:
+        story = page.made()
+        card = {"data": base64.b64encode(SERAPHINA.read_bytes()).decode(), "file_name": "s.png"}
+        page.post(
+            f"/api/stories/{story}/cards",
+            {**card, "name": "Seraphina", "persona": "Maren"},
+            if_match="*",
+        )
+        page.play("I bow.")
+        reply = page.messages()[-1]["id"]
+        record = {"characters": {"Seraphina": {}, "Ilse": {}}}
+        page.store.states.set(story, reply, record=record)
+        portraits = page.get(f"/api/stories/{story}/state")["portraits"]
+        assert portraits["Ilse"] is None
+        assert isinstance(portraits["Seraphina"], dict) and portraits["Seraphina"]["file"]
+
+    def test_the_edits_are_a_merge_patch_and_a_delete_takes_them_all_back(self, page: Page) -> None:
+        page.play("I listen at the culvert mouth.")
+        line, reply = (m["id"] for m in page.messages())
+        story = page.story
+        page.store.states.set(story, reply, record=STATE_RECORD)
+        path = f"/api/stories/{story}/messages/{reply}/state/overrides"
+        answer = page.patch(path, {"setting": {"place": "the sluice"}})
+        assert answer["notice"]
+        # a place written opening on a capital, as every reader shows it
+        assert answer["value"]["record"]["setting"]["place"] == "The sluice"
+        assert answer["value"]["overrides"] == {"setting": {"place": "The sluice"}}
+        page.patch(path, {"setting": {"time": "dusk"}})
+        kept = page.patch(path, {"setting": {"place": None}})["value"]
+        assert kept["overrides"] == {"setting": {"time": "dusk"}}
+        assert kept["record"]["setting"]["place"] == "the culvert"
+        stored = page.store.states.get(reply)
+        assert stored is not None and stored.record == STATE_RECORD  # as the review made it
+        cleared = page.delete(path)
+        assert cleared["notice"] and cleared["value"]["overrides"] == {}
+        assert page.store.states.get(reply).overrides == {}
+        # no state to edit there, and a patch that is no object
+        nowhere = f"/api/stories/{story}/messages/{line}/state/overrides"
+        assert page.refused("PATCH", nowhere, {"setting": {"place": "x"}})["status"] == 404
+        assert page.status(path, method="PATCH", data=b'["the sluice"]') == 400
+
+    def test_the_state_schema_is_read_as_its_outline(self, page: Page) -> None:
+        outline = page.get("/api/state-schema")["outline"]
+        assert outline["setting"] and "place" in outline["setting"]
+        assert outline["world"] == [] and outline["question"] is None
+
+    def test_a_review_is_started_polled_where_it_lives_and_refused_when_none_runs(
+        self, page: Page
+    ) -> None:
+        # no review of the turn's own: the reader's is the story's first
+        story = page.made()
+        switch = f"/api/stories/{story}/settings/supervisor"
+        page.patch(switch, {"enabled": False})
+        page.play("I listen at the culvert mouth.")
+        reply = page.messages()[-1]["id"]
+        path = f"/api/stories/{story}/review"
+        assert page.refused("GET", path)["status"] == 404
+        assert page.refused("POST", path, {"message_id": reply})["status"] == 409  # it is off
+        page.patch(switch, {"enabled": True})
+        status, headers, started = page.answer("POST", path, {"message_id": reply, "mode": "tail"})
+        assert status == 202 and headers["location"] == path
+        assert started["value"]["status"] == "running" and started["notice"]
+        deadline = time.monotonic() + 10
+        while (found := page.get(path))["status"] == "running":
+            assert time.monotonic() < deadline, "the review never ended"
+            time.sleep(0.1)
+        # the scripted engine answers it with prose: no state, its report
+        assert found["status"] == "failed" and found["report"]
+        assert page.refused("DELETE", path)["status"] == 409
+        assert page.refused("POST", path, {"message_id": 99999})["status"] == 404
+        bad = json.dumps({"message_id": reply, "mode": "half"}).encode()
+        assert page.status(path, method="POST", data=bad) == 400
+
+
+def _values_of(setting: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    """A setting's values as its row lists them, by name."""
+    return {value["name"]: value for value in setting["values"]}
 
 
 def _polled(page: Page, story: int, timeout: float = 30.0) -> str:
@@ -1407,9 +1567,9 @@ class TestPictures:
         assert page.status("/api/pictures/pic-0001-20260101-deadbeef.jpg/thumbnail") == 404
 
 
-class TestTheCodexOverTheWire:
+class TestTheLibraryOverTheWire:
     """All characters at its paths: a card made three ways — by hand, from
-    a card file (201 where one is made, 200 where the codex held it), from
+    a card file (201 where one is made, 200 where the library held it), from
     a story's character — vetted, corrected, merged and deleted, a picture
     added, the unlinked listed; a story's character linked by `card_id`,
     and a story started with cards. A card's id is digits, as every row
@@ -1637,7 +1797,7 @@ class TestTheNovelOverTheWire:
             assert mine["models"][0]["text_template"] == "plain"
             page.play("I was waiting for")
             path = f"/api/stories/{page.story}/settings/layout"
-            assert page.patch(path, {"layout": "novel"})["notice"]
+            assert page.patch(path, {"values": {"layout": "novel"}})["notice"]
             # the novel goes over the text wire, read as one text: no
             # picture rides it
             facts = page.facts()
@@ -1693,7 +1853,7 @@ class TestWebSearchKeyOverTheWire:
         assert again["notice"] and again["value"] == {"has_key": False}
 
     def test_the_prompts_of_the_tools_otaku_runs_are_read_at_their_paths(self, page: Page) -> None:
-        for tool in ("system-info", "web-search"):
+        for tool in ("system_info", "web_search"):
             assert page.get(f"/api/tools/{tool}/prompt")["text"]
 
 
@@ -1707,7 +1867,7 @@ class TestToolMessagesOverTheWire:
         self, page: Page, server: ModelServer
     ) -> None:
         story = page.made()
-        answer = page.patch(f"/api/stories/{story}/settings/allow_system_info", {"enabled": True})
+        answer = page.patch(f"/api/stories/{story}/settings/system_info", {"enabled": True})
         assert answer["value"]["enabled"] is True
         call = "```otk-system-info\n```"
 
@@ -1724,7 +1884,7 @@ class TestToolMessagesOverTheWire:
         assert kinds.count("assistant_message") == 2 and kinds.count("tool_message") == 1
         assert kinds.index("assistant_message") < kinds.index("tool_message")
         called = next(e for e in events if e["type"] == "assistant_tool_call")
-        assert (called["tool"], called["label"], called["actor"]) == (
+        assert (called["tag"], called["label"], called["actor"]) == (
             "system-info",
             "System info",
             "system",

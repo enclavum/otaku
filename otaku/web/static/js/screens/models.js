@@ -1,31 +1,54 @@
-/* The model picker: every catalog otaku can reach on one tab, its
-   dictation models on a second, and the providers behind them on the
-   third — one panel, because a model that is missing is fixed on the
+/* The model picker: what each role is set to, across the top — writing,
+   lore extraction, dictation, the story's supervisor — and, under it, the
+   providers on the left and the models of the pressed role's kind from
+   the provider picked; a search finds them across every provider. The
+   last role, Settings, puts every provider's url and key where the models
+   were — one panel, because a model that is missing is fixed on the
    provider side.
 
-   It opens the way the terminal's picker does: on the providers on this machine,
-   NOW, with each cloud catalog's rows merged in behind the open panel
-   when it answers. Testing a connection re-asks that same read for one
-   provider — a provider that answers the catalog IS the test.
+   It opens the way the terminal's picker does: on the providers on this
+   machine, NOW, with each cloud catalog's rows merged in behind the open
+   panel when it answers.
 
    An api key's VALUE never arrives on this side, only whether one is
    set. */
 
 import { api } from "../api/index.js";
-import {
-  ask,
-  askConfirm,
-  browser,
-  closeAll,
-  footnote,
-  guard,
-  popups,
-  report,
-  wiring,
-} from "../kit/browser.js";
+import { askConfirm, browser, closeAll, footnote, guard, popups, report } from "../kit/browser.js";
 import { $, $$, actionButton, element, row, span } from "../kit/dom.js";
 import { contextLabel, gigabytes } from "../kit/format.js";
+import * as held from "../play/held.js";
 import { facts, landed, showFacts } from "../play/shell.js";
+
+/* The roles across the top, in their order: the model each is saved
+   under, what its tab calls it, the kind of model it asks, its verbs, and
+   what its tab names while none is set for it — the extractor and the
+   supervisor asking the writing model then. The supervisor's is the
+   story's, there while a story is held. */
+const _ROLES = [
+  { name: "writing", label: "writing", kind: "completion", use: "Use for writing" },
+  {
+    name: "extraction",
+    label: "extractor",
+    kind: "completion",
+    use: "Use for extraction",
+    unset: "Unset extraction model",
+    noneSet: "uses the writing model",
+  },
+  {
+    name: "supervisor",
+    label: "supervisor",
+    kind: "completion",
+    use: "Use for the supervisor",
+    unset: "Unset supervisor model",
+    noneSet: "uses the writing model",
+  },
+  { name: "dictation", label: "dictation", kind: "dictation", use: "Use for dictation", unset: "Unset dictation model" },
+];
+const _SETTINGS = "settings";
+
+// The tab a caller opens the picker on, as the role it now is.
+const _OPENED_ON = { models: "writing", dictation: "dictation", providers: _SETTINGS };
 
 export async function openModels(answered = "", tab = "models") {
   const popup = popups.get("/model");
@@ -37,58 +60,54 @@ export async function openModels(answered = "", tab = "models") {
      closed and reopened inside that window has TWO openings in flight —
      and the older one's answers must not rebuild the newer's panel. */
   const epoch = ++_opening;
-  /* The tabs answer from the first moment, the listing or no: a tab
-     picked while it is still asked for is the one its answer builds. */
-  // `picked`: the row the reader was on, by tab — the two lists hold different models;
-  // `drawn`: the tab the models pane last drew
-  const state = { popup, panel: null, tab, picked: {}, drawn: null };
-  const build = (wanted, notice = "") => {
-    state.tab = wanted;
-    for (const button of $$(".otk-tab", popup)) {
-      button.setAttribute("aria-selected", String(button.dataset.tab === wanted));
-    }
-    // The dictation models are the models pane's, its rows the other kind.
-    const shown = wanted === "dictation" ? "models" : wanted;
-    for (const pane of $$("[data-pane]", popup)) {
-      pane.hidden = pane.dataset.pane !== shown;
-    }
-    if (!state.panel) return;
-    if (wanted === "providers") buildProviders(state, notice);
-    else buildModels(state, notice, wanted);
-  };
-  state.build = build;
-  for (const button of $$(".otk-tab", popup)) {
-    button.onclick = () => build(button.dataset.tab);
-  }
-  build(tab);
-  const [local, app, machine] = await Promise.all([
-    api.providers.list({ scope: "local" }),
+  const body = $(".otk-panel__body--models", popup);
+  // `role`: the role pressed; `provider`: the provider picked, by id;
+  // `picked`: the row the reader was on, by kind
+  const state = { popup, body, panel: null, role: _OPENED_ON[tab] ?? "writing", provider: null, picked: {} };
+  state.story = held.story();
+  // what this opening wires beside the kit, unwired by the next
+  _wiring?.abort();
+  _wiring = new AbortController();
+  state.signal = _wiring.signal;
+  // on a narrow window the detail is a page over the lists; this leaves it
+  $("[data-detail-back]", body).onclick = () => delete body.dataset.detailOpen;
+  /* The roles first, their models known before any provider is asked:
+     as the last opening left them, then as the app reads them — asked
+     ahead of the listing, which takes every provider's time. */
+  if (_roles?.story === state.story) state.panel = { ..._roles, providers: [] };
+  drawRoles(state);
+  const reading = Promise.all([
     api.app.get(),
-    api.app.machine.get(),
+    state.story === null ? null : api.stories.settings.get(state.story, "supervisor"),
   ]);
+  const listing = Promise.all([api.providers.list({ scope: "local" }), api.app.machine.get()]);
+  const [app, supervisor] = await reading;
   if (epoch !== _opening) return;
-  state.panel = listingOf(local, app);
+  state.panel = { ...rolesOf(app, supervisor), story: state.story, providers: [] };
+  drawRoles(state);
+  const [local, machine] = await listing;
+  if (epoch !== _opening) return;
+  state.panel = { ...state.panel, isCloudAsked: false, providers: local.providers.map(providerOf) };
   $("[data-memory]", popup).textContent = machine.memory || "";
   watchMemory(popup);
-  build(state.tab, answered);
+  state.view = modelsView(state);
+  press(state, state.role, answered);
 
   // The cloud catalogs answer at their own pace, behind the open
   // panel — merged in and redrawn wherever the reader is by then, in
   // the panel's own order: both phases list every provider in it, each
   // marked `asked`, so a provider's row is the one from the phase that
-  // asked it, and the one that answers last may belong first (the
-  // generic provider).
+  // asked it.
   api.providers.list({ scope: "cloud" }).then(
     guard((cloud) => {
       if (!popup.open || epoch !== _opening) return;
       const mine = new Map(state.panel.providers.map((entry) => [entry.id, entry]));
       state.panel = {
         ...state.panel,
-        providers: cloud.providers
-          .map((entry) => (entry.asked ? providerOf(entry) : mine.get(entry.id)))
-          .filter(Boolean),
+        providers: cloud.providers.map((entry) => (entry.asked ? providerOf(entry) : mine.get(entry.id) ?? providerOf(entry))),
+        isCloudAsked: true,
       };
-      build(state.tab);
+      redraw(state);
     }),
     // A cloud phase that could not be asked adds nothing: the local
     // rows stand, and the heartbeat says if otaku itself is gone.
@@ -99,6 +118,10 @@ export async function openModels(answered = "", tab = "models") {
 // The opening `openModels` is on — bumped per call, so an answer that
 // arrives for a superseded one is recognised and dropped.
 let _opening = 0;
+let _wiring = null;
+// What each role was set to when the picker last drew them, and for
+// which story: what the next opening draws before it asks.
+let _roles = null;
 
 // How often the gauge is re-read while the picker is open: loading a
 // model fills a machine while the reader watches, so the figure moves.
@@ -130,31 +153,338 @@ function watchMemory(popup) {
   }, _MEMORY_MS);
 }
 
-// ---------- the models tabs ----------
+// ---------- the roles ----------
 
-/* The completion models (`tab` "models"), or the dictation ones ("dictation"):
-   one list, the rows of the kind the tab shows, each provider captioned
-   with what it holds of that kind. */
-function buildModels(state, notice, tab) {
-  const { popup, panel } = state;
-  const pane = $('[data-pane="models"]', popup);
-  const isDictationTab = tab === "dictation";
-  const kind = isDictationTab ? "dictation" : "completion";
-  const providers = panel.providers.map((provider) => ({
-    ...provider,
-    models: provider.models.filter((model) => model.kinds.includes(kind)),
-  }));
-  const offered = providers.flatMap((provider) =>
-    provider.models.map((model) => ({ provider, model, haystack: model.name.toLowerCase() })),
+/** The roles across the top, each with the model it is set to and that
+    model's provider — the supervisor's while a story is held — and
+    Settings last. */
+function drawRoles(state) {
+  if (state.panel) _roles = { ...state.panel, providers: undefined };
+  const roles = _ROLES.filter((role) => role.name !== "supervisor" || state.story !== null);
+  const buttons = roles.map((role) => {
+    const button = element("button", "otk-inuse__role");
+    button.type = "button";
+    button.dataset.role = role.name;
+    const [provider, name] = splitSpec(state.panel?.[role.name] ?? "");
+    // none set, said once the roles are known
+    const model = name || (state.panel ? (role.noneSet ?? "") : "");
+    button.append(span("otk-inuse__who", role.label), span("otk-inuse__model", model), span("otk-inuse__prov", provider));
+    button.onclick = () => press(state, role.name);
+    return button;
+  });
+  const settings = element("button", "otk-inuse__role otk-inuse__role--settings");
+  settings.type = "button";
+  settings.dataset.role = _SETTINGS;
+  settings.append(span("otk-inuse__who", _SETTINGS));
+  settings.onclick = () => press(state, _SETTINGS);
+  $("[data-roles]", state.popup).replaceChildren(...buttons, settings);
+  for (const button of $$(".otk-inuse__role", state.popup)) {
+    button.setAttribute("aria-pressed", String(button.dataset.role === state.role));
+  }
+}
+
+/** A role pressed: the kind of model the columns list is its, the
+    provider of the model it is set to picked, and that model's row the
+    one the list stands on. */
+function press(state, roleName, notice = "") {
+  state.role = roleName;
+  delete state.body.dataset.detailOpen;
+  delete state.body.dataset.page;
+  const isSettings = roleName === _SETTINGS;
+  state.body.dataset.kind = isSettings ? _SETTINGS : roleOf(state).kind === "dictation" ? "dictation" : "writing";
+  $("[data-model-detail]", state.popup).hidden = isSettings;
+  $("[data-settings]", state.popup).hidden = !isSettings;
+  if (!isSettings) {
+    const [provider] = splitSpec(state.panel[roleName]);
+    if (provider && state.panel.providers.some((entry) => entry.id === provider)) state.provider = provider;
+  }
+  state.provider ??= state.panel.providers.find((entry) => entry.connected)?.id ?? state.panel.providers[0]?.id;
+  redraw(state, notice);
+  // Settings opens on the provider picked
+  if (isSettings) requestAnimationFrame(() => scrollToSettings(state, state.provider, { isInstant: true }));
+}
+
+/** Everything drawn again on the panel as it stands: the roles, the
+    providers, and the models of the pressed role's kind — or every
+    provider's settings. */
+function redraw(state, notice = "") {
+  drawRoles(state);
+  drawProviders(state);
+  if (state.role === _SETTINGS) {
+    drawSettings(state, notice);
+    return;
+  }
+  state.view.replace(rowsOf(state), (entry) => specOf(entry) === home(state));
+  footnoteModels(state, notice);
+}
+
+const roleOf = (state) => _ROLES.find((role) => role.name === state.role);
+
+// ---------- the providers ----------
+
+/** The providers in the registry's order (`providers.registry.ALL_CLIENTS`),
+    the terminal's picker's: each with its lamp, where it runs or why it
+    did not answer, and how many models of the pressed role's kind it
+    holds. */
+function drawProviders(state) {
+  const kind = state.role === _SETTINGS ? null : roleOf(state).kind;
+  const rows = state.panel.providers.map((provider) => {
+    const item = element("button", "otk-prov");
+    item.type = "button";
+    item.dataset.provider = provider.id;
+    if (provider.id === state.provider) item.setAttribute("aria-selected", "true");
+    const status = statusOf(state, provider);
+    const text = element("span", "otk-prov__text");
+    text.append(span("otk-prov__name", provider.label), span("otk-prov__sub", status.words));
+    if (provider.failure) item.title = provider.failure;
+    const count = !provider.connected ? (status.dot === "otk-dot--load" ? "…" : "") : String(ofKind(provider, kind).length);
+    item.append(element("span", `otk-dot ${status.dot}`.trim()), text, span("otk-prov__count", count));
+    item.onclick = () => pickProvider(state, provider.id);
+    return item;
+  });
+  $("[data-providers]", state.popup).replaceChildren(...rows);
+}
+
+/** A provider picked: its models listed — on a phone, as the next page —
+    or, on Settings, its settings scrolled to. */
+function pickProvider(state, id) {
+  state.provider = id;
+  if (state.role === _SETTINGS) {
+    scrollToSettings(state, id);
+    markProvider(state, id);
+    return;
+  }
+  state.body.dataset.page = "models";
+  drawProviders(state);
+  state.view.replace(rowsOf(state), (entry) => specOf(entry) === home(state));
+  footnoteModels(state);
+}
+
+function markProvider(state, id) {
+  state.provider = id;
+  for (const item of $$(".otk-prov", state.popup)) {
+    if (item.dataset.provider === id) item.setAttribute("aria-selected", "true");
+    else item.removeAttribute("aria-selected");
+  }
+}
+
+/** Where a provider stands, as its row and its settings say it: connected;
+    not set up; still being asked; or not connected, its lamp the hollow
+    one of a provider not set up. */
+function statusOf(state, provider) {
+  if (provider.connected) return { dot: "", words: "connected" };
+  if (!provider.configured) return { dot: "otk-dot--off", words: "not set up" };
+  if (!provider.asked && !state.panel.isCloudAsked) return { dot: "otk-dot--load", words: "loading" };
+  return { dot: "otk-dot--off", words: "not connected" };
+}
+
+// ---------- the models ----------
+
+/** The list of models, built once per opening and given its rows again
+    as the role, the provider or the search moves: the provider picked,
+    or — while a search is typed — every provider's, each under its
+    provider. */
+function modelsView(state) {
+  const { popup, body } = state;
+  const search = $(".otk-filter", body);
+  const view = browser(popup, {
+    root: body,
+    rows: [],
+    groupOf: (entry) => (isSearching(state) ? entry.provider : null),
+    drawGroup: (provider) => (provider ? hitsHeading(state, provider) : []),
+    drawRow: (entry) => modelRow(state, entry),
+    drawPreview: (entry) => modelDetail(state, entry),
+    /* Enter and a double click set the model for the pressed role — never
+       on Settings, nor from a provider or a role, whose own Enter is
+       their click. */
+    onOpen: (entry) => {
+      if (state.role === _SETTINGS || document.activeElement?.closest(".otk-provs, .otk-inuse")) return undefined;
+      return useFor(state, entry);
+    },
+    onMove: (entry) => {
+      if (state.role !== _SETTINGS) state.picked[roleOf(state).kind] = specOf(entry);
+    },
+    onKey: (event, entry) => {
+      if (state.role === _SETTINGS || (event.key !== "l" && event.key !== "u")) return false;
+      guard(setLoaded)(state, entry, event.key === "l");
+      return true;
+    },
+    /* Nothing to play: the search is too narrow, or the provider has
+       nothing of the kind — and the way out of that is Settings. */
+    empty: (filtered) =>
+      filtered
+        ? { line: "No model matches that.", hint: "clear the filter, or set up a provider" }
+        : roleOf(state)?.kind === "dictation"
+          ? { line: "No dictation model yet.", hint: "add a speech-to-text model to an engine, or set up a provider" }
+          : { line: "No model yet.", hint: "start a local engine, or set up a provider" },
+  });
+  /* A search typed swaps the rows for every provider's, and the search
+     emptied — its last character taken back, or Esc, which the kit
+     answers after this field — swaps the provider's back. */
+  const column = $(".otk-models", body);
+  // the kit empties the search as it is built
+  column.dataset.searching = "false";
+  const sync = () => {
+    const searching = isSearching(state);
+    if (searching === (column.dataset.searching === "true")) return;
+    column.dataset.searching = String(searching);
+    view.replace(rowsOf(state), (entry) => specOf(entry) === home(state));
+    footnoteModels(state);
+  };
+  search.addEventListener("input", sync, { signal: state.signal });
+  search.addEventListener(
+    "keydown",
+    (event) => {
+      if (event.key === "Escape") setTimeout(sync);
+    },
+    { signal: state.signal },
   );
-  const local = offered.filter((entry) => entry.provider.locality === "local").length;
-  const remote = offered.length - local;
-  $("[data-tabs-aside]", popup).textContent =
-    `${offered.length} ${offered.length === 1 ? "model" : "models"}`;
-  footnote(popup, notice || `${local} on this machine · ${remote} over the wire`);
+  return view;
+}
 
-  const use = async (entry) => {
-    const model = { provider: entry.provider.id, name: entry.model.name };
+const isSearching = (state) => Boolean($(".otk-filter", state.body).value.trim());
+
+/** The rows of the pressed role's kind: the provider picked's, or every
+    provider's while a search is typed. */
+function rowsOf(state) {
+  const kind = roleOf(state).kind;
+  const providers = isSearching(state)
+    ? state.panel.providers
+    : state.panel.providers.filter((provider) => provider.id === state.provider);
+  return providers.flatMap((provider) =>
+    ofKind(provider, kind).map((model) => ({ provider, model, haystack: model.name.toLowerCase() })),
+  );
+}
+
+const ofKind = (provider, kind) => (kind ? provider.models.filter((model) => model.kinds.includes(kind)) : provider.models);
+
+/** The row the list opens on: where the reader was among models of the
+    kind, or the pressed role's own model. */
+function home(state) {
+  return state.picked[roleOf(state).kind] ?? state.panel[state.role];
+}
+
+function footnoteModels(state, notice = "") {
+  const kind = roleOf(state).kind;
+  const offered = state.panel.providers.flatMap((provider) => ofKind(provider, kind).map(() => provider));
+  const local = offered.filter((provider) => provider.locality === "local").length;
+  footnote(state.popup, notice || `${local} on this machine · ${offered.length - local} over the wire`);
+  // what a search has not heard from yet, under its matches
+  const still = $("[data-still]", state.popup);
+  const waiting = state.panel.isCloudAsked
+    ? []
+    : state.panel.providers.filter((provider) => provider.configured && !provider.asked);
+  const down = state.panel.providers.filter((provider) => provider.asked && provider.configured && !provider.connected);
+  const words = [
+    waiting.length ? `still searching ${waiting.map((provider) => provider.id).join(" · ")}` : "",
+    down.length ? `${down.map((provider) => provider.id).join(" · ")} not answering` : "",
+  ].filter(Boolean);
+  still.hidden = !isSearching(state) || !words.length;
+  still.replaceChildren(...(waiting.length ? [element("span", "otk-dot otk-dot--load")] : []), words.join(" · "));
+}
+
+function hitsHeading(state, provider) {
+  /* A provider's matches under its name, the lamp before it. */
+  const needle = $(".otk-filter", state.body).value.trim().toLowerCase();
+  const found = ofKind(provider, roleOf(state).kind).filter((model) => model.name.toLowerCase().includes(needle)).length;
+  const heading = element("div", "otk-hits__head");
+  heading.append(
+    element("span", provider.connected ? "otk-dot" : "otk-dot otk-dot--off"),
+    span("otk-hits__name", provider.label),
+    span("otk-hits__count", `${found} ${found === 1 ? "match" : "matches"}`),
+  );
+  return heading;
+}
+
+function modelRow(state, entry) {
+  const lamp = span("otk-row__lamp", "");
+  const managed = entry.provider.capabilities?.model_management;
+  if (managed && entry.model.loaded) lamp.append(span("otk-dot otk-dot--sm", ""));
+  // What the model is to otaku — each role it is set for, the story's
+  // supervisor among them — as tags against the figures, beside the size.
+  const spec = specOf(entry);
+  const tags = _ROLES.filter((role) => state.panel?.[role.name] === spec).map((role) =>
+    span("otk-tag otk-tag--role", role.label),
+  );
+  const button = row(
+    lamp,
+    span("otk-row__title", entry.model.name),
+    ...tags,
+    span("otk-row__num otk-row__num--size", entry.model.size),
+    // what a request would get: the running instance's size while one
+    // runs, the model's own otherwise
+    span("otk-row__num otk-row__num--count", entry.model.max_context_loaded || entry.model.max_context_catalogue),
+  );
+  button.classList.add("otk-row--mono");
+  /* Bold is loaded, dim is not, and only where loading is a thing that
+     happens: a cloud model is always "loaded", so weighting it would
+     say something true of nothing. */
+  button.classList.toggle("is-loaded", managed && entry.model.loaded);
+  button.classList.toggle("is-dim", managed && !entry.model.loaded);
+  // on a narrow window the detail is a page of its own over the lists
+  button.addEventListener("click", () => {
+    state.body.dataset.detailOpen = "";
+  });
+  return button;
+}
+
+function modelDetail(state, entry) {
+  // on Settings the list stands hidden, and so does its detail
+  if (state.role === _SETTINGS) return [];
+  const role = roleOf(state);
+  const managed = entry.provider.capabilities?.model_management;
+  const loadedWords = !managed ? "" : entry.model.loaded ? " · loaded" : " · not loaded";
+  const isChosen = specOf(entry) === state.panel[role.name];
+
+  const lines = element("div", "otk-detail__section");
+  if (entry.model.size) lines.append(fact("size", entry.model.size));
+  if (entry.model.max_context_catalogue) lines.append(fact("max context", entry.model.max_context_catalogue));
+  // the running instance's size, where it is known and is not the model's
+  // own — the info report's rule (`backend.app.reports`)
+  const loaded = entry.model.max_context_loaded;
+  if (loaded && loaded !== entry.model.max_context_catalogue) lines.append(fact("served max context", loaded));
+  // how its thinking is set, and what else it can do: the info report's
+  // two rows, in the report's own words (`backend.app.reports`) — a chat
+  // model's alone: a dictation model neither thinks nor does anything else
+  if (role.kind !== "dictation") {
+    lines.append(fact("reasoning", entry.model.reasoning_words));
+    lines.append(fact("capabilities", entry.model.capability_words));
+  }
+  lines.append(fact("provider", entry.provider.label));
+
+  // Pinned under the pane: the row above is a name of any length, and
+  // the button must not move with it.
+  const verbs = [
+    actionButton(isChosen && role.unset ? role.unset : role.use, {
+      kind: "otk-btn--primary",
+      onclick: guard(() => useFor(state, entry)),
+    }),
+  ];
+  if (managed) {
+    verbs.push(
+      actionButton(entry.model.loaded ? "Unload" : "Load", {
+        onclick: guard(() => setLoaded(state, entry, !entry.model.loaded)),
+      }),
+    );
+  }
+  $("[data-actions]", state.body).replaceChildren(...verbs);
+
+  return [
+    span("otk-label otk-label--accent", `${whereItRuns(entry.provider)}${loadedWords}`),
+    element("h3", "otk-detail__title", entry.model.name),
+    isChosen && element("p", "otk-note otk-accent-ink", `chosen for ${role.name === "supervisor" ? "the supervisor" : role.name}`),
+    lines,
+  ].filter(Boolean);
+}
+
+/** The model set for the pressed role: writing switches the story to it
+    and closes the picker; extraction, dictation and the supervisor pin
+    it — or, on the model pinned, unpin it — the picker staying, one mark
+    moved. */
+async function useFor(state, entry) {
+  const model = { provider: entry.provider.id, name: entry.model.name };
+  const spec = specOf(entry);
+  if (state.role === "writing") {
     const answer = await api.app.update({ models: { writing: model } });
     // refused, the picker stays, saying why
     if (answer.refused) {
@@ -163,333 +493,148 @@ function buildModels(state, notice, tab) {
     }
     closeAll();
     await landed(answer.notice, { redraw: "always" });
-  };
+    return;
+  }
+  const isPinned = spec === state.panel[state.role];
+  const answer =
+    state.role === "supervisor"
+      ? await api.stories.settings.update(state.story, "supervisor", { values: { model: isPinned ? "" : spec } })
+      : await api.app.update({ models: { [state.role]: isPinned ? null : model } });
+  if (!answer.refused) {
+    // the supervisor's as the story stored it, the provider's own spelling
+    const stored =
+      state.role === "supervisor"
+        ? answer.value.values.find((value) => value.name === "model")?.value ?? ""
+        : isPinned
+          ? ""
+          : spec;
+    state.panel = { ...state.panel, [state.role]: stored };
+    // the composer's microphone comes and goes with dictation's model
+    if (state.role === "dictation") showFacts(await facts());
+  }
+  built(state, answer);
+}
 
-  const setLoaded = async (entry, wanted) => {
-    if (!entry?.provider.capabilities?.model_management) return;
-    /* Asked first, as the terminal's picker asks: a load takes the
-       engine's memory and its time, and `u` sits one key beside `l`. */
-    const verb = wanted ? "Load" : "Unload";
-    const choice = await askConfirm({
-      title: `${verb} ${entry.model.name}?`,
-      body: wanted
-        ? "The engine loads it into memory, which can take a while."
-        : "The engine frees its memory; picking the model later loads it again.",
-      action: verb,
-    });
-    if (choice !== "confirm") return;
-    const answer = await api.providers.models.update(entry.provider.id, entry.model.name, {
-      loaded: wanted,
-    });
-    /* One flag on one model changed, so that is what changes here:
-       asking the catalogs again costs every provider a round trip to
-       redraw a lamp, and moves the list under the reader. Only when the
-       engine actually DID it — a refused load must not light a lamp on
-       a model nothing loaded. */
-    if (!answer.refused) entry.model.loaded = wanted;
-    built(state, tab, answer);
-  };
-
-  /* Lore extraction pinned to this model, or — on the model pinned —
-     back to the one played with. One mark moves, so that is what changes
-     here, as a load's lamp does. */
-  const extractWith = (entry) => pin("extraction", entry);
-
-  /* Dictation pinned to this model, or — on the model pinned — to none:
-     the composer's microphone comes and goes with it. */
-  const dictateWith = async (entry) => {
-    await pin("dictation", entry);
-    showFacts(await facts());
-  };
-
-  /* A role pinned to this model, or — on the model pinned — unpinned;
-     one mark moves, as a load's lamp does. */
-  const pin = async (role, entry) => {
-    const spec = `${entry.provider.id}/${entry.model.name}`;
-    const pinned = spec === state.panel[role];
-    const answer = await api.app.update({
-      models: { [role]: pinned ? null : { provider: entry.provider.id, name: entry.model.name } },
-    });
-    if (!answer.refused) state.panel = { ...state.panel, [role]: pinned ? "" : spec };
-    built(state, tab, answer);
-  };
-
-  if (!offered.length) $("[data-actions]", pane).replaceChildren();
-  /* Read BEFORE the browser paints: its first paint moves the cursor to
-     row 0 and `onMove` would overwrite what the reader was on. And only
-     the reader's own moves are remembered: the kit reports that first
-     paint and the select below as moves too, and a model that arrives
-     with the cloud phase must still be found by that rebuild — not the
-     row the paint happened to land on. */
-  let settled = false;
-  /* Its own tab drawn again — a pin, a load, the cloud phase — the list
-     stays where the reader left it: the first paint scrolls to the top,
-     so the scroll is put back before the row is selected, which then
-     moves the list only where the row is out of sight. */
-  const list = $("[data-list]", pane);
-  const scrolled = state.drawn === tab ? list.scrollTop : null;
-  const view = browser(popup, {
-    root: pane,
-    rows: offered,
-    /* Providers in their own order, each under its caption, and only
-       the ones that ANSWERED — one with nothing to offer is dealt with
-       on the providers tab. A provider a filter emptied drops out
-       rather than captioning an empty stretch. */
-    groupOf: (entry) => entry.provider,
-    drawGroup: providerHeading,
-    drawRow: (entry) => modelRow(entry, panel, isDictationTab),
-    drawPreview: (entry) =>
-      modelDetail(pane, entry, panel, isDictationTab, { use, setLoaded, extractWith, dictateWith }),
-    onOpen: isDictationTab ? dictateWith : use,
-    onMove: (entry) => {
-      if (settled) state.picked[tab] = `${entry.provider.id}/${entry.model.name}`;
-    },
-    onKey: (event, entry) => {
-      if (event.key !== "l" && event.key !== "u") return false;
-      guard(setLoaded)(entry, event.key === "l");
-      return true;
-    },
-    /* Nothing to play: the filter is too narrow, or no provider has
-       answered — and the way out of that is the tab beside this list. */
-    empty: (filtered) =>
-      filtered
-        ? { line: "No model matches that.", hint: "clear the filter, or set up a provider" }
-        : isDictationTab
-          ? { line: "No dictation model yet.", hint: "add a speech-to-text model to an engine, or set up a provider" }
-          : { line: "No model yet.", hint: "start a local engine, or set up a provider" },
+async function setLoaded(state, entry, wanted) {
+  if (!entry?.provider.capabilities?.model_management) return;
+  /* Asked first, as the terminal's picker asks: a load takes the
+     engine's memory and its time, and `u` sits one key beside `l`. */
+  const verb = wanted ? "Load" : "Unload";
+  const choice = await askConfirm({
+    title: `${verb} ${entry.model.name}?`,
+    body: wanted
+      ? "The engine loads it into memory, which can take a while."
+      : "The engine frees its memory; picking the model later loads it again.",
+    action: verb,
   });
-  // Open where the reader was — or on the model in use, the way back
-  // to it; among the dictation models, on the one dictation asks.
-  const home = state.picked[tab] ?? (isDictationTab ? panel.dictation : panel.current);
-  if (scrolled !== null) list.scrollTop = scrolled;
-  view.select((entry) => `${entry.provider.id}/${entry.model.name}` === home);
-  settled = true;
-  state.drawn = tab;
+  if (choice !== "confirm") return;
+  const answer = await api.providers.models.update(entry.provider.id, entry.model.name, { loaded: wanted });
+  /* One flag on one model changed, so that is what changes here:
+     asking the catalogs again costs every provider a round trip to
+     redraw a lamp, and moves the list under the reader. Only when the
+     engine actually DID it — a refused load must not light a lamp on
+     a model nothing loaded. */
+  if (!answer.refused) entry.model.loaded = wanted;
+  built(state, answer);
 }
 
-function modelRow(entry, { current, extraction, dictation }, isDictationTab) {
-  const lamp = span("otk-row__lamp", "");
-  const managed = entry.provider.capabilities?.model_management;
-  if (managed && entry.model.loaded) lamp.append(span("otk-dot otk-dot--sm", ""));
-  // What the model is to otaku — the one in use, the one pinned for
-  // extraction — as tags against the figures, beside the size.
-  const spec = `${entry.provider.id}/${entry.model.name}`;
-  const tags = [];
-  if (isDictationTab) {
-    if (spec === dictation) tags.push(span("otk-tag otk-tag--role", "dictation"));
-  } else {
-    if (spec === current) tags.push(span("otk-tag otk-tag--role", "writing"));
-    if (spec === extraction) tags.push(span("otk-tag otk-tag--role", "extraction"));
-  }
-  const button = row(
-    lamp,
-    span("otk-row__title", entry.model.name),
-    ...tags,
-    span("otk-row__num otk-row__num--size", entry.model.size),
-    // what a request would get: the running instance's size while one
-    // runs, the model's own otherwise
-    span(
-      "otk-row__num otk-row__num--count",
-      entry.model.max_context_loaded || entry.model.max_context_catalogue,
-    ),
-  );
-  button.classList.add("otk-row--indent", "otk-row--mono");
-  /* Bold is loaded, dim is not, and only where loading is a thing that
-     happens: a cloud model is always "loaded", so weighting it would
-     say something true of nothing. */
-  button.classList.toggle("is-loaded", managed && entry.model.loaded);
-  button.classList.toggle("is-dim", managed && !entry.model.loaded);
-  return button;
+/** The panel drawn again on what a write answered: its notice the
+    footnote, or — refused — the standing one, the refusal said over it. */
+function built(state, answer) {
+  redraw(state, answer.refused ? "" : answer.notice);
+  if (answer.refused) report(answer.notice);
 }
 
-function modelDetail(
-  pane,
-  entry,
-  { current, extraction, dictation },
-  isDictationTab,
-  { use, setLoaded, extractWith, dictateWith },
-) {
-  const managed = entry.provider.capabilities?.model_management;
-  const where = whereItRuns(entry.provider);
-  const state = !managed ? "" : entry.model.loaded ? " · loaded" : " · not loaded";
-  const spec = `${entry.provider.id}/${entry.model.name}`;
-  const chosen = spec === current;
-  const extracting = spec === extraction;
-  const dictating = spec === dictation;
+// ---------- settings: every provider's url and key ----------
 
-  const facts = element("div", "otk-detail__section");
-  if (entry.model.size) facts.append(fact("size", entry.model.size));
-  if (entry.model.max_context_catalogue) facts.append(fact("max context", entry.model.max_context_catalogue));
-  // the running instance's size, where it is known and is not the model's
-  // own — the info report's rule (`backend.app.reports`)
-  const loaded = entry.model.max_context_loaded;
-  if (loaded && loaded !== entry.model.max_context_catalogue) facts.append(fact("served max context", loaded));
-  // how its thinking is set, and what else it can do: the info report's
-  // two rows, in the report's own words (`backend.app.reports`) — a chat
-  // model's alone: a dictation model neither thinks nor does anything else
-  if (!isDictationTab) {
-    facts.append(fact("reasoning", entry.model.reasoning_words));
-    facts.append(fact("capabilities", entry.model.capability_words));
-  }
-  facts.append(fact("provider", entry.provider.label));
-
-  // Pinned under the pane: the row above is a name of any length, and
-  // the button must not move with it.
-  const verbs = isDictationTab
-    ? [
-        actionButton(dictating ? "Unset dictation model" : "Use for dictation", {
-          kind: "otk-btn--primary",
-          onclick: guard(() => dictateWith(entry)),
-        }),
-      ]
-    : [
-        actionButton("Use for this story", {
-          kind: "otk-btn--primary",
-          onclick: guard(() => use(entry)),
-        }),
-        actionButton(extracting ? "Unset extraction model" : "Use for extraction", {
-          onclick: guard(() => extractWith(entry)),
-        }),
-      ];
-  if (managed) {
-    verbs.push(
-      actionButton(entry.model.loaded ? "Unload" : "Load", {
-        onclick: guard(() => setLoaded(entry, !entry.model.loaded)),
-      }),
-    );
-  }
-  $("[data-actions]", pane).replaceChildren(...verbs);
-
-  return [
-    span("otk-label otk-label--accent", `${where}${state}`),
-    element("h3", "otk-detail__title", entry.model.name),
-    !isDictationTab && chosen && element("p", "otk-note otk-accent-ink", "chosen for this story"),
-    !isDictationTab && extracting && element("p", "otk-note otk-accent-ink", "used for lore extraction"),
-    isDictationTab && dictating && element("p", "otk-note otk-accent-ink", "used for dictation"),
-    facts,
-  ].filter(Boolean);
-}
-
-function providerHeading(provider) {
-  /* A caption per provider: the lamp, its name, and what it holds. */
-  const heading = element("h3", "otk-group");
-  heading.append(
-    element("span", provider.connected ? "otk-dot" : "otk-dot otk-dot--off"),
-    span("otk-group__name", provider.label),
-    span("otk-group__count", `${provider.models.length} ${whereItRuns(provider)}`),
-  );
-  return [heading, element("div", "otk-rule")];
-}
-
-// ---------- the providers tab ----------
-
-function buildProviders(state, notice) {
+function drawSettings(state, notice) {
   const { popup, panel } = state;
-  const pane = $('[data-pane="providers"]', popup);
+  const list = $("[data-psets]", popup);
+  const top = list.scrollTop;
   const connected = panel.providers.filter((provider) => provider.connected);
-  $("[data-tabs-aside]", popup).textContent =
-    `${connected.length} of ${panel.providers.length} connected`;
   footnote(popup, notice || `${connected.length} ${connected.length === 1 ? "provider" : "providers"} connected`);
-
-  /* In the registry's order (`providers.registry.ALL_CLIENTS`), which is the
-     terminal's picker's: a frontend that re-sorted them would invent an
-     order the other does not have. */
-  const rows = panel.providers.map((provider) => ({ provider, haystack: provider.label.toLowerCase() }));
-  // Read before the paint, for the same reason the models tab does.
-  const wanted = state.pickedProvider;
-
-  const view = browser(popup, {
-    root: pane,
-    rows,
-    drawRow: (entry) => {
-      // A two-line row (`otk-row--stack`): the dot centres on the name's
-      // line, the caption on the whole row; a provider without a url still
-      // gets its second line, so every row stands as tall.
-      const lamp = element("span", "otk-row__lamp");
-      lamp.append(element("span", entry.provider.connected ? "otk-dot" : "otk-dot otk-dot--off"));
-      const stack = element("span", "otk-stack");
-      stack.append(
-        span("otk-choice__name", entry.provider.label),
-        span("otk-index__sub", entry.provider.url || "(missing)"),
-      );
-      const item = row(
-        lamp,
-        stack,
-        span("otk-row__num", entry.provider.connected ? "connected" : "not connected"),
-      );
-      item.classList.add("otk-row--stack");
-      return item;
+  list.replaceChildren(...panel.providers.map((provider) => providerSettings(state, provider)));
+  list.scrollTop = top;
+  if (state.isSettingsWired) return;
+  state.isSettingsWired = true;
+  const { signal } = state;
+  // the provider at the top of the list is the one picked on the left
+  list.addEventListener(
+    "scroll",
+    () => {
+      if (list.dataset.jump) return;
+      const edge = list.getBoundingClientRect().top + 24;
+      const section = $$(".otk-pset", list).find((each) => each.getBoundingClientRect().bottom > edge);
+      if (section) markProvider(state, section.dataset.provider);
     },
-    drawPreview: (entry) => providerDetail(state, pane, entry.provider),
-    onOpen: () => $("[data-detail] input", pane)?.focus(),
-    onMove: (entry) => (state.pickedProvider = entry.provider.id),
-  });
-  // A rebuild — a save's, a test's, a tab switched away and back —
-  // stays on the provider it was about.
-  if (wanted) view.select((entry) => entry.provider.id === wanted);
+    { signal },
+  );
+  // a field entered is its provider's; the scroll it causes is not a pick
+  list.addEventListener(
+    "focusin",
+    (event) => {
+      const section = event.target.closest(".otk-pset");
+      if (!section) return;
+      holdScroll(list);
+      markProvider(state, section.dataset.provider);
+    },
+    { signal },
+  );
 }
 
-function providerDetail(state, pane, provider) {
-  const models = provider.models.length;
-  const head = span(
-    "otk-label",
-    provider.connected ? `connected · ${models} ${models === 1 ? "model" : "models"}` : "not connected",
-  );
+function scrollToSettings(state, id, { isInstant = false } = {}) {
+  const list = $("[data-psets]", state.popup);
+  const section = id && $(`.otk-pset[data-provider="${CSS.escape(id)}"]`, list);
+  if (!section) return;
+  holdScroll(list);
+  list.scrollTo({ top: section.offsetTop - list.offsetTop - 6, behavior: isInstant ? "instant" : "smooth" });
+}
 
-  const fields = element("div", "otk-detail__section");
+function holdScroll(list) {
+  list.dataset.jump = "true";
+  clearTimeout(list._jump);
+  list._jump = setTimeout(() => delete list.dataset.jump, 600);
+}
+
+function providerSettings(state, provider) {
+  /* One provider's settings: its name and where it stands, its url and
+     its key edited in place, and Save — marked, not removed, while there
+     is nothing to save (`aria-disabled` keeps a verb in the row and out
+     of reach). */
+  const section = element("section", "otk-pset");
+  section.dataset.provider = provider.id;
+  const status = statusOf(state, provider);
+  const head = element("div", "otk-pset__head");
+  const standing = span("otk-pset__status");
+  const models = provider.models.length;
+  standing.append(
+    element("span", `otk-dot otk-dot--sm ${status.dot}`.trim()),
+    provider.connected ? `connected · ${models} ${models === 1 ? "model" : "models"}` : status.words,
+  );
+  head.append(span("otk-pset__name", provider.label), standing);
   const url = urlField(state, provider);
   const key = keyField(state, provider);
-  fields.append(span("otk-margin__key", "url"), url);
-  fields.append(span("otk-margin__key", "api key"), key);
-  fields.append(
-    element(
-      "p",
-      "otk-note",
-      "The key is kept in otaku's home folder on this machine and sent only to this provider.",
-    ),
-  );
-
-  const save = actionButton("Save", {
-    kind: "otk-btn--primary",
-    onclick: guard(() => saveProvider(state, provider)),
-  });
-  /* A test asks the CONFIGURED provider, and its answer redraws the
-     panel: with changes pending it would test the old values and throw
-     the new ones away. So the two verbs take turns — Save while
-     something is pending, Test while nothing is — marked rather than
-     removed (`aria-disabled` keeps a verb in the row and out of reach),
-     and a door that does nothing should not look like one.
-
-     HIDDEN for now: a save re-asks the provider and redraws the row
-     with its answer, so the button tested nothing Save had not. It
-     comes back when it can test the fields as typed, unsaved — which
-     needs a probe door of its own (its transport is the open question:
-     a GET would put the key in the request line, a POST files a read
-     in the write lane). */
-  const test = actionButton("Test connection", {
-    onclick: guard(() => {
-      if (test.getAttribute("aria-disabled") === "true") return undefined;
-      return testProvider(state, provider);
-    }),
-  });
-  test.hidden = true;
-  const settle = () => {
-    const pending = dirty(state.popup, provider);
-    save.setAttribute("aria-disabled", String(!pending));
-    test.setAttribute("aria-disabled", String(pending));
-  };
+  const save = actionButton("Save", { onclick: guard(() => saveProvider(state, section, provider)) });
+  const settle = () => save.setAttribute("aria-disabled", String(!dirty(section, provider)));
   settle();
   for (const input of [url, key]) input.addEventListener("input", settle);
-  $("[data-actions]", pane).replaceChildren(save, test);
+  const buttons = element("div", "otk-pset__btns");
+  buttons.append(save);
+  section.append(head, settingRow("url", url), settingRow("api key", key), buttons);
+  return section;
+}
 
-  return [head, element("h3", "otk-detail__title", provider.label), fields];
+function settingRow(name, input) {
+  const line = element("label", "otk-pset__row");
+  line.append(span("otk-pset__key", name), input);
+  return line;
 }
 
 function urlField(state, provider) {
   /* A local URL is editable — a port moves. A cloud URL is the
      provider's own and shown dim, because reading it is useful and
      changing it is not. */
-  const input = element("input", "otk-field otk-field--mono");
+  const input = element("input", "otk-pset__val");
   input.type = "url";
   input.dataset.provider = "url";
   input.value = provider.url;
@@ -513,12 +658,6 @@ function whereItRuns(provider) {
 // never saved back. The web search key's dialog wears it too (`tools.keyButton`).
 export const KEY_MASK = "••••••";
 
-// How long "Checking" stands before it is allowed to become the answer.
-// A reader who pressed Test has to see that the question was asked.
-const _ASKING_MS = 1000;
-
-const _beat = (ms) => new Promise((wake) => setTimeout(wake, ms));
-
 function keyField(state, provider) {
   /* One shape whether a key is set or not: a password field, empty for a
      provider with no key, masked for one that has it in its section, and
@@ -528,7 +667,7 @@ function keyField(state, provider) {
      bare field marks the key to be FORGOTTEN: the field stays bare with
      a caption saying so, and Save (or Enter) applies it — the terminal's
      Del, one save later. Typing a key instead replaces it. */
-  const input = element("input", "otk-field otk-field--mono");
+  const input = element("input", "otk-pset__val otk-pset__val--secret");
   input.type = "password";
   input.dataset.provider = "api_key";
   if (provider.key_source === "env") {
@@ -602,16 +741,16 @@ function saveOnEnter(state, input, provider, attr) {
   input.addEventListener(
     "keydown",
     guard(async (event) => {
-      /* Esc unwinds one layer, innermost first: the field, not the list
-         or the panel behind it. Stopped here, or the popup's own Esc
-         takes the whole picker with the half-typed key. */
+      /* Esc unwinds one layer, innermost first: the field, not the
+         panel behind it. Stopped here, or the popup's own Esc takes the
+         whole picker with the half-typed key. */
       if (event.key === "Escape") {
         event.preventDefault();
         event.stopPropagation();
         input.value = attr === "url" ? provider.url : "";
         if (attr === "api_key") keepKey(input);
         input.dispatchEvent(new Event("input"));
-        $("[data-list]", input.closest("[data-pane]"))?.focus();
+        input.blur();
         return;
       }
       if (event.key !== "Enter") return;
@@ -634,19 +773,19 @@ function saveOnEnter(state, input, provider, attr) {
   );
 }
 
-function dirty(popup, provider) {
+function dirty(section, provider) {
   /* Whether a save would write anything (`pending`): a moved or emptied
      url, a typed key, a key marked to be forgotten. */
-  const url = $('[data-detail] input[data-provider="url"]', popup);
-  const key = $('[data-detail] input[data-provider="api_key"]', popup);
+  const url = $('input[data-provider="url"]', section);
+  const key = $('input[data-provider="api_key"]', section);
   return pending(url, provider, "url") !== null || pending(key, provider, "api_key") !== null;
 }
 
-async function saveProvider(state, provider) {
+async function saveProvider(state, section, provider) {
   /* Both fields at once, skipping what did not change; an emptied one
      is cleared. Saving nothing is an answer too. */
-  const url = $('[data-detail] input[data-provider="url"]', state.popup);
-  const key = $('[data-detail] input[data-provider="api_key"]', state.popup);
+  const url = $('input[data-provider="url"]', section);
+  const key = $('input[data-provider="api_key"]', section);
   const notices = [];
   for (const [input, attr] of [[url, "url"], [key, "api_key"]]) {
     const value = pending(input, provider, attr);
@@ -662,63 +801,17 @@ async function saveProvider(state, provider) {
   await refreshProvider(state, provider, notices.join(" ") || "Nothing to save.");
 }
 
-function testProvider(state, provider) {
-  /* The test IS the catalog read for this one provider — the same read
-     the picker draws from, no new backend door. The dialog opens FIRST:
-     a dead host answers by timing out, and the reader who pressed Test
-     must not be left looking at an unchanged screen. */
-  const dialog = $('dialog[data-dialog="told"]');
-  const answered = ask("told", () => {
-    $("[data-title]", dialog).textContent = "Checking";
-    $(".otk-dialog__body", dialog).textContent = `Asking ${provider.label} at ${provider.url}…`;
-  });
-  // A local engine answers in milliseconds, and a question asked and
-  // answered inside one frame reads as nothing having happened.
-  const asking = Promise.all([asked(provider), _beat(_ASKING_MS)]).then(([found]) => found);
-  asking.then(
-    guard((found) => {
-      patch(state, provider, found);
-      const models = found?.models.length ?? 0;
-      // The dialog the reader is already looking at becomes the answer.
-      $("[data-title]", dialog).textContent = found?.connected ? "Connected" : "No answer";
-      $(".otk-dialog__body", dialog).textContent = found?.connected
-        ? `${provider.label} answered with ${models} ${models === 1 ? "model" : "models"}.`
-        : `${provider.label} did not answer at ${provider.url}.`;
-    }),
-    guard(() => {
-      // The question itself could not be asked — the dialog still
-      // becomes the answer, never a "Checking" frozen forever.
-      $("[data-title]", dialog).textContent = "No answer";
-      $(".otk-dialog__body", dialog).textContent = `${provider.label} could not be asked — otaku did not answer.`;
-    }),
-  );
-  // The list catches up once the reader is done with the answer: a
-  // rebuild under an open dialog would take the focus out from under it.
-  return answered.then(() => state.build("providers", ""));
-}
-
-/** A tab built again on what a write answered: its notice the footnote,
-    or — refused — the standing one, the refusal said over it. */
-function built(state, tab, answer) {
-  state.build(tab, answer.refused ? "" : answer.notice);
-  if (answer.refused) report(answer.notice);
-}
-
 async function refreshProvider(state, provider, notice) {
   /* One provider re-asked and patched into the panel, wherever it now
      stands — the terminal's own one-provider refresh, over the wire. */
-  patch(state, provider, await asked(provider));
-  state.build("providers", notice);
-}
-
-function patch(state, provider, found) {
-  /* One provider's row replaced in place — the rest of the panel is
-     what it was, and the list keeps its order and its cursor. */
-  if (!found) return;
-  state.panel = {
-    ...state.panel,
-    providers: state.panel.providers.map((entry) => (entry.id === provider.id ? found : entry)),
-  };
+  const found = await asked(provider);
+  if (found) {
+    state.panel = {
+      ...state.panel,
+      providers: state.panel.providers.map((entry) => (entry.id === provider.id ? found : entry)),
+    };
+  }
+  redraw(state, notice);
 }
 
 function fact(key, value) {
@@ -745,21 +838,24 @@ async function asked(provider) {
 
 // ---------- the listing as this picker draws it ----------
 
-/** A phase of the listing as the picker draws it: the providers it asked
-    — the cloud catalogs arrive with their own phase — and the models in
-    use as "provider/name", the name as the provider lists it: the one
-    played with (`current`), lore extraction's (`extraction`, "" while it
-    asks the one played with), dictation's (`dictation`, "" for none). */
-function listingOf(listing, app) {
+/** The model each role is set to as "provider/name", the name as the
+    provider lists it: writing's, lore extraction's ("" while it asks the
+    writing one), dictation's ("" for none) and the story's supervisor's
+    ("" for the one that wrote the reply, or no story). */
+/* A role pinned to the writing model is no role of its own — extraction
+   and the supervisor ask it anyway — so it takes no tag of its own (the
+   terminal's `ModelPicker._marks`). */
+function rolesOf(app, supervisor) {
   const spec = (model) => (model ? `${model.provider}/${model.listed_name}` : "");
-  const current = spec(app.model);
+  const writing = spec(app.model);
   const extraction = spec(app.models.extraction);
+  const model = supervisor && !supervisor.refused ? supervisor.values.find((value) => value.name === "model") : null;
+  const supervising = model?.value ?? "";
   return {
-    ...listing,
-    current,
-    extraction: extraction === current ? "" : extraction,
+    writing,
+    extraction: extraction === writing ? "" : extraction,
     dictation: spec(app.models.dictation),
-    providers: listing.providers.filter((entry) => entry.asked).map(providerOf),
+    supervisor: supervising === writing ? "" : supervising,
   };
 }
 
@@ -778,4 +874,13 @@ function providerOf(entry) {
       max_context_loaded: contextLabel(model.context_loaded),
     })),
   };
+}
+
+const specOf = (entry) => `${entry.provider.id}/${entry.model.name}`;
+
+/** A "provider/name" spec as its two halves; ["", ""] for none. */
+function splitSpec(spec) {
+  if (!spec) return ["", ""];
+  const at = spec.indexOf("/");
+  return at < 0 ? ["", spec] : [spec.slice(0, at), spec.slice(at + 1)];
 }

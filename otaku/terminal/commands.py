@@ -158,6 +158,10 @@ SHORTCUTS: dict[str, Shortcut] = {
     "/context": Shortcut("c-q", "Ctrl+Q"),
     "/quit": Shortcut("c-d", "Ctrl+D"),
 }
+# The commands that open a screen of their own: a shortcut to one leaves
+# the prompt with the caret held hidden, so it stands nowhere on the way
+# to the screen and back (`prompt.keys`).
+FULL_SCREEN: frozenset[str] = frozenset({"/stories", "/lore", "/model"})
 
 
 def is_command(line: str) -> bool:

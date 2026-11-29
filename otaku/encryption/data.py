@@ -25,8 +25,8 @@ from typing import Any, ClassVar
 
 from cryptography.exceptions import InvalidTag
 
-from otaku.encryption._primitives import keychain, keyfile
-from otaku.encryption._primitives.aead import (
+from otaku.encryption.primitives import keychain, keyfile
+from otaku.encryption.primitives.aead import (
     KEY_LEN,
     Cipher,
     EncryptionError,

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from otaku.backend.base import Schema
-from otaku.backend.codex.cards.schemas import CardSummary
+from otaku.backend.library.cards.schemas import CardSummary
 from otaku.backend.story.messages.schemas import Message
 
 
@@ -14,7 +14,7 @@ class StoryCardCheck(Schema):
     request verbatim — the persona the story remembers, the ask's
     default ("" for none), and whether the card has a portrait its row
     could carry; for a file, its picture's thumbnail, a JPEG (None for
-    none), the codex card it is already (None for none) and the codex
+    none), the library card it is already (None for none) and the library
     cards alike — of the same name or picture."""
 
     name: str
@@ -40,7 +40,7 @@ class StoryCardFetchCheck(StoryCardCheck):
 
 
 class StoryCardImport(Schema):
-    """What landed: the character the card became and the codex card it
+    """What landed: the character the card became and the library card it
     is linked to (None for a card the story alone holds), the recorded
     /card row, the greeting message (None when the card had none), and
     the one-line report."""

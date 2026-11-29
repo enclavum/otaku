@@ -2,6 +2,34 @@
 
 See also the tentative roadmap: [ROADMAP.md](https://github.com/enclavum/otaku/blob/main/ROADMAP.md)
 
+## [0.11.0] - 2026-11-29
+
+*Disclaimer*: the supervisor agent is still in beta, and
+[its prompts](https://github.com/enclavum/otaku/tree/main/otaku/prompts/templates) are being
+tuned for better story state tracking.
+
+Agents:
+
+- Added a **story supervisor agent**, acting as a short-term memory tracker. It tracks the place and
+  time, who joined the scene, who left, who spoke, etc. — you can set whatever else you want to
+  track in the agent settings. The state is then injected back into the context. The state can be
+  viewed and edited in the web interface by clicking the top short-view row, and in the terminal by
+  pressing Ctrl+K.
+- The **warm-up agent** now also automatically prefills the KV cache on any change deep in the story
+  that breaks the cache (e.g., a new summary kicking in, the system message changed).
+- The **extractor** (long-term memory) and the warm-up call have become agents too, and can be
+  turned on/off on the new Agents tab in the story dossier.
+
+Improvements:
+
+- The model picker and the story Tools tab in the web interface are redesigned.
+- Prompts and templates are migrated to Handlebars syntax (a subset of it).
+
+CLI:
+
+- The `otaku logs` command is reworked, adding the `-f` (keep printing new entries) and `-n`
+  (how many entries to show) flags and removing the date parameter. Added a log for the agents.
+
 ## [0.10.0] - 2026-11-11
 
 Character cards:

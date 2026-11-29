@@ -1,0 +1,113 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$comment": "The supervisor's state at a message, as the states table stores it. Each top-level object is a section; its `title` is what a frontend calls it. One keyword is otaku's own, `scope`, a key's own or its section's: `in`, shown to the supervisor; `out`, asked for in its reply; `prompt`, told to the narrator. Neither is sent to an engine. What the code adds or decides — the trackers' keys, the required keys, the merge, the days and the date — is `state.py`'s. The four examples beside this file (in, out, full, prompt) show the shapes and change with it.",
+  "type": "object",
+  "properties": {
+    "setting": {
+      "type": "object",
+      "title": "Place and time",
+      "description": "where and when the scene is happening",
+      "scope": ["in", "out", "prompt"],
+      "properties": {
+        "place": {
+          "type": "string",
+          "description": "the place name",
+          "scope": ["in", "out", "prompt"]
+        },
+        "date": {
+          "type": "string",
+          "description": "current date, exact if known, otherwise your best approximate guess; leave it out rather than call it unknown",
+          "scope": ["in", "out", "prompt"]
+        },
+        "time": {
+          "type": "string",
+          "description": "current time of the day in a word or two, e.g. morning, day, evening or night, never a clock time",
+          "scope": ["in", "out", "prompt"]
+        },
+        "days_passed": {
+          "type": "integer",
+          "description": "the number of days passed since the story began",
+          "scope": []
+        },
+        "days_rolled_over": {
+          "type": "integer",
+          "description": "the number of days rolled over: if a new day has begun (after a night, or a skip in time) - put 1; in case of a large skip in time, e.g. a week has passed - put the number of days",
+          "scope": ["out"]
+        }
+      }
+    },
+    "world": {
+      "type": "object",
+      "title": "World trackers",
+      "description": "value of each item, e.g. weather: cloudy",
+      "scope": ["in", "out", "prompt"],
+      "properties": {}
+    },
+    "characters": {
+      "type": "object",
+      "title": "Characters in the scene and their properties",
+      "description": "characters' properties",
+      "scope": ["in", "out", "prompt"],
+      "properties": {}
+    },
+    "stage": {
+      "type": "object",
+      "title": "Characters on stage",
+      "description": "who is in the scene now",
+      "scope": ["in", "out", "prompt"],
+      "properties": {
+        "left": {
+          "type": "array",
+          "items": {"type": "string"},
+          "description": "if anyone has left the scene - specify all names",
+          "scope": ["out"]
+        },
+        "joined": {
+          "type": "array",
+          "items": {"type": "string"},
+          "description": "if anyone has joined the scene - specify all names",
+          "scope": ["out"]
+        },
+        "renamed": {
+          "type": "object",
+          "additionalProperties": {"type": "string"},
+          "description": "if a character's name has been revealed - their name, under the description they had",
+          "scope": ["out"]
+        }
+      }
+    },
+    "conversation": {
+      "type": "object",
+      "title": "Conversation flow",
+      "description": "if there was a conversation in the story continuation, provide its details",
+      "scope": ["out"],
+      "properties": {
+        "spoke": {
+          "type": "string",
+          "description": "who spoke last, only one name",
+          "scope": ["out"]
+        },
+        "addressed": {
+          "type": "string",
+          "description": "who was addressed last, only one name",
+          "scope": ["out"]
+        },
+        "next": {
+          "type": "string",
+          "description": "who is most likely to speak next, only one name",
+          "scope": ["out"]
+        },
+        "intervene": {
+          "type": "string",
+          "description": "if you think anyone is going to intervene - specify only one name",
+          "scope": ["out"]
+        }
+      }
+    },
+    "question": {
+      "type": "string",
+      "description": "question to clarify the story, only if something in it is not clear enough, never what the story has already said",
+      "scope": ["out"]
+    }
+  }
+}

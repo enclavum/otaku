@@ -33,7 +33,6 @@ _STRING_ESCAPES = {
     "\f": "\\f",
 }
 
-
 # A fork's numbering suffix (see the store's fork titles).
 _FORK_NUMBER = re.compile(r" - \d+$")
 
@@ -263,16 +262,6 @@ def parse_json_object(text: str) -> dict[str, object]:
     if not isinstance(obj, dict):
         raise ValueError("the reply is not a JSON object")
     return obj
-
-
-def render(template: str, **substitutions: str) -> str:
-    """Fill `{placeholder}`s in ONE pass: only the given names substitute,
-    every other brace stays literal, and substituted text is never
-    rescanned. Rendering cannot fail: an unknown `{word}` is just text."""
-    if not substitutions:
-        return template
-    pattern = "|".join(r"\{" + re.escape(name) + r"\}" for name in substitutions)
-    return re.sub(pattern, lambda m: substitutions[m.group(0)[1:-1]], template)
 
 
 def toml_key(name: str) -> str:

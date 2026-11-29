@@ -1,11 +1,11 @@
-/* Characters: the codex's cards — the characters the reader keeps
+/* Characters: the library's cards — the characters the reader keeps
    across stories — as a gallery or a list, the stories' characters no
    card claims beside them, and a card opened as a sheet over both: its
    pictures, its fields, the stories it is in and its journals there —
    and its text written by the model in use from its pictures, each run
    kept as a version to step back and forth through while the card stays
    open.
-   And the asks the codex shares with a story's cast: the card picker
+   And the asks the library shares with a story's cast: the card picker
    (`pickCard`) — a card to link, to merge into — and a card added to the
    story held (`addCharacter`).
 
@@ -101,10 +101,10 @@ const _FIELDS = [
   ["creator_notes", "creator notes"],
 ];
 const _ITEMS = /\n\s*---\s*\n/;
-// What a generation writes, and its history keeps (`backend.codex.cards.services`).
+// What a generation writes, and its history keeps (`backend.library.cards.services`).
 const _GENERATED = ["name", "tagline", "description", "personality", "scenario", "greeting"];
 /* Why Generate card from picture is off, as the backend refuses a generation —
-   `backend.codex.cards.services`' sentences, copied: nothing is asked
+   `backend.library.cards.services`' sentences, copied: nothing is asked
    before the click. */
 const _CANNOT_SEE = "The model in use cannot see pictures.";
 const _NO_PICTURE = "The card has no picture.";
@@ -424,7 +424,7 @@ export async function pickCard({ title = "Choose a card", exclude = null } = {})
   return picked?.chosen ? { card: picked.chosen } : picked;
 }
 
-/** The picker every "which one" goes through — a codex card (`pickCard`),
+/** The picker every "which one" goes through — a library card (`pickCard`),
     or a story's character to merge another into (the dossier's cast):
     `read(query)` answers the rows, each with an id, a name, a tagline and
     its pictures, the first shown; `none(query)` what an empty list says;
@@ -852,7 +852,7 @@ function framed(image, picture) {
 function newCard(popup, className) {
   /* The card made three ways: an unlinked story character dropped on it —
      promoted, and linked — a card file dropped on it or chosen by its
-     button, read into the codex as it is, or, clicked, a card by hand,
+     button, read into the library as it is, or, clicked, a card by hand,
      made at once and opened on its name to be filled in. */
   const box = element("div", className);
   box.tabIndex = 0;
@@ -917,8 +917,8 @@ function dropsOn(target, type, effect, onDrop) {
 }
 
 async function importCards(popup, files) {
-  /* Card files into the codex, each as it is — renamed, if at all, once it
-     is there: one the codex holds already answers its card, any other is
+  /* Card files into the library, each as it is — renamed, if at all, once it
+     is there: one the library holds already answers its card, any other is
      made a card of its own, last in the order, and a picture that holds
      no card a blank one, the picture its portrait. One at a time, the first
      refused stopping the rest and saying why; the panel says the last
@@ -1064,7 +1064,7 @@ async function importDialog(popup) {
         row.state = "refused";
         row.reason = answer.notice;
       } else {
-        // a card another row brought in meanwhile is the codex's already
+        // a card another row brought in meanwhile is the library's already
         row.state = answer.value.made ? "added" : "duplicate";
         last = answer;
       }
@@ -2335,7 +2335,7 @@ async function reopenAfter(popup, card, write) {
   await openCard(popup, card.id);
 }
 
-/** A card's own fields — a codex card's, or a story character's copy of
+/** A card's own fields — a library card's, or a story character's copy of
     one — each edited where it is read, in the card's order: a text read as
     the Markdown it is written in, an empty one as "(empty)", a list edited as
     one text, its items between lines of three dashes, and the reminder's

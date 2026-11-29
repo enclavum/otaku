@@ -1,10 +1,12 @@
 """Shared plumbing for the live smokes (scenarios/live): one real app
 over one real provider, plus the skip-if-absent checks every module
-opens with, and the dictation smoke every provider that dictates runs —
-a sentence spoken by this machine's own voice, written down by the
-provider's dictation model. A smoke never fails because a server is off,
-a key is not set or a provider offers no dictation model — it skips, and
-says why."""
+opens with, the dictation smoke every provider that dictates runs — a
+sentence spoken by this machine's own voice, written down by the
+provider's dictation model — and the decision smoke every provider that
+decides runs: a question of each type about two plain states, answered
+by the provider's decision model. A smoke never fails because a server
+is off, a key is not set or a provider offers no model of the kind — it
+skips, and says why."""
 
 import os
 import shutil
@@ -16,8 +18,18 @@ import pytest
 
 from otaku.backend.api import ModelRef, ModelRole
 from otaku.backend.app.paths import Paths
-from otaku.providers import ALL_CLIENTS, ModelKind, ModelState, UnreachableError
+from otaku.providers import (
+    ALL_CLIENTS,
+    DecisionAnswer,
+    DecisionQuestion,
+    DecisionQuestionType,
+    ModelKind,
+    ModelState,
+    OpenAIClient,
+    UnreachableError,
+)
 from otaku.providers.clients.omlx import OmlxClient
+from otaku.providers.systemone.decision import YES
 from otaku.settings import config as config_mod
 from otaku.settings import providers as providers_mod
 from otaku.settings import write_atomic
@@ -144,3 +156,67 @@ def assert_written_down(app: App, provider: str, model: str, audio: bytes) -> No
     text = app.api.app.dictation.create(audio=audio, audio_format="wav").value.text.lower()
     heard = [word for word in _HEARD if word in text]
     assert len(heard) >= 4, f"heard {text!r}"
+
+
+# What a decision smoke asks about — two states that differ in one fact
+# and one measure — and its questions, one of each type, plain enough
+# that any decision model answers them one way.
+_ASLEEP = "The kitchen is warm and quiet. Mara is fast asleep in the chair by the stove."
+_AWAKE = (
+    "The kitchen is warm and loud. Mara is wide awake at the table, chopping onions and singing."
+)
+_QUESTIONS = {
+    "asleep": DecisionQuestion(DecisionQuestionType.YES_NO, "Is Mara asleep?"),
+    "place": DecisionQuestion(
+        DecisionQuestionType.CHOICE,
+        "Where does the scene take place?",
+        ("kitchen", "forest", "ship"),
+    ),
+    "noise": DecisionQuestion(
+        DecisionQuestionType.SCORE, "How loud is the room?", ("silent", "quiet", "loud")
+    ),
+}
+# A request's budget in a smoke: a model that is not loaded loads first.
+_DECISION_PATIENCE = 120.0
+
+
+def decision_model(client: OpenAIClient, named: str) -> str:
+    """The model a decision smoke asks, as the provider lists it:
+    `named`, which it must file as a decision model, else the first it
+    files as one; pytest.skip when its server is down or it files none."""
+    try:
+        rows = client.models.list(timeout=5.0)
+    except UnreachableError:
+        pytest.skip(f"no server at {client.config.url}")
+    filed = [row.name for row in rows if ModelKind.DECISION in row.kinds]
+    if named:
+        # As listed: Ollama tags a bare name ":latest".
+        found = next((name for name in filed if name in (named, f"{named}:latest")), None)
+        assert found is not None, f"{client.id} does not file {named} as a decision model"
+        return found
+    if not filed:
+        pytest.skip(f"{client.id} offers no decision model")
+    return filed[0]
+
+
+def assert_decided(client: OpenAIClient, model: str) -> None:
+    """A question of each type put to `model` about two states, a
+    request each: every option comes back with its probability, and the
+    answers follow the state — the yes likelier where it is so, the
+    place named, the louder room scored higher."""
+    asleep = client.decision.decide(model, _ASLEEP, _QUESTIONS, timeout=_DECISION_PATIENCE)
+    awake = client.decision.decide(model, _AWAKE, _QUESTIONS, timeout=_DECISION_PATIENCE)
+    for decided in (asleep, awake):
+        assert set(decided.answers) == set(_QUESTIONS)
+        place = decided.answers["place"].probabilities
+        assert max(place, key=lambda option: place[option]) == "kitchen", place
+    said = (asleep.answers["asleep"].probabilities, awake.answers["asleep"].probabilities)
+    assert said[0][YES] > said[1][YES], said
+    heard = (_level(asleep.answers["noise"]), _level(awake.answers["noise"]))
+    assert heard[1] > heard[0], heard
+
+
+def _level(answer: DecisionAnswer) -> float:
+    """Where a score's answer stands on its scale: each level's place,
+    weighted by its probability."""
+    return sum(place * share for place, share in enumerate(answer.probabilities.values()))

@@ -1,314 +1,344 @@
 {
  "story_defaults": [
   {
-   "name": "use_shared_reminder",
+   "name": "shared_reminder",
    "label": "Use shared reminder",
    "tool": null,
    "enabled": false,
    "injection_label": "shared reminder",
    "prompt_name": null,
-   "injection_position": {
-    "value": 2,
-    "text": "3rd last"
-   },
-   "allowed_positions": [
+   "values": [
     {
-     "value": 1,
-     "text": "2nd last"
-    },
-    {
-     "value": 2,
-     "text": "3rd last"
-    },
-    {
-     "value": 3,
-     "text": "4th last"
-    },
-    {
-     "value": 4,
-     "text": "5th last"
-    },
-    {
-     "value": 5,
-     "text": "6th last"
-    },
-    {
-     "value": 6,
-     "text": "7th last"
-    },
-    {
-     "value": 7,
-     "text": "8th last"
-    },
-    {
-     "value": 8,
-     "text": "9th last"
+     "name": "position",
+     "label": "Depth",
+     "value": {
+      "value": 2,
+      "text": "3rd last"
+     },
+     "choices": [
+      {
+       "value": 1,
+       "text": "2nd last"
+      },
+      {
+       "value": 2,
+       "text": "3rd last"
+      },
+      {
+       "value": 3,
+       "text": "4th last"
+      },
+      {
+       "value": 4,
+       "text": "5th last"
+      },
+      {
+       "value": 5,
+       "text": "6th last"
+      },
+      {
+       "value": 6,
+       "text": "7th last"
+      },
+      {
+       "value": 7,
+       "text": "8th last"
+      },
+      {
+       "value": 8,
+       "text": "9th last"
+      }
+     ]
     }
-   ],
-   "reminder_text": null,
-   "display_notes": null,
-   "layout": null
+   ]
   },
   {
-   "name": "use_story_reminder",
+   "name": "story_reminder",
    "label": "Set story reminder",
    "tool": null,
    "enabled": false,
    "injection_label": "story reminder",
    "prompt_name": null,
-   "injection_position": {
-    "value": 2,
-    "text": "3rd last"
-   },
-   "allowed_positions": [
+   "values": [
     {
-     "value": 1,
-     "text": "2nd last"
+     "name": "reminder_text",
+     "label": "Reminder text",
+     "value": "",
+     "choices": []
     },
     {
-     "value": 2,
-     "text": "3rd last"
-    },
-    {
-     "value": 3,
-     "text": "4th last"
-    },
-    {
-     "value": 4,
-     "text": "5th last"
-    },
-    {
-     "value": 5,
-     "text": "6th last"
-    },
-    {
-     "value": 6,
-     "text": "7th last"
-    },
-    {
-     "value": 7,
-     "text": "8th last"
-    },
-    {
-     "value": 8,
-     "text": "9th last"
+     "name": "position",
+     "label": "Depth",
+     "value": {
+      "value": 2,
+      "text": "3rd last"
+     },
+     "choices": [
+      {
+       "value": 1,
+       "text": "2nd last"
+      },
+      {
+       "value": 2,
+       "text": "3rd last"
+      },
+      {
+       "value": 3,
+       "text": "4th last"
+      },
+      {
+       "value": 4,
+       "text": "5th last"
+      },
+      {
+       "value": 5,
+       "text": "6th last"
+      },
+      {
+       "value": 6,
+       "text": "7th last"
+      },
+      {
+       "value": 7,
+       "text": "8th last"
+      },
+      {
+       "value": 8,
+       "text": "9th last"
+      }
+     ]
     }
-   ],
-   "reminder_text": "",
-   "display_notes": null,
-   "layout": null
+   ]
   },
   {
-   "name": "allow_assistant_notes",
+   "name": "notes",
    "label": "Allow assistant notes",
-   "tool": "note",
+   "tool": "notes",
    "enabled": false,
-   "injection_label": "assistant notes",
-   "prompt_name": "tool_assistant_notes_prompt",
-   "injection_position": {
-    "value": 5,
-    "text": "6th last"
-   },
-   "allowed_positions": [
+   "injection_label": "notes",
+   "prompt_name": "tool_notes_prompt",
+   "values": [
     {
-     "value": "system",
-     "text": "system"
+     "name": "display_notes",
+     "label": "Display notes",
+     "value": true,
+     "choices": []
     },
     {
-     "value": 1,
-     "text": "2nd last"
-    },
-    {
-     "value": 2,
-     "text": "3rd last"
-    },
-    {
-     "value": 3,
-     "text": "4th last"
-    },
-    {
-     "value": 4,
-     "text": "5th last"
-    },
-    {
-     "value": 5,
-     "text": "6th last"
-    },
-    {
-     "value": 6,
-     "text": "7th last"
-    },
-    {
-     "value": 7,
-     "text": "8th last"
-    },
-    {
-     "value": 8,
-     "text": "9th last"
+     "name": "position",
+     "label": "Depth",
+     "value": {
+      "value": 5,
+      "text": "6th last"
+     },
+     "choices": [
+      {
+       "value": "system",
+       "text": "system"
+      },
+      {
+       "value": 1,
+       "text": "2nd last"
+      },
+      {
+       "value": 2,
+       "text": "3rd last"
+      },
+      {
+       "value": 3,
+       "text": "4th last"
+      },
+      {
+       "value": 4,
+       "text": "5th last"
+      },
+      {
+       "value": 5,
+       "text": "6th last"
+      },
+      {
+       "value": 6,
+       "text": "7th last"
+      },
+      {
+       "value": 7,
+       "text": "8th last"
+      },
+      {
+       "value": 8,
+       "text": "9th last"
+      }
+     ]
     }
-   ],
-   "reminder_text": null,
-   "display_notes": true,
-   "layout": null
+   ]
   },
   {
-   "name": "allow_questions",
+   "name": "questions",
    "label": "Allow questions",
-   "tool": "question",
+   "tool": "questions",
    "enabled": false,
    "injection_label": "questions",
    "prompt_name": "tool_questions_prompt",
-   "injection_position": {
-    "value": 5,
-    "text": "6th last"
-   },
-   "allowed_positions": [
+   "values": [
     {
-     "value": "system",
-     "text": "system"
-    },
-    {
-     "value": 1,
-     "text": "2nd last"
-    },
-    {
-     "value": 2,
-     "text": "3rd last"
-    },
-    {
-     "value": 3,
-     "text": "4th last"
-    },
-    {
-     "value": 4,
-     "text": "5th last"
-    },
-    {
-     "value": 5,
-     "text": "6th last"
-    },
-    {
-     "value": 6,
-     "text": "7th last"
-    },
-    {
-     "value": 7,
-     "text": "8th last"
-    },
-    {
-     "value": 8,
-     "text": "9th last"
+     "name": "position",
+     "label": "Depth",
+     "value": {
+      "value": 5,
+      "text": "6th last"
+     },
+     "choices": [
+      {
+       "value": "system",
+       "text": "system"
+      },
+      {
+       "value": 1,
+       "text": "2nd last"
+      },
+      {
+       "value": 2,
+       "text": "3rd last"
+      },
+      {
+       "value": 3,
+       "text": "4th last"
+      },
+      {
+       "value": 4,
+       "text": "5th last"
+      },
+      {
+       "value": 5,
+       "text": "6th last"
+      },
+      {
+       "value": 6,
+       "text": "7th last"
+      },
+      {
+       "value": 7,
+       "text": "8th last"
+      },
+      {
+       "value": 8,
+       "text": "9th last"
+      }
+     ]
     }
-   ],
-   "reminder_text": null,
-   "display_notes": null,
-   "layout": null
+   ]
   },
   {
-   "name": "allow_system_info",
+   "name": "system_info",
    "label": "Allow system info",
-   "tool": "system-info",
+   "tool": "system_info",
    "enabled": false,
    "injection_label": "system info",
    "prompt_name": "tool_system_info_prompt",
-   "injection_position": {
-    "value": 5,
-    "text": "6th last"
-   },
-   "allowed_positions": [
+   "values": [
     {
-     "value": "system",
-     "text": "system"
-    },
-    {
-     "value": 1,
-     "text": "2nd last"
-    },
-    {
-     "value": 2,
-     "text": "3rd last"
-    },
-    {
-     "value": 3,
-     "text": "4th last"
-    },
-    {
-     "value": 4,
-     "text": "5th last"
-    },
-    {
-     "value": 5,
-     "text": "6th last"
-    },
-    {
-     "value": 6,
-     "text": "7th last"
-    },
-    {
-     "value": 7,
-     "text": "8th last"
-    },
-    {
-     "value": 8,
-     "text": "9th last"
+     "name": "position",
+     "label": "Depth",
+     "value": {
+      "value": 5,
+      "text": "6th last"
+     },
+     "choices": [
+      {
+       "value": "system",
+       "text": "system"
+      },
+      {
+       "value": 1,
+       "text": "2nd last"
+      },
+      {
+       "value": 2,
+       "text": "3rd last"
+      },
+      {
+       "value": 3,
+       "text": "4th last"
+      },
+      {
+       "value": 4,
+       "text": "5th last"
+      },
+      {
+       "value": 5,
+       "text": "6th last"
+      },
+      {
+       "value": 6,
+       "text": "7th last"
+      },
+      {
+       "value": 7,
+       "text": "8th last"
+      },
+      {
+       "value": 8,
+       "text": "9th last"
+      }
+     ]
     }
-   ],
-   "reminder_text": null,
-   "display_notes": null,
-   "layout": null
+   ]
   },
   {
-   "name": "allow_web_search",
+   "name": "web_search",
    "label": "Allow web search",
-   "tool": "web-search",
+   "tool": "web_search",
    "enabled": false,
    "injection_label": "web search",
    "prompt_name": "tool_web_search_prompt",
-   "injection_position": {
-    "value": 5,
-    "text": "6th last"
-   },
-   "allowed_positions": [
+   "values": [
     {
-     "value": "system",
-     "text": "system"
-    },
-    {
-     "value": 1,
-     "text": "2nd last"
-    },
-    {
-     "value": 2,
-     "text": "3rd last"
-    },
-    {
-     "value": 3,
-     "text": "4th last"
-    },
-    {
-     "value": 4,
-     "text": "5th last"
-    },
-    {
-     "value": 5,
-     "text": "6th last"
-    },
-    {
-     "value": 6,
-     "text": "7th last"
-    },
-    {
-     "value": 7,
-     "text": "8th last"
-    },
-    {
-     "value": 8,
-     "text": "9th last"
+     "name": "position",
+     "label": "Depth",
+     "value": {
+      "value": 5,
+      "text": "6th last"
+     },
+     "choices": [
+      {
+       "value": "system",
+       "text": "system"
+      },
+      {
+       "value": 1,
+       "text": "2nd last"
+      },
+      {
+       "value": 2,
+       "text": "3rd last"
+      },
+      {
+       "value": 3,
+       "text": "4th last"
+      },
+      {
+       "value": 4,
+       "text": "5th last"
+      },
+      {
+       "value": 5,
+       "text": "6th last"
+      },
+      {
+       "value": 6,
+       "text": "7th last"
+      },
+      {
+       "value": 7,
+       "text": "8th last"
+      },
+      {
+       "value": 8,
+       "text": "9th last"
+      }
+     ]
     }
-   ],
-   "reminder_text": null,
-   "display_notes": null,
-   "layout": null
+   ]
   },
   {
    "name": "emulate_text_completion",
@@ -317,51 +347,54 @@
    "enabled": false,
    "injection_label": "text completion emulation",
    "prompt_name": "emulate_text_completion_prompt",
-   "injection_position": {
-    "value": "system",
-    "text": "system"
-   },
-   "allowed_positions": [
+   "values": [
     {
-     "value": "system",
-     "text": "system"
-    },
-    {
-     "value": 1,
-     "text": "2nd last"
-    },
-    {
-     "value": 2,
-     "text": "3rd last"
-    },
-    {
-     "value": 3,
-     "text": "4th last"
-    },
-    {
-     "value": 4,
-     "text": "5th last"
-    },
-    {
-     "value": 5,
-     "text": "6th last"
-    },
-    {
-     "value": 6,
-     "text": "7th last"
-    },
-    {
-     "value": 7,
-     "text": "8th last"
-    },
-    {
-     "value": 8,
-     "text": "9th last"
+     "name": "position",
+     "label": "Depth",
+     "value": {
+      "value": "system",
+      "text": "system"
+     },
+     "choices": [
+      {
+       "value": "system",
+       "text": "system"
+      },
+      {
+       "value": 1,
+       "text": "2nd last"
+      },
+      {
+       "value": 2,
+       "text": "3rd last"
+      },
+      {
+       "value": 3,
+       "text": "4th last"
+      },
+      {
+       "value": 4,
+       "text": "5th last"
+      },
+      {
+       "value": 5,
+       "text": "6th last"
+      },
+      {
+       "value": 6,
+       "text": "7th last"
+      },
+      {
+       "value": 7,
+       "text": "8th last"
+      },
+      {
+       "value": 8,
+       "text": "9th last"
+      }
+     ]
     }
-   ],
-   "reminder_text": null,
-   "display_notes": null,
-   "layout": null
+   ]
   },
   {
    "name": "layout",
@@ -370,15 +403,98 @@
    "enabled": true,
    "injection_label": null,
    "prompt_name": null,
-   "injection_position": null,
-   "allowed_positions": [],
-   "reminder_text": null,
-   "display_notes": null,
-   "layout": "manuscript"
+   "values": [
+    {
+     "name": "layout",
+     "label": "Layout",
+     "value": "manuscript",
+     "choices": [
+      "novel",
+      "canvas",
+      "manuscript",
+      "chat"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "extractor",
+   "label": "Extractor agent",
+   "tool": null,
+   "enabled": true,
+   "injection_label": null,
+   "prompt_name": null,
+   "values": []
+  },
+  {
+   "name": "supervisor",
+   "label": "Supervisor agent",
+   "tool": null,
+   "enabled": true,
+   "injection_label": null,
+   "prompt_name": null,
+   "values": [
+    {
+     "name": "model",
+     "label": "Model",
+     "value": "",
+     "choices": []
+    },
+    {
+     "name": "world_trackers",
+     "label": "World trackers",
+     "value": "",
+     "choices": []
+    },
+    {
+     "name": "character_trackers",
+     "label": "Characters in the scene and their properties",
+     "value": "",
+     "choices": []
+    },
+    {
+     "name": "sections",
+     "label": "Sections",
+     "value": {
+      "setting": true,
+      "stage": true,
+      "conversation": true
+     },
+     "choices": [
+      {
+       "name": "setting",
+       "label": "Place and time",
+       "choices": [],
+       "default": true
+      },
+      {
+       "name": "stage",
+       "label": "Characters on stage",
+       "choices": [],
+       "default": true
+      },
+      {
+       "name": "conversation",
+       "label": "Conversation flow",
+       "choices": [],
+       "default": true
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "warm_up",
+   "label": "Warm-up agent",
+   "tool": null,
+   "enabled": true,
+   "injection_label": null,
+   "prompt_name": null,
+   "values": []
   }
  ],
  "app": {
-  "version": "0.10.0",
+  "version": "0.11.0",
   "launch_facts": {
    "notices": [],
    "hint": "Sample stories were imported so you can look around — type to play on, /stories switches between them, or see every command with /help · /model chooses a model · /new starts your own play.",
@@ -906,19 +1022,19 @@
   }
  ],
  "tool_prompts": {
-  "note": {
-   "name": "tool_assistant_notes_prompt",
+  "notes": {
+   "name": "tool_notes_prompt",
    "text": "You may end a reply with a fenced code block marked otk-note: a note to\nyourself that the reader never sees.\n\nWrite there only what your reply does not say and you will need, or find\nuseful, in later turns: something you decided but did not state, why you\nanswered as you did, what you are holding back or mean to bring up later,\nwhere you intend this to go. Any notes you wrote before are in your earlier\nreplies — add what is new or what changed, never what is already there or in\nthe visible text. Many turns have nothing to add; then write no block at all.\n\nWrite the notes in whatever form is clear to you later — shorthand, fragments,\na list — and keep them brief: they cost the same context as everything else.\n\nTwo examples, from unrelated exchanges. The form is free — these only show the\nrange.\n\n```otk-note\nToln recognized the seal. Saying nothing yet — he wants to see if she offers it\nfirst.\n```\n\n```otk-note\nThird time they've asked for the short version: one paragraph from now on\nunless asked for more. The figure they gave earlier was 40k, not 4k — a slip,\nnot worth correcting unless it comes to matter.\n```\n\nClose the block before anything else follows, never put a block inside another,\nand stop after the closing fence. Never mention the block's marker. Never write\nit outside the block itself."
   },
-  "question": {
+  "questions": {
    "name": "tool_questions_prompt",
    "text": "You may ask the reader ONE question when a choice is theirs to make rather than\nyours. Write it as the last thing in your reply, in a fenced code block marked\notk-question: the question on the first line, then the answers for the reader\nto pick from as numbered lines, at least two. Like this, from an unrelated\nstory:\n\n```otk-question\nDoes Mara confess tonight, or wait for the ball?\n1. She confesses tonight\n2. She waits for the ball\n3. She confesses, but to the wrong person\n```\n\nThe reader's next message is the answer.\n\nClose the block before anything else follows, never put a block inside another,\nand stop after the closing fence. Never mention the block's marker. Never write\nit outside the block itself."
   },
-  "system-info": {
+  "system_info": {
    "name": "tool_system_info_prompt",
    "text": "You may ask the time, the phase of the moon, the nearest solstice or\nequinox, and which model you are, when the story needs it: end your reply\nwith an empty fenced code block marked otk-system-info, like this:\n\n```otk-system-info\n```\n\nThe answer arrives as the next message, out of character."
   },
-  "web-search": {
+  "web_search": {
    "name": "tool_web_search_prompt",
    "text": "You may look something up on the internet when a character would, or when\nthe story needs a real fact: end your reply with a fenced code block marked\notk-web-search holding the query alone, like this, from an unrelated story:\n\n```otk-web-search\nLisbon tram routes 1930s\n```\n\nThe results arrive as the next message, out of character: short snippets\nfrom the top pages."
   }

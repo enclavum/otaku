@@ -1,0 +1,24 @@
+((OOC: You now act as the story state tracker. You have read the whole story so far. Below are:
+
+{{#if cast}}- the character list,{{/if}}
+- the story state at this point (as JSON),
+- the story continuation.
+
+Your task is to track what the continuation changes in the state and/or what events (characters
+leaving, joining, speaking, etc.) happened in the continuation - see the rules below.
+
+{{#if cast}}
+The characters in the story, to name them if they join:
+{{#each cast}}
+- {{this}}
+{{/each}}
+
+{{/if}}
+The current state:
+{{current_state}}
+
+The story continued:))
+
+{{*new_messages}}
+
+{{> supervisor_rules}}

@@ -1,0 +1,21 @@
+{{#if scene_facts || world_facts || character_facts}}
+((OOC: Current story facts:
+{{#if scene_facts || world_facts}}
+
+Scene:
+{{#each scene_facts}}
+- {{@key}}: {{this}}
+{{/each}}
+{{#each world_facts}}
+- {{@key}}: {{this}}
+{{/each}}
+{{/if}}
+{{#if character_facts}}
+
+Characters present:
+{{#each character_facts}}
+- {{@key}}{{#if this}} ({{#each this}}{{@key}}: {{this}}{{#unless @last}}; {{/unless}}{{/each}}){{/if}}
+{{/each}}
+{{/if}}
+))
+{{/if}}

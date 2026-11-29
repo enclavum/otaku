@@ -1,13 +1,13 @@
-"""A character card into a story, through the codex: a card FILE's bytes
-go into the codex first (`codex.cards.services` — a file it holds
-already makes nothing) and the codex card is brought in — or, asked to
+"""A character card into a story, through the library: a card FILE's bytes
+go into the library first (`library.cards.services` — a file it holds
+already makes nothing) and the library card is brought in — or, asked to
 (`story_only`), the file's card into the story alone, its character
-linked to no card; a codex card is brought in as it stands (an invite).
+linked to no card; a library card is brought in as it stands (an invite).
 Read and vetted for the story, nothing stored (`check_card`), then
 brought in (`import_card`), or
 several at a story's start (`bring_in_cards`): per card the typed /card
 row, the story's character — a COPY of the card's profile as its own,
-linked to the codex card — and the greeting turn; NO model call.
+linked to the library card — and the greeting turn; NO model call.
 
 The `/card` line lands as a `kind='card'` user turn, stored AS TYPED like
 every direction — the wire composes the card block from the profile at
@@ -24,8 +24,8 @@ from dataclasses import dataclass, replace
 
 from otaku.backend.app.core.services import App
 from otaku.backend.app.pictures.services import save
-from otaku.backend.codex.cards import services as codex_cards
 from otaku.backend.errors import NO_SUCH_STORY, Conflict, HeadMoved, Invalid, NotFound
+from otaku.backend.library.cards import services as library_cards
 from otaku.backend.story import chain
 from otaku.backend.story.settings.services import settings_of
 from otaku.context.cards import CARD_PROVIDER, CharacterProfile, bind, card_to_wire
@@ -47,7 +47,7 @@ class CheckedCard:
     whether it is worth warning about, the persona the story remembers
     ("" for none), whether a portrait could ride its row, and — for a
     file — the thumbnail of the picture it carries (None for none), the
-    codex card it is already (None for none) and the codex cards alike,
+    library card it is already (None for none) and the library cards alike,
     of the same name or picture."""
 
     profile: CharacterProfile
@@ -65,7 +65,7 @@ class CheckedCard:
 class BroughtIn:
     """A card brought into a story: the recorded /card row, its
     greeting turn (None where the card has none or another card greets),
-    the story's character and the codex card it is linked to (None for a
+    the story's character and the library card it is linked to (None for a
     card the story alone holds)."""
 
     line: Message
@@ -77,7 +77,7 @@ class BroughtIn:
 @dataclass(frozen=True)
 class _IncomingCard:
     """A card on its way into a story, as its character is made from it:
-    the card's own profile, the codex card it is linked to (None for a
+    the card's own profile, the library card it is linked to (None for a
     card the story alone holds), the card's name and aliases, and its
     portrait (None for none)."""
 
@@ -97,22 +97,22 @@ def check_card(
     card_id: int | None = None,
     name: str | None = None,
 ) -> CheckedCard:
-    """The card a file holds — or the codex card `card_id` — vetted for the
+    """The card a file holds — or the library card `card_id` — vetted for the
     story and nothing stored, under `name` where one is asked, else its
-    own. Raises Refused — not a card, no such codex card, a name asked
+    own. Raises Refused — not a card, no such library card, a name asked
     that is blank, a cast name already taken, the card in the story
     already."""
     thumbnail: bytes | None = None
     if data is not None:
-        checked = codex_cards.check_card_file(app, data, file_name)
+        checked = library_cards.check_card_file(app, data, file_name)
         same = checked.same_card
-        profile = codex_cards.card_profile(same) if same is not None else checked.profile
+        profile = library_cards.card_profile(same) if same is not None else checked.profile
         notes, has_picture, similar = checked.notes, checked.has_picture, checked.similar_cards
         thumbnail = checked.thumbnail
     elif card_id is not None:
-        same = codex_cards.get_card(app, card_id)
+        same = library_cards.get_card(app, card_id)
         profile, notes, has_picture, similar = (
-            codex_cards.card_profile(same),
+            library_cards.card_profile(same),
             (),
             bool(same.portraits),
             (),
@@ -142,7 +142,7 @@ def import_card(
     app: App,
     story_id: int,
     *,
-    prepared: codex_cards.PreparedCardFile | None = None,
+    prepared: library_cards.PreparedCardFile | None = None,
     card_id: int | None = None,
     name: str,
     reuse: int | None = None,
@@ -155,34 +155,34 @@ def import_card(
 ) -> tuple[BroughtIn, str]:
     """A card brought into the story, played on from `expected_head`, the
     head the caller read (HeadMoved where the head stands elsewhere,
-    nothing written — the codex included): a card FILE, read and its
+    nothing written — the library included): a card FILE, read and its
     pictures passed through the intake beforehand
-    (`codex.prepare_card_file`, off the app's thread where the caller is),
-    goes into the codex first, under its own name whatever `name` says
-    (`reuse` the codex card the reader says it is, `tagline` a card made
-    there's), a codex card `card_id` as it stands; `name` is the story's
+    (`library.prepare_card_file`, off the app's thread where the caller is),
+    goes into the library first, under its own name whatever `name` says
+    (`reuse` the library card the reader says it is, `tagline` a card made
+    there's), a library card `card_id` as it stands; `name` is the story's
     character's alone. With
-    `story_only`, a file the codex holds not — nor `reuse` names — goes
-    into the story alone: nothing written to the codex, its character
+    `story_only`, a file the library holds not — nor `reuse` names — goes
+    into the story alone: nothing written to the library, its character
     linked to no card, its portrait a picture of the story's. Then the
     typed row (speaker-linked to the new cast row, carrying the card's
     portrait where `with_pictures` asks and it has one), the character
-    with a copy of the card's profile, linked to the codex card, and the
+    with a copy of the card's profile, linked to the library card, and the
     greeting turn — answered with the one-line report. `/undo` takes the
-    exchange whole — the unplayed character with it; the codex card
+    exchange whole — the unplayed character with it; the library card
     stays. `line` is what the story RECORDS; the default names the file,
-    or the codex card."""
+    or the library card."""
     _check_head(app, story_id, expected_head)
     if prepared is not None:
         data, file_name = prepared.data, prepared.file_name
-        checked = codex_cards.check_card_file(app, data, file_name)
+        checked = library_cards.check_card_file(app, data, file_name)
         target = checked.same_card or (
-            codex_cards.get_card(app, reuse) if reuse is not None else None
+            library_cards.get_card(app, reuse) if reuse is not None else None
         )
         name = _character_name(name)
         own = target.name if target is not None else checked.profile.name
         if target is not None:
-            _ensure_written(codex_cards.card_profile(target), has_picture=bool(target.portraits))
+            _ensure_written(library_cards.card_profile(target), has_picture=bool(target.portraits))
         else:
             _ensure_written(checked.profile, has_picture=checked.has_picture)
         _ensure_free(app, story_id, name, target)
@@ -191,21 +191,21 @@ def import_card(
             incoming = _incoming_story_only(app, story_id, checked.profile, prepared, with_pictures)
             notes = [*map(_fragment, checked.notes), "kept in this story only"]
         else:
-            # The codex keeps the card as it came: another name is this story's.
-            card_id, made, _ = codex_cards.store_card_file(
+            # The library keeps the card as it came: another name is this story's.
+            card_id, made, _ = library_cards.store_card_file(
                 app, prepared, reuse=reuse, tagline=tagline
             )
-            incoming = _incoming_from_codex(codex_cards.get_card(app, card_id))
+            incoming = _incoming_from_library(library_cards.get_card(app, card_id))
             notes = [
                 *map(_fragment, checked.notes),
                 "added to Characters" if made else "the card in Characters",
             ]
     elif card_id is not None:
-        target = codex_cards.get_card(app, card_id)
+        target = library_cards.get_card(app, card_id)
         name = _character_name(name)
-        _ensure_written(codex_cards.card_profile(target), has_picture=bool(target.portraits))
+        _ensure_written(library_cards.card_profile(target), has_picture=bool(target.portraits))
         _ensure_free(app, story_id, name, target)
-        incoming = _incoming_from_codex(target)
+        incoming = _incoming_from_library(target)
         notes, default_line = [], f"/card {name}"
     else:
         raise Invalid("A card is brought in from a file or from Characters.")
@@ -235,16 +235,16 @@ def import_card(
 
 
 def check_cards(app: App, card_ids: Sequence[int]) -> tuple[Card, ...]:
-    """The codex cards a story is started with, in pick order — refused
-    for a card the codex does not hold, one picked twice, one with
+    """The library cards a story is started with, in pick order — refused
+    for a card the library does not hold, one picked twice, one with
     neither text nor a picture (`_is_playable`), and two of one name, which
     one story's cast cannot hold."""
     if len(set(card_ids)) != len(card_ids):
         raise Invalid("A card is picked twice.")
-    picked = tuple(codex_cards.get_card(app, card_id) for card_id in card_ids)
+    picked = tuple(library_cards.get_card(app, card_id) for card_id in card_ids)
     seen: set[str] = set()
     for card in picked:
-        if not _is_playable(codex_cards.card_profile(card), has_picture=bool(card.portraits)):
+        if not _is_playable(library_cards.card_profile(card), has_picture=bool(card.portraits)):
             raise Conflict(f"{card.name} card is empty, cannot start a story with it.")
         if card.name.casefold() in seen:
             raise Conflict(f"Two of the cards are called {card.name} — rename one first.")
@@ -260,7 +260,7 @@ def bring_in_cards(
     card_pictures: Collection[int],
     persona: str,
 ) -> list[BroughtIn]:
-    """Codex cards brought into a story just made, in pick order: a card
+    """Library cards brought into a story just made, in pick order: a card
     row and a character each — the row carrying the card's portrait for
     a card in `card_pictures` — then the greeting of the first card that has
     one: one greeting, so the story opens on one voice."""
@@ -272,7 +272,7 @@ def bring_in_cards(
         one, profile = _bring_in(
             app,
             story_id,
-            _incoming_from_codex(card),
+            _incoming_from_library(card),
             name=card.name,
             persona=persona,
             with_pictures=card.id in card_pictures,
@@ -308,7 +308,7 @@ def _bring_in(
     """One card's row and character: the typed row (its portrait on it
     where asked and the card has one), the character — the card's
     profile under `name` as its copy, the card's name and aliases its
-    aliases, linked to the codex card where there is one — and the row's
+    aliases, linked to the library card where there is one — and the row's
     speaker link. Answered with the profile as the story holds it, which
     its greeting speaks from."""
     profile = replace(incoming.profile, name=name, user=persona)
@@ -345,10 +345,10 @@ def _bring_in(
     return BroughtIn(recorded, None, character_id, incoming.card_id), profile
 
 
-def _incoming_from_codex(card: Card) -> _IncomingCard:
-    """A codex card on its way into a story, linked to it."""
+def _incoming_from_library(card: Card) -> _IncomingCard:
+    """A library card on its way into a story, linked to it."""
     return _IncomingCard(
-        codex_cards.card_profile(card),
+        library_cards.card_profile(card),
         card.id,
         card.name,
         card.aliases,
@@ -361,11 +361,11 @@ def _incoming_story_only(
     app: App,
     story_id: int,
     profile: CharacterProfile,
-    prepared: codex_cards.PreparedCardFile,
+    prepared: library_cards.PreparedCardFile,
     with_pictures: bool,
 ) -> _IncomingCard:
     """A card file's card on its way into a story that alone will hold
-    it: its profile, no codex card, and its picture — stored as the
+    it: its profile, no library card, and its picture — stored as the
     story's, where its row is to carry it — its portrait."""
     portrait = None
     if with_pictures and prepared.main is not None:
@@ -415,7 +415,7 @@ def _fragment(sentence: str) -> str:
 
 def _check_head(app: App, story_id: int, expected_head: int | None) -> None:
     """The story there, its head where the caller saw it — checked before
-    the codex is written, so a refusal leaves both as they were."""
+    the library is written, so a refusal leaves both as they were."""
     if not app._store.stories.exists(story_id):
         raise NotFound(NO_SUCH_STORY)
     head = app._store.stories.get_head(story_id)
@@ -441,15 +441,15 @@ def _ensure_written(profile: CharacterProfile, *, has_picture: bool) -> None:
 
 def _is_playable(profile: CharacterProfile, *, has_picture: bool) -> bool:
     """Whether a card gives a story more than its name: text
-    (`codex_cards.is_blank` says it has none yet), or a picture — a name
+    (`library_cards.is_blank` says it has none yet), or a picture — a name
     and a picture are enough."""
-    return has_picture or not codex_cards.is_blank(profile)
+    return has_picture or not library_cards.is_blank(profile)
 
 
 def _ensure_free(app: App, story_id: int, name: str, card: Card | None) -> None:
     """Refused where the story's cast already answers to the name —
     bringing the card in over it would double the character — or already
-    holds the codex card, under another name."""
+    holds the library card, under another name."""
     existing = app._store.characters.find(story_id, name)
     if existing is not None:
         source = "imported earlier" if existing.profile else "extracted from play"
@@ -486,7 +486,7 @@ def _remembered_persona(app: App, story_id: int | None) -> str:
     if story_id is None:
         return ""
     for character in reversed(app._store.characters.list(story_id)):
-        profile = codex_cards.story_profile(character)
+        profile = library_cards.story_profile(character)
         if profile is not None and profile.user:
             return profile.user
     return ""

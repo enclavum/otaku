@@ -1,0 +1,483 @@
+[
+  {
+    "message": 3,
+    "update": {
+      "setting": {
+        "place": "Post road above the Meade valley",
+        "time": "late afternoon"
+      },
+      "world": {
+        "weather": "clear, dry",
+        "the river": "completely dry, reduced to a channel of pale stones",
+        "the map": "shows the Meade river as a confident blue line"
+      },
+      "stage": {
+        "joined": [
+          "Maren"
+        ]
+      }
+    },
+    "record": {
+      "setting": {
+        "place": "Post road above the Meade valley",
+        "time": "late afternoon",
+        "days_rolled_over": null,
+        "days_passed": 0,
+        "date": ""
+      },
+      "world": {
+        "weather": "clear, dry",
+        "the river": "completely dry, reduced to a channel of pale stones",
+        "the map": "shows the Meade river as a confident blue line"
+      },
+      "stage": {
+        "joined": [
+          "Maren"
+        ],
+        "left": [],
+        "renamed": {}
+      },
+      "conversation": {
+        "spoke": "",
+        "addressed": "",
+        "next": "",
+        "intervene": ""
+      },
+      "question": "",
+      "characters": {
+        "Maren": {}
+      }
+    },
+    "provider": "llamacpp",
+    "model": "gemma-3-27b-it-Q4_K_M.gguf"
+  },
+  {
+    "message": 5,
+    "update": {
+      "setting": {
+        "place": "Dry riverbed, the Meade valley"
+      },
+      "characters": {
+        "Maren": {
+          "mood": "puzzled, unsettled",
+          "goal": "understand why the river has disappeared"
+        }
+      },
+      "stage": {
+        "joined": [
+          "the figure by the ferry"
+        ]
+      },
+      "conversation": {
+        "next": "Maren"
+      }
+    },
+    "record": {
+      "setting": {
+        "place": "Dry riverbed, the Meade valley",
+        "time": "late afternoon",
+        "days_rolled_over": null,
+        "days_passed": 0,
+        "date": ""
+      },
+      "world": {
+        "weather": "clear, dry",
+        "the river": "completely dry, reduced to a channel of pale stones",
+        "the map": "shows the Meade river as a confident blue line"
+      },
+      "stage": {
+        "joined": [
+          "the figure by the ferry"
+        ],
+        "left": [],
+        "renamed": {}
+      },
+      "conversation": {
+        "spoke": "",
+        "addressed": "",
+        "next": "Maren",
+        "intervene": ""
+      },
+      "question": "",
+      "characters": {
+        "Maren": {
+          "mood": "puzzled, unsettled",
+          "goal": "understand why the river has disappeared"
+        },
+        "the figure by the ferry": {}
+      }
+    },
+    "provider": "llamacpp",
+    "model": "gemma-3-27b-it-Q4_K_M.gguf"
+  },
+  {
+    "message": 7,
+    "update": {
+      "setting": {
+        "place": "Ferry landing, the Meade valley"
+      },
+      "characters": {
+        "the figure by the ferry": {
+          "mood": "resigned, cautious",
+          "goal": "be believed about where the river went"
+        }
+      },
+      "stage": {
+        "renamed": {
+          "the figure by the ferry": "Tallis"
+        }
+      },
+      "conversation": {
+        "spoke": "Tallis",
+        "addressed": "Maren",
+        "next": "Maren"
+      }
+    },
+    "record": {
+      "setting": {
+        "place": "Ferry landing, the Meade valley",
+        "time": "late afternoon",
+        "days_rolled_over": null,
+        "days_passed": 0,
+        "date": ""
+      },
+      "world": {
+        "weather": "clear, dry",
+        "the river": "completely dry, reduced to a channel of pale stones",
+        "the map": "shows the Meade river as a confident blue line"
+      },
+      "stage": {
+        "joined": [],
+        "left": [],
+        "renamed": {
+          "the figure by the ferry": "Tallis"
+        }
+      },
+      "conversation": {
+        "spoke": "Tallis",
+        "addressed": "Maren",
+        "next": "Maren",
+        "intervene": ""
+      },
+      "question": "",
+      "characters": {
+        "Maren": {
+          "mood": "puzzled, unsettled",
+          "goal": "understand why the river has disappeared"
+        },
+        "Tallis": {
+          "mood": "resigned, cautious",
+          "goal": "be believed about where the river went"
+        }
+      }
+    },
+    "provider": "llamacpp",
+    "model": "gemma-3-27b-it-Q4_K_M.gguf"
+  },
+  {
+    "message": 9,
+    "update": {
+      "setting": {
+        "place": "Dry channel above the ferry, the Meade valley"
+      },
+      "world": {
+        "the river": "completely dry, evidence of water flowing uphill (scour marks, combed grass, waterline stains)"
+      },
+      "characters": {
+        "Maren": {
+          "mood": "focused, analytical"
+        },
+        "Tallis": {
+          "mood": "relieved, somber",
+          "goal": "show Maren where the river went"
+        }
+      },
+      "conversation": {
+        "spoke": "Tallis",
+        "addressed": "Maren",
+        "next": "Maren"
+      }
+    },
+    "record": {
+      "setting": {
+        "place": "Dry channel above the ferry, the Meade valley",
+        "time": "late afternoon",
+        "days_rolled_over": null,
+        "days_passed": 0,
+        "date": ""
+      },
+      "world": {
+        "weather": "clear, dry",
+        "the river": "completely dry, evidence of water flowing uphill (scour marks, combed grass, waterline stains)",
+        "the map": "shows the Meade river as a confident blue line"
+      },
+      "stage": {
+        "joined": [],
+        "left": [],
+        "renamed": {}
+      },
+      "conversation": {
+        "spoke": "Tallis",
+        "addressed": "Maren",
+        "next": "Maren",
+        "intervene": ""
+      },
+      "question": "",
+      "characters": {
+        "Maren": {
+          "mood": "focused, analytical",
+          "goal": "understand why the river has disappeared"
+        },
+        "Tallis": {
+          "mood": "relieved, somber",
+          "goal": "show Maren where the river went"
+        }
+      }
+    },
+    "provider": "llamacpp",
+    "model": "gemma-3-27b-it-Q4_K_M.gguf"
+  },
+  {
+    "message": 11,
+    "update": {
+      "setting": {
+        "place": "Ferry deck, the Meade valley"
+      },
+      "world": {
+        "the map": "the inked river line moved on its own, leaning toward Tallis's finger"
+      },
+      "characters": {
+        "Maren": {
+          "mood": "shocked, analytical"
+        },
+        "Tallis": {
+          "mood": "somber, cautious"
+        }
+      },
+      "conversation": {
+        "spoke": "Tallis",
+        "addressed": "Maren",
+        "next": "Maren"
+      }
+    },
+    "record": {
+      "setting": {
+        "place": "Ferry deck, the Meade valley",
+        "time": "late afternoon",
+        "days_rolled_over": null,
+        "days_passed": 0,
+        "date": ""
+      },
+      "world": {
+        "weather": "clear, dry",
+        "the river": "completely dry, evidence of water flowing uphill (scour marks, combed grass, waterline stains)",
+        "the map": "the inked river line moved on its own, leaning toward Tallis's finger"
+      },
+      "stage": {
+        "joined": [],
+        "left": [],
+        "renamed": {}
+      },
+      "conversation": {
+        "spoke": "Tallis",
+        "addressed": "Maren",
+        "next": "Maren",
+        "intervene": ""
+      },
+      "question": "",
+      "characters": {
+        "Maren": {
+          "mood": "shocked, analytical",
+          "goal": "understand why the river has disappeared"
+        },
+        "Tallis": {
+          "mood": "somber, cautious",
+          "goal": "show Maren where the river went"
+        }
+      }
+    },
+    "provider": "llamacpp",
+    "model": "gemma-3-27b-it-Q4_K_M.gguf"
+  },
+  {
+    "message": 14,
+    "update": {
+      "setting": {
+        "place": "Harrow Lock",
+        "time": "dusk"
+      },
+      "world": {
+        "the map": "the river's true course marked in red ink"
+      },
+      "characters": {
+        "Maren": {
+          "mood": "determined, curious",
+          "goal": "investigate the source of the running water sound at Harrow Lock"
+        }
+      },
+      "stage": {
+        "left": [
+          "Tallis"
+        ]
+      }
+    },
+    "record": {
+      "setting": {
+        "place": "Harrow Lock",
+        "time": "dusk",
+        "days_rolled_over": null,
+        "days_passed": 0,
+        "date": ""
+      },
+      "world": {
+        "weather": "clear, dry",
+        "the river": "completely dry, evidence of water flowing uphill (scour marks, combed grass, waterline stains)",
+        "the map": "the river's true course marked in red ink"
+      },
+      "stage": {
+        "joined": [],
+        "left": [
+          "Tallis"
+        ],
+        "renamed": {}
+      },
+      "conversation": {
+        "spoke": "",
+        "addressed": "",
+        "next": "",
+        "intervene": ""
+      },
+      "question": "",
+      "characters": {
+        "Maren": {
+          "mood": "determined, curious",
+          "goal": "investigate the source of the running water sound at Harrow Lock"
+        }
+      }
+    },
+    "provider": "llamacpp",
+    "model": "gemma-3-27b-it-Q4_K_M.gguf"
+  },
+  {
+    "message": 16,
+    "update": {
+      "setting": {
+        "place": "Lock chamber, Harrow Lock",
+        "time": "night"
+      },
+      "world": {
+        "the river": "completely dry, except for a thin sheet of water flowing uphill through the lock chamber and into the culvert"
+      },
+      "characters": {
+        "Maren": {
+          "mood": "alert, cautious",
+          "goal": "investigate the voice in the culvert"
+        }
+      },
+      "stage": {
+        "joined": [
+          "the voice from the culvert"
+        ]
+      },
+      "conversation": {
+        "spoke": "the voice from the culvert",
+        "addressed": "Maren",
+        "next": "Maren"
+      }
+    },
+    "record": {
+      "setting": {
+        "place": "Lock chamber, Harrow Lock",
+        "time": "night",
+        "days_rolled_over": null,
+        "days_passed": 0,
+        "date": ""
+      },
+      "world": {
+        "weather": "clear, dry",
+        "the river": "completely dry, except for a thin sheet of water flowing uphill through the lock chamber and into the culvert",
+        "the map": "the river's true course marked in red ink"
+      },
+      "stage": {
+        "joined": [
+          "the voice from the culvert"
+        ],
+        "left": [],
+        "renamed": {}
+      },
+      "conversation": {
+        "spoke": "the voice from the culvert",
+        "addressed": "Maren",
+        "next": "Maren",
+        "intervene": ""
+      },
+      "question": "",
+      "characters": {
+        "Maren": {
+          "mood": "alert, cautious",
+          "goal": "investigate the voice in the culvert"
+        },
+        "the voice from the culvert": {}
+      }
+    },
+    "provider": "llamacpp",
+    "model": "gemma-3-27b-it-Q4_K_M.gguf"
+  },
+  {
+    "message": 18,
+    "update": {
+      "world": {
+        "the map": "the red line runs on past the lock and up the hill, into unsurveyed country"
+      },
+      "characters": {
+        "the voice from the culvert": {
+          "mood": "impatient, expectant",
+          "goal": "get Maren to enter the culvert"
+        }
+      },
+      "conversation": {
+        "spoke": "the voice from the culvert",
+        "addressed": "Maren",
+        "next": "Maren"
+      }
+    },
+    "record": {
+      "setting": {
+        "place": "Lock chamber, Harrow Lock",
+        "time": "night",
+        "days_rolled_over": null,
+        "days_passed": 0,
+        "date": ""
+      },
+      "world": {
+        "weather": "clear, dry",
+        "the river": "completely dry, except for a thin sheet of water flowing uphill through the lock chamber and into the culvert",
+        "the map": "the red line runs on past the lock and up the hill, into unsurveyed country"
+      },
+      "stage": {
+        "joined": [],
+        "left": [],
+        "renamed": {}
+      },
+      "conversation": {
+        "spoke": "the voice from the culvert",
+        "addressed": "Maren",
+        "next": "Maren",
+        "intervene": ""
+      },
+      "question": "",
+      "characters": {
+        "Maren": {
+          "mood": "alert, cautious",
+          "goal": "investigate the voice in the culvert"
+        },
+        "the voice from the culvert": {
+          "mood": "impatient, expectant",
+          "goal": "get Maren to enter the culvert"
+        }
+      }
+    },
+    "provider": "llamacpp",
+    "model": "gemma-3-27b-it-Q4_K_M.gguf"
+  }
+]

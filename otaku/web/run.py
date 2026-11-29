@@ -139,8 +139,8 @@ def _serve(
     stopping: Callable[[str], None] | None = None,
 ) -> bool:
     """Serve the app until interrupted — the composition root
-    under `run`, the background worker started here for the same reason
-    `chat.run` starts it. `config` is the address in force
+    under `run`, the background agents started here for the same reason
+    `chat.run` starts them. `config` is the address in force
     (`api.settings.web`); `custom_web_dir` is the home folder's own web directory, where
     the reader's `custom.css` lives and nothing else is ever read from;
     `cert_dir` is where the TLS pair lives, read only when the address
@@ -158,7 +158,7 @@ def _serve(
     keys at the terminal (Ctrl+D as Ctrl+C, Ctrl+R as a stop that asks to
     be served again) are watched only there too. Returns whether Ctrl+R
     asked."""
-    app.start_worker()
+    app.start_agents()
     server = _bind_server(app, config, custom_web_dir, cert_dir, show)
     # Serving runs on a thread of its own, and every handler hands its
     # work to the app's (`App.run`), so THIS one only waits for the stop.
@@ -266,7 +266,7 @@ def _bind_server(
                 # report a crash would wait behind the very job that
                 # crashed.
                 record=app.record_crash,
-                working=interface.app.status.get,
+                agents=lambda: interface.app.status.get().agents,
                 # A landed reply rings the terminal this server was
                 # launched from — one user, one desk: the browser and
                 # this shell sit in front of the same reader, and the

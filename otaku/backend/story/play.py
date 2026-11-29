@@ -12,8 +12,10 @@ provider's own chunks never leave this module); and exactly one of
 everything that arrived, fences included; a call of a tool the user
 answers or otaku runs ends the reply, and nothing past it is read.
 Closing mid-stream keeps and records what arrived. A new reply arms the
-worker's idle-debounced extraction pass; every submission (submit,
-regenerate, undo) defers pending work first.
+extractor agent's idle-debounced pass, and a turn that ended clean is
+handed to the supervisor where the story has one; a turn's start — a
+submit, a regenerate — cancels every warm-up not ended, and a reply
+waits for an agent's call on its engine to let go of it.
 """
 
 from collections.abc import Generator, Iterator, Sequence
@@ -22,6 +24,7 @@ from dataclasses import dataclass, field, replace
 from otaku.backend.app.core.services import App
 from otaku.backend.app.pictures.services import IntakePicture, RawFile, read_picture, save
 from otaku.backend.errors import NO_MODEL_HINT, NO_SUCH_STORY, Conflict, Invalid, NotFound
+from otaku.backend.story.agents import AgentOrchestrator
 from otaku.backend.story.chain import (
     append_message,
     check_head,
@@ -30,18 +33,29 @@ from otaku.backend.story.chain import (
     record_discard,
     reply_start_index,
 )
-from otaku.backend.story.request import assemble, build_job
-from otaku.backend.story.settings.services import StorySettings, ToolSetting, settings_of
+from otaku.backend.story.request import assemble
+from otaku.backend.story.settings.services import (
+    Layout,
+    StorySettings,
+    ToolSetting,
+    can_attach,
+    settings_of,
+    wire_template,
+)
 from otaku.backend.story.tools import TOOLS, Actor, Tool, read_call
 from otaku.context import syntax
-from otaku.context.assembler import ContextOverflowError, context_in_force, get_join_type
+from otaku.context.assembler import (
+    ContextOverflowError,
+    context_in_force,
+    get_join_type,
+)
 from otaku.context.prompt import AssembledPrompt, JoinType
 from otaku.context.tools import FENCE, Prose, ReplyParser, ToolCall, parse_reply
 from otaku.providers import OpenAIClient, ProviderError, Reasoning, Reply, Stats, Text, templates
 from otaku.settings.state import ModelRef, ModelRole
 from otaku.store.pictures import Attachment
 from otaku.store.schema import Character, Message
-from otaku.store.story import Layout, StoryMode
+from otaku.store.story import StoryMode
 
 # How many pictures one turn may carry, and the refusals that are not
 # about one file: a model that cannot see, too many on one turn.
@@ -49,7 +63,7 @@ _MAX_PICTURES = 8
 _CANNOT_SEE = "This model cannot see pictures."
 _TOO_MANY = f"At most {_MAX_PICTURES} pictures on one turn."
 # A picture is refused over the text wire though the model sees: the
-# request is one text, which has no room for one (`ModelFacts.can_attach`).
+# request is one text, which has no room for one (`settings.can_attach`).
 NO_PICTURE_ON_TEXT = "The request is one text here: no picture can ride it."
 # A reply that brought no text — whitespace, or thinking alone: no row is
 # recorded, and the stream says so rather than end as if it had answered.
@@ -58,6 +72,8 @@ _EMPTY_REPLY = "The model sent an empty reply."
 NOTHING_TO_SEND = "Nothing to send: type a line."
 # A regenerate with no reply to take again — no story at all included.
 NOTHING_TO_REGENERATE = "Nothing to regenerate."
+# Where a failure to submit the agents' jobs at a turn's end is filed.
+_TURN_END_JOBS = "agents at a turn's end"
 
 
 @dataclass(frozen=True)
@@ -193,7 +209,7 @@ def submit_line(
     recorded — it is story — and Declined(NO_MODEL_HINT) ends the stream
     after it.
     Closing the generator mid-stream records the partial reply and its
-    usage. A new reply arms the worker's idle extraction pass —
+    usage. A new reply arms the extractor agent's idle pass —
     [lore_extraction].enabled gates ONLY this automatic arming; the
     forced /extract path always works. The line is recorded in the
     layout's mode: in story mode the breaks at its edges kept — the
@@ -227,7 +243,7 @@ def _checked(
     # the turn records.
     if files and not facts.vision:
         raise Conflict(_CANNOT_SEE)
-    if files and not facts.can_attach(layout):
+    if files and not can_attach(facts, layout):
         raise Conflict(NO_PICTURE_ON_TEXT)
     if len(files) > _MAX_PICTURES:
         raise Invalid(_TOO_MANY)
@@ -280,7 +296,7 @@ def _submit_events(
     """`submit`'s stream over the story's chain as it was read, which it
     keeps current as its rows land. Not an undo or a regenerate, so no
     revert is left to take."""
-    app.note_submission()
+    AgentOrchestrator(app).on_turn_started(story_id)
     forget_discards(app, story_id)
     if not line.strip() and not pictures:
         # A continue: the reply follows the story as it stands — another
@@ -351,7 +367,7 @@ def _regenerate_events(
     `regenerate` read, and the fresh take over what stands before it —
     the reply set aside going on the story's discards once the take
     stands, a take stopped included."""
-    app.note_submission()
+    AgentOrchestrator(app).on_turn_started(story_id)
     popped, chain = pop_reply(app, story_id, expected_head=expected_head)
     # The prompt the take re-runs — absent when the story is a promptless
     # reply, or the take was a CONTINUE after the model's own row, which
@@ -391,7 +407,8 @@ def _reply_events(
 ) -> Iterator[Event]:
     """Stream one completion for a story as `chain` holds it, yielding
     deltas, and record whatever arrived — on a clean end, a failure, and
-    a mid-stream close alike; `chain` follows every row that lands.
+    a mid-stream close alike; `chain` follows every row that lands. The
+    agents get their jobs at the turn's end (`story.agents.AgentOrchestrator`).
     `reply_kind` is the kind the REPLY is stored under — never inferred
     from the prompt's own kind, because a /you
     switch also ends on an ((OOC:)) turn yet wants an in-character
@@ -405,6 +422,34 @@ def _reply_events(
         # once a model exists.
         yield Declined(NO_MODEL_HINT)
         return
+    # A user call: no agent job starts on its engine while it lasts, and
+    # one running there gives way first — a machine serves one request at
+    # a time (`AgentRunner.give_way`).
+    with app._agents_runner.give_way(model.provider, on_idle=app._on_idle):
+        yield from _answer_events(
+            app,
+            story_id,
+            chain,
+            model,
+            client,
+            reply_kind=reply_kind,
+            reply_speaker=reply_speaker,
+        )
+
+
+def _answer_events(
+    app: App,
+    story_id: int,
+    chain: list[Message],
+    model: ModelRef,
+    client: OpenAIClient,
+    *,
+    reply_kind: str,
+    reply_speaker: Character | None,
+) -> Iterator[Event]:
+    """`_reply_events`' work on the model, inside its user call: the model
+    loaded, the request assembled and streamed, what arrived recorded,
+    and the agents' jobs submitted at the end."""
     try:
         # A cold model is loaded first, so the window the prompt is cut
         # to is the runner's and not a substitute (`OpenAIModels.ready`).
@@ -421,13 +466,13 @@ def _reply_events(
         # is raised or more scenes close. The sentence is the assembler's.
         yield Declined(str(e))
         return
-    # The wire is the layout's on the model in use (`ModelFacts.
-    # wire_template`, `_request`). A reply is recorded in the layout's
+    # The wire is the layout's on the model in use (`settings.wire_template`,
+    # `_request`). A reply is recorded in the layout's
     # mode over either wire, in story mode a break it opens with kept:
     # the paragraph it starts (`get_join_type`).
     settings = settings_of(app, story_id)
     layout = settings.layout
-    resolved = app._model_facts().wire_template(layout)
+    resolved = wire_template(app._model_facts(), layout)
     mode = layout.mode
     # A text completion that comes back EMPTY, its stream ending clean —
     # an instruct model at the end of a closed paragraph ends its turn at
@@ -442,79 +487,101 @@ def _reply_events(
     # recorded but not asked about.
     ending = _ending_switched_on(settings)
     attempt = _Attempt(ReplyParser(ending=ending))
-    for round_ in range(_MAX_TOOL_ROUNDS + 1):
-        if round_:
-            try:
-                assembled = assemble(app, story_id, context_window, chain)
-            except ContextOverflowError as e:
-                yield Declined(str(e))
+    # Whether a reply landed this turn, whatever came after, and whether
+    # the turn ended clean: what decides the agents' jobs at its end.
+    landed = clean = False
+    try:
+        for round_ in range(_MAX_TOOL_ROUNDS + 1):
+            if round_:
+                try:
+                    assembled = assemble(app, story_id, context_window, chain)
+                except ContextOverflowError as e:
+                    yield Declined(str(e))
+                    return
+            # The row the reply goes on from: how it joins is told with its
+            # first piece (`ProsePiece.join_type`).
+            last = chain[-1] if chain else None
+            for opener in openers:
+                # The tool calls told apart from the prose as they stream. A
+                # call of a tool the user answers or otaku runs ends the reply where
+                # its closing fence does: the stream is cut there, and nothing
+                # rides the request for it — the rule is otaku's, the same on
+                # every engine.
+                attempt = _Attempt(ReplyParser(ending=ending))
+                stream = _request(app, client, model, assembled, resolved, opener)
+                try:
+                    yield from _drain(stream, attempt, opener, last=last, mode=mode)
+                except (GeneratorExit, KeyboardInterrupt):
+                    # The frontend closed the stream mid-way, or the terminal's
+                    # Ctrl+C landed in the wait itself, inside this frame — the
+                    # same cancel-and-keep. No more yields are possible: record
+                    # and re-raise. What the stream came to so far is filed too
+                    # — the prefill was spent and billed, whatever the reader
+                    # saw.
+                    closed = _land_reply(
+                        app,
+                        story_id,
+                        model,
+                        chain,
+                        attempt.content,
+                        stream.stats,
+                        reply_kind,
+                        reply_speaker,
+                        mode,
+                    )
+                    landed = landed or closed is not None
+                    raise
+                except Exception as e:  # the stream failed; what streamed is kept
+                    # The provider package's own sentence: it names the provider
+                    # and carries the server's explanation where there was one.
+                    attempt.error = str(e)
+                if attempt.content or attempt.error is not None:
+                    break
+            content, final = attempt.content, attempt.final
+            if final is None and attempt.error is None:
+                # A stream ended before its last chunk — where nobody reads any
+                # more, or at a call that ends the reply — files its own account
+                # so far: the wait it spent, what the wire stated by then.
+                final = stream.stats
+            tool_call: Tool | None = None
+            if attempt.parser.cut is not None:
+                # Kept through the fence that ended the call, the recorder's own
+                # where the model opened another block instead.
+                body = "".join(content)[: attempt.parser.cut.at]
+                content = [body if attempt.parser.cut.fenced else body + "\n" + FENCE]
+                tool_call = _last_tool_call(content[0])
+            reply = _land_reply(
+                app, story_id, model, chain, content, final, reply_kind, reply_speaker, mode
+            )
+            if reply is not None:
+                landed = True
+                yield _landed(chain)
+            if attempt.error is not None:
+                yield Failed(attempt.error)
                 return
-        # The row the reply goes on from: how it joins is told with its
-        # first piece (`ProsePiece.join_type`).
-        last = chain[-1] if chain else None
-        for opener in openers:
-            # The tool calls told apart from the prose as they stream. A
-            # call of a tool the user answers or otaku runs ends the reply where
-            # its closing fence does: the stream is cut there, and nothing
-            # rides the request for it — the rule is otaku's, the same on
-            # every engine.
-            attempt = _Attempt(ReplyParser(ending=ending))
-            stream = _request(app, client, model, assembled, resolved, opener)
-            try:
-                yield from _drain(stream, attempt, opener, last=last, mode=mode)
-            except (GeneratorExit, KeyboardInterrupt):
-                # The frontend closed the stream mid-way, or the terminal's
-                # Ctrl+C landed in the wait itself, inside this frame — the
-                # same cancel-and-keep. No more yields are possible: record
-                # and re-raise. What the stream came to so far is filed too
-                # — the prefill was spent and billed, whatever the reader
-                # saw.
-                _land_reply(
-                    app,
-                    story_id,
-                    model,
-                    chain,
-                    attempt.content,
-                    stream.stats,
-                    reply_kind,
-                    reply_speaker,
-                    mode,
-                )
-                raise
-            except Exception as e:  # the stream failed; what streamed is kept
-                # The provider package's own sentence: it names the provider
-                # and carries the server's explanation where there was one.
-                attempt.error = str(e)
-            if attempt.content or attempt.error is not None:
+            if reply is None:
+                yield EmptyReply(_EMPTY_REPLY)
+                return
+            if tool_call is None or tool_call.actor is not Actor.SYSTEM:
                 break
-        content, final = attempt.content, attempt.final
-        if final is None and attempt.error is None:
-            # A stream ended before its last chunk — where nobody reads any
-            # more, or at a call that ends the reply — files its own account
-            # so far: the wait it spent, what the wire stated by then.
-            final = stream.stats
-        tool_call: Tool | None = None
-        if attempt.parser.cut is not None:
-            # Kept through the fence that ended the call, the recorder's own
-            # where the model opened another block instead.
-            body = "".join(content)[: attempt.parser.cut.at]
-            content = [body if attempt.parser.cut.fenced else body + "\n" + FENCE]
-            tool_call = _last_tool_call(content[0])
-        reply = _land_reply(
-            app, story_id, model, chain, content, final, reply_kind, reply_speaker, mode
-        )
-        if reply is not None:
+            _land_tool_message(app, story_id, chain, tool_call, mode)
             yield _landed(chain)
-        if attempt.error is not None:
-            yield Failed(attempt.error)
-            return
-        if reply is None:
-            yield EmptyReply(_EMPTY_REPLY)
-            return
-        if tool_call is None or tool_call.actor is not Actor.SYSTEM:
-            break
-        _land_tool_message(app, story_id, chain, tool_call, mode)
-        yield _landed(chain)
+        clean = True
+    finally:
+        # The agents' jobs follow the turn and never end it: what fails in
+        # making them is filed, and the turn ends as it would have.
+        try:
+            AgentOrchestrator(app).on_turn_ended(
+                story_id,
+                model,
+                assembled,
+                chain,
+                context_window,
+                clean=clean,
+                landed=landed,
+            )
+        except Exception as e:
+            app.record_crash(_TURN_END_JOBS, e)
     # Measured against what the story was cut to: the model's window under
     # the configured cap — unknown with the window.
     limit = app._config().context_limit
@@ -530,7 +597,7 @@ def _request(
     resolved: templates.TextTemplate | None,
     opener: str,
 ) -> Reply:
-    """The request the wire sends (`ModelFacts.wire_template`), the same stream
+    """The request the wire sends (`settings.wire_template`), the same stream
     coming back either way. In the text wire (`resolved`, the model's text
     template) it is ONE TEXT the model continues over the engine's text
     wire — the assembly's own rendering (`AssembledPrompt.as_text`, the
@@ -635,10 +702,10 @@ def _pieces(found: list[Prose | ToolCall]) -> Iterator[Event]:
 
 
 def _ending_switched_on(settings: StorySettings) -> frozenset[str]:
-    """The names of the tools the user answers or otaku runs that a
+    """The tags of the tools the user answers or otaku runs that a
     story's settings switch on — whose call ends the reply."""
     return frozenset(
-        setting.tool.name
+        setting.tool.tag
         for setting in settings
         if isinstance(setting, ToolSetting)
         and setting.enabled
@@ -691,14 +758,14 @@ def _land_tool_message(
     app: App, story_id: int, chain: list[Message], tool_call: Tool, mode: StoryMode
 ) -> Message:
     """Run the tool and record its result as a TOOL turn of the story —
-    nobody's line, the tool's name its `provider` — and hand the row
+    nobody's line, the tool's tag (`Tool.tag`) its `provider` — and hand the row
     back for the frontends to draw."""
     # the tool reads what it needs off the app, and writes nothing
     result = tool_call.run(app)
     row = append_message(
         app,
         story_id,
-        Message(role="tool", kind="tool", body=result, provider=tool_call.name, mode=mode),
+        Message(role="tool", kind="tool", body=result, provider=tool_call.tag, mode=mode),
         after=chain[-1].id if chain else None,
     )
     chain.append(row)
@@ -717,8 +784,8 @@ def _land_reply(
     mode: StoryMode,
 ) -> Message | None:
     """Record what arrived on the story — the reply row (when any text
-    did), the usage — and arm the idle extraction pass. The one landing
-    site for clean ends, failures, and mid-stream closes. `model` is the
+    did), and the usage. The one landing site for clean ends, failures,
+    and mid-stream closes. `model` is the
     one that wrote it, `mode` the one it was written in."""
     reply: Message | None = None
     if content:
@@ -752,6 +819,4 @@ def _land_reply(
             cached_tokens=final.cached_tokens,
             duration_seconds=final.total_seconds,
         )
-    if reply is not None and app._config().lore_enabled:
-        app._worker.schedule(build_job(app, story_id))
     return reply

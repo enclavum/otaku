@@ -1,12 +1,12 @@
 """The files folder beside the database: what a turn's pictures and a
-codex card's are on disk, and the card file a card was imported from.
+library card's are on disk, and the card file a card was imported from.
 A picture is stored as the model sees it, a raw file as it came, each
 sealed with the session cipher like every column that holds the
 reader's content, under a name a person can read in a listing:
 
     pic-0024-20260918-a3f9c1e2.jpg          a turn's picture, by its story's number
     pic-0024-20260918-a3f9c1e2-thumb.jpg    its thumbnail
-    crd-0012-20261011-0b7e44d1.png          a codex card's picture, by the card's
+    crd-0012-20261011-0b7e44d1.png          a library card's picture, by the card's
     crd-0012-20261011-5c1d9e07-orig.charx   the card file it was imported from, as it came
 
 Whose it is (`Owner`), its number, the day it was added, and a four-byte
@@ -60,7 +60,7 @@ _MEDIA_TYPES = {".jpg": "image/jpeg", ".png": "image/png"}
 
 class Owner(Enum):
     """Whose a file is, the first word of its name: a turn's, numbered
-    by its story, or a codex card's, numbered by the card."""
+    by its story, or a library card's, numbered by the card."""
 
     STORY = "pic"
     CARD = "crd"

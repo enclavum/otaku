@@ -98,7 +98,7 @@ openapi: 3.1.0
 
 info:
   title: otaku web API
-  version: 0.10.0
+  version: 0.11.0
   contact:
     name: otaku
     url: https://otaku.sh
@@ -155,9 +155,11 @@ tags:
     description: A story's chain — read, corrected, played on, a card brought in, regenerated, taken back.
   - name: Lore
     description: A story's memory — scenes, characters, journals — and the pass that builds it.
+  - name: State
+    description: A story's state — as it stood at a message, the author's edits of it — and the review that makes it.
   - name: Transfer
     description: A story in and out as a document.
-  - name: Codex
+  - name: Library
     description: The character cards every story may draw on — made by hand, from a card file or from a story's character, corrected, merged — and the stories' characters no card claims.
   - name: App
     description: otaku as it runs — the model in use and the one lore extraction asks, the launch, the machine.
@@ -184,9 +186,9 @@ tags:
 # A vendor extension: Redoc and Scalar draw it, Swagger UI ignores it.
 x-tagGroups:
   - name: Stories and what they hold
-    tags: [Stories, Messages, Lore, Transfer]
+    tags: [Stories, Messages, Lore, State, Transfer]
   - name: What every story may draw on
-    tags: [Codex]
+    tags: [Library]
   - name: The app around them
     tags: [App, Composer, Pictures, Providers, Integrations, Reports, Settings, Prompts]
   - name: The server
@@ -232,7 +234,7 @@ paths:
       description: |
         Made at once, with its title, its premise, or neither — in the
         browser before its first message. Every setting starts off. Given
-        codex cards, it starts with them, in pick order: a card row and a
+        library cards, it starts with them, in pick order: a card row and a
         character each, linked to its card, then the greeting of the first
         card that has one; an untitled one is named for them.
       requestBody:
@@ -243,7 +245,7 @@ paths:
               properties:
                 title: { type: string }
                 premise: { type: string, description: "The system prompt, verbatim." }
-                card_ids: { type: array, items: { type: integer }, description: "The codex cards it starts with, in pick order." }
+                card_ids: { type: array, items: { type: integer }, description: "The library cards it starts with, in pick order." }
                 card_pictures: { type: array, items: { type: integer }, description: "The cards among them whose portrait rides their row." }
                 persona: { type: string, description: "The reader's name the cards' {{user}} binds to." }
       responses:
@@ -415,7 +417,7 @@ paths:
       operationId: updateStorySetting
       tags: [Stories]
       summary: Change one setting of a story
-      description: The fields given, laid over it; what each may take is the setting's to refuse (422). A field of the wrong type is a 400.
+      description: The fields given, laid over it; what each may take is the setting's to refuse (422). A field of the wrong type, or a value the setting does not declare, is a 400.
       requestBody:
         required: true
         content:
@@ -424,12 +426,11 @@ paths:
               type: object
               properties:
                 enabled: { type: boolean }
-                position:
-                  description: '"system", or before the Nth of the reader''s messages counted from the end; one of `allowed_positions`.'
-                  oneOf: [{ type: string, enum: [system] }, { type: integer, minimum: 1 }]
-                reminder_text: { type: string }
-                display_notes: { type: boolean }
-                layout: { type: string, enum: [novel, canvas, manuscript, chat] }
+                values:
+                  type: object
+                  description: Any of its values, each under the name the setting holds it by (`StorySetting.values`), in its plain form — a flag's boolean, a text's string, a choice's own value (a position's is "system", or before the Nth of the reader's messages counted from the end).
+                  additionalProperties:
+                    oneOf: [{ type: boolean }, { type: string }, { type: integer, minimum: 1 }]
       responses:
         default: { $ref: "#/components/responses/Failed" }
         "200":
@@ -613,20 +614,20 @@ paths:
     post:
       operationId: createStoryCard
       tags: [Messages]
-      summary: Bring a character card into the story — a card file, or a codex card
+      summary: Bring a character card into the story — a card file, or a library card
       description: |
-        Through the codex. A card's FILE, as bytes — a path over HTTP would
-        name a file on the server — goes into the codex first: a file it
-        holds already brings its card in, and `reuse` names the codex card
-        the reader says it is; with `story_only`, a file the codex holds
+        Through the library. A card's FILE, as bytes — a path over HTTP would
+        name a file on the server — goes into the library first: a file it
+        holds already brings its card in, and `reuse` names the library card
+        the reader says it is; with `story_only`, a file the library holds
         not goes into the story alone, its character linked to no card. A
-        codex card (`card_id`) is invited as it stands. With `validate_only`, the card is read and
+        library card (`card_id`) is invited as it stands. With `validate_only`, the card is read and
         vetted and nothing is stored — what the persona ask is drawn from,
         the story's remembered persona its default. Without it, the card is
         brought in — played on from the head `If-Match` names: the typed
         row (the card's portrait on it where `with_pictures` asks), the
-        character with the card's fields, linked to the codex card, the
-        greeting message — and `/undo` takes the exchange whole, the codex
+        character with the card's fields, linked to the library card, the
+        greeting message — and `/undo` takes the exchange whole, the library
         card staying. The page sends the file both times: nothing waits on
         the server between the two.
       parameters:
@@ -638,17 +639,17 @@ paths:
           application/json:
             schema:
               type: object
-              description: A card file (`data` and `file_name`), or a codex card (`card_id`).
+              description: A card file (`data` and `file_name`), or a library card (`card_id`).
               properties:
                 data: { type: string, format: byte, description: "The card file — PNG, JSON or CHARX — base64." }
                 file_name: { type: string }
-                reuse: { type: integer, description: "The codex card the reader says the file is." }
-                tagline: { type: string, description: "A card made in the codex takes it — a site's, for a file a link gave." }
-                card_id: { type: integer, description: "A codex card, invited." }
-                name: { type: string, description: "The name the story's character is brought in under. Required to import; on a check, vetted where given, the card's own answered where not. The codex keeps the card under its own name." }
+                reuse: { type: integer, description: "The library card the reader says the file is." }
+                tagline: { type: string, description: "A card made in the library takes it — a site's, for a file a link gave." }
+                card_id: { type: integer, description: "A library card, invited." }
+                name: { type: string, description: "The name the story's character is brought in under. Required to import; on a check, vetted where given, the card's own answered where not. The library keeps the card under its own name." }
                 persona: { type: string, description: "The reader's name the card's {{user}} binds to. Required to import." }
                 with_pictures: { type: boolean, default: false, description: "Whether the card's portrait rides its row." }
-                story_only: { type: boolean, default: false, description: "A file the codex holds not, into the story alone — nothing saved to the codex, the character linked to no card." }
+                story_only: { type: boolean, default: false, description: "A file the library holds not, into the story alone — nothing saved to the library, the character linked to no card." }
       responses:
         default: { $ref: "#/components/responses/Failed" }
         "200":
@@ -954,8 +955,8 @@ paths:
     patch:
       operationId: updateCharacter
       tags: [Lore]
-      summary: Correct a character, or link it to a codex card
-      description: The description, and the profile an imported one carries — whole as TOML (`profile`; emptied to nothing included) or field by field (`profile_fields`, a field emptied leaving it) — and the codex card it is linked to (`card_id`; null unlinks), which changes nothing else on either. A link takes the character's copies along with `with_copies` — in every story forks join its own to, the one unlinked character of its very name, a story where the card links another already passed over. With `validate_only`, a link alone is vetted, nothing stored, answered with how many copies.
+      summary: Correct a character, or link it to a library card
+      description: The description, and the profile an imported one carries — whole as TOML (`profile`; emptied to nothing included) or field by field (`profile_fields`, a field emptied leaving it) — and the library card it is linked to (`card_id`; null unlinks), which changes nothing else on either. A link takes the character's copies along with `with_copies` — in every story forks join its own to, the one unlinked character of its very name, a story where the card links another already passed over. With `validate_only`, a link alone is vetted, nothing stored, answered with how many copies.
       parameters:
         - $ref: "#/components/parameters/ValidateOnly"
       requestBody:
@@ -1107,7 +1108,7 @@ paths:
       operationId: createExtraction
       tags: [Lore]
       summary: Run the extraction over the story now
-      description: The gate and the settle margin dropped, closing right up to the last message. Answered at once, running — a pass already running is the one answered — and polled where `Location` says until it is done. Without a model to extract with, refused (409).
+      description: The gate and the settle margin dropped, closing right up to the last message. Answered at once, running — a forced pass already waiting or running is the one answered — and polled where `Location` says until it is done. Without a model to extract with, refused (409).
       responses:
         default: { $ref: "#/components/responses/Failed" }
         "202":
@@ -1124,8 +1125,8 @@ paths:
     get:
       operationId: getExtraction
       tags: [Lore]
-      summary: The story's forced pass as it stands
-      description: The one running, or the last one asked for; a story no pass was asked for is a 404.
+      summary: The story's newest pass as it stands
+      description: Forced or automatic — waiting, running, or the last one; a story with no pass this launch is a 404.
       responses:
         default: { $ref: "#/components/responses/Failed" }
         "200":
@@ -1138,8 +1139,8 @@ paths:
     delete:
       operationId: deleteExtraction
       tags: [Lore]
-      summary: Give up the story's forced pass
-      description: Nothing half-done commits; scenes already closed stay. None running is refused (409) — a pass can finish between the asking and this.
+      summary: Give up the story's newest pass
+      description: Nothing half-done commits; scenes already closed stay. None waiting or running is refused (409) — a pass can finish between the asking and this.
       responses:
         default: { $ref: "#/components/responses/Failed" }
         "200":
@@ -1152,6 +1153,166 @@ paths:
                 allOf:
                   - $ref: "#/components/schemas/Changed"
                   - properties: { value: { type: "null" } }
+
+  # ---------- State ----------
+
+  /api/stories/{story}/state:
+    parameters:
+      - $ref: "#/components/parameters/Story"
+    get:
+      operationId: getState
+      tags: [State]
+      summary: The story's state as it stands
+      description: The newest state on the story's chain. None made yet is a 404.
+      responses:
+        default: { $ref: "#/components/responses/Failed" }
+        "200":
+          description: The state.
+          headers:
+            ETag: { $ref: "#/components/headers/ETag" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/StoryState" }
+
+  /api/stories/{story}/messages/{message}/state:
+    parameters:
+      - $ref: "#/components/parameters/Story"
+      - $ref: "#/components/parameters/Message"
+    get:
+      operationId: getMessageState
+      tags: [State]
+      summary: The story's state as it stood at a message
+      description: The newest state on the story's chain up to the message — the message's own where it has one; its `message_id` says where it was made. A message off the chain, and none made by then, are a 404.
+      responses:
+        default: { $ref: "#/components/responses/Failed" }
+        "200":
+          description: The state.
+          headers:
+            ETag: { $ref: "#/components/headers/ETag" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/StoryState" }
+
+  /api/stories/{story}/messages/{message}/state/overrides:
+    parameters:
+      - $ref: "#/components/parameters/Story"
+      - $ref: "#/components/parameters/Message"
+    patch:
+      operationId: updateStateOverrides
+      tags: [State]
+      summary: Edit the state at a message
+      description: The author's edits of the state the message's own read answers, the body a JSON Merge Patch (RFC 7396) on the ones it had — an object's keys merged, a value (a list whole) set, `null` taking one edit back. Laid on the record wherever it is read; a review there later keeps them. A 404 as the state's read answers one.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, description: "A partial record, each value laid on the record's." }
+      responses:
+        default: { $ref: "#/components/responses/Failed" }
+        "200":
+          description: The state as it now reads.
+          headers:
+            ETag: { $ref: "#/components/headers/ETag" }
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Changed"
+                  - properties: { value: { $ref: "#/components/schemas/StoryState" } }
+    delete:
+      operationId: deleteStateOverrides
+      tags: [State]
+      summary: Take back every edit of the state at a message
+      description: The state the message's own read answers, as the review left it. A 404 as that read answers one.
+      responses:
+        default: { $ref: "#/components/responses/Failed" }
+        "200":
+          description: The state as it now reads.
+          headers:
+            ETag: { $ref: "#/components/headers/ETag" }
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Changed"
+                  - properties: { value: { $ref: "#/components/schemas/StoryState" } }
+
+  /api/stories/{story}/review:
+    parameters:
+      - $ref: "#/components/parameters/Story"
+    post:
+      operationId: createReview
+      tags: [State]
+      summary: Run the supervisor at a message now
+      description: Its state there replaced, reading the whole story or its last messages as `mode` says, else as the story's reviews do. Answered at once, running, and polled where `Location` says until it is done. A message off the chain is a 404; the supervisor already at work on the story, or unable to run there, a 409.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [message_id]
+              properties:
+                message_id: { type: integer }
+                mode: { type: [string, "null"], enum: [full, tail, null] }
+      responses:
+        default: { $ref: "#/components/responses/Failed" }
+        "202":
+          description: The review, running; `Location` is where it is polled.
+          headers:
+            Location: { $ref: "#/components/headers/Location" }
+            ETag: { $ref: "#/components/headers/ETag" }
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Changed"
+                  - properties: { value: { $ref: "#/components/schemas/Review" } }
+    get:
+      operationId: getReview
+      tags: [State]
+      summary: The story's newest review as it stands
+      description: Waiting, running, or the last one; a story with none this launch is a 404.
+      responses:
+        default: { $ref: "#/components/responses/Failed" }
+        "200":
+          description: The review.
+          headers:
+            ETag: { $ref: "#/components/headers/ETag" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Review" }
+    delete:
+      operationId: deleteReview
+      tags: [State]
+      summary: Give up the story's newest review
+      description: Nothing is stored. None waiting or running is refused (409) — a review can end between the asking and this.
+      responses:
+        default: { $ref: "#/components/responses/Failed" }
+        "200":
+          description: Given up.
+          headers:
+            ETag: { $ref: "#/components/headers/ETag" }
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Changed"
+                  - properties: { value: { type: "null" } }
+
+  /api/state-schema:
+    get:
+      operationId: getStateSchema
+      tags: [State]
+      summary: The state schema a state is laid out by
+      description: Its outline — the top-level keys in the schema's order, each section's own keys, none for a tracker, whose keys are the author's items, and null for a key that is no section. The same for every story and every state.
+      responses:
+        default: { $ref: "#/components/responses/Failed" }
+        "200":
+          description: The outline.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/StateSchema" }
 
   # ---------- Transfer ----------
 
@@ -1210,13 +1371,13 @@ paths:
   # THE APP — the installation around the stories
   # ==================================================================
 
-  # ---------- Codex ----------
+  # ---------- Library ----------
 
   /api/cards:
     get:
       operationId: listCards
-      tags: [Codex]
-      summary: The codex's character cards, in the reader's order
+      tags: [Library]
+      summary: The library's character cards, in the reader's order
       description: Every card in the reader's own order — a card made goes last — or those whose name, an alias or the tagline holds `query`, cased as the reader likes.
       parameters:
         - name: query
@@ -1236,19 +1397,19 @@ paths:
                     items: { $ref: "#/components/schemas/CardSummary" }
     post:
       operationId: createCard
-      tags: [Codex]
+      tags: [Library]
       summary: Make a card — from a card file, a story's character, or by hand
       description: |
         Three ways, by what the body carries. A card FILE — `data`, base64,
         and the `file_name` it was picked as, `name` the one it is made
-        under: a file the codex holds already makes nothing and answers that
+        under: a file the library holds already makes nothing and answers that
         card, `reuse` names the card the reader says it is (both `200`),
         and otherwise a card is made, the picture it carries its portrait —
         a PNG's own, a CHARX's main icon (`201`);
         a picture that holds no card makes a blank card, the picture its
         portrait (`201`); with `validate_only` the file is read and vetted
         and nothing stored
-        — the cards the codex may hold it as already. A story's character —
+        — the cards the library may hold it as already. A story's character —
         `story_id` and `character_id`: promoted, its name, aliases and
         fields, and linked to it, its copies in forked stories too with
         `with_copies` (`201`); with `validate_only` vetted and nothing stored —
@@ -1286,7 +1447,7 @@ paths:
       responses:
         default: { $ref: "#/components/responses/Failed" }
         "200":
-          description: Vetted, nothing stored (`validate_only`); or a card file the codex holds already.
+          description: Vetted, nothing stored (`validate_only`); or a card file the library holds already.
           content:
             application/json:
               schema:
@@ -1312,12 +1473,12 @@ paths:
   /api/cards/fetches:
     post:
       operationId: fetchCard
-      tags: [Codex]
+      tags: [Library]
       summary: Make a card from a link
       description: |
         The card a link gives — a card site's character page, or the card
         file's own link, a picture alone included — fetched and imported
-        as a card file is (`createCard`): a card the codex holds already
+        as a card file is (`createCard`): a card the library holds already
         makes nothing and answers that card (`200`), any other is made
         (`201`); with `validate_only` fetched and vetted, nothing stored,
         and answered with the file the link gave (`CardFetchCheck`), for
@@ -1341,7 +1502,7 @@ paths:
       responses:
         default: { $ref: "#/components/responses/Failed" }
         "200":
-          description: Vetted, nothing stored (`validate_only`); or a card the codex holds already.
+          description: Vetted, nothing stored (`validate_only`); or a card the library holds already.
           content:
             application/json:
               schema:
@@ -1364,7 +1525,7 @@ paths:
   /api/cards/unlinked:
     get:
       operationId: listUnlinkedCharacters
-      tags: [Codex]
+      tags: [Library]
       summary: Every story's character no card claims
       description: The most written about first — by journal rows, then story, then appearance — or those whose name, an alias, or a journal record's entry or state holds `query`.
       parameters:
@@ -1389,7 +1550,7 @@ paths:
       - $ref: "#/components/parameters/Card"
     get:
       operationId: getCard
-      tags: [Codex]
+      tags: [Library]
       summary: One card whole
       responses:
         default: { $ref: "#/components/responses/Failed" }
@@ -1400,7 +1561,7 @@ paths:
               schema: { $ref: "#/components/schemas/Card" }
     patch:
       operationId: updateCard
-      tags: [Codex]
+      tags: [Library]
       summary: Correct a card
       description: The parts the body carries, each replacing what stood. `pictures` are each of the card's own by name, in the order they now stand, the first the portrait; a picture is removed on its own path. `before` moves the card in the reader's order.
       requestBody:
@@ -1416,7 +1577,7 @@ paths:
                       items: { type: string }
                     before:
                       type: [integer, "null"]
-                      description: The card this one now goes just before in the reader's order; null puts it last. Refused for a card the codex does not hold, or this one.
+                      description: The card this one now goes just before in the reader's order; null puts it last. Refused for a card the library does not hold, or this one.
       responses:
         default: { $ref: "#/components/responses/Failed" }
         "200":
@@ -1429,7 +1590,7 @@ paths:
                   - properties: { value: { $ref: "#/components/schemas/Card" } }
     delete:
       operationId: deleteCard
-      tags: [Codex]
+      tags: [Library]
       summary: Delete a card
       description: Its pictures go with it; the story characters linked to it stay, unlinked and otherwise untouched.
       responses:
@@ -1448,7 +1609,7 @@ paths:
       - $ref: "#/components/parameters/Card"
     post:
       operationId: createCardPicture
-      tags: [Codex]
+      tags: [Library]
       summary: Add a picture to a card
       description: After the card's others, read through the one intake every picture takes.
       requestBody:
@@ -1478,7 +1639,7 @@ paths:
       - $ref: "#/components/parameters/Picture"
     delete:
       operationId: deleteCardPicture
-      tags: [Codex]
+      tags: [Library]
       summary: Remove a picture from a card
       description: The file stays while a story's card row it rode names it.
       responses:
@@ -1497,7 +1658,7 @@ paths:
       - $ref: "#/components/parameters/Card"
     post:
       operationId: generateCard
-      tags: [Codex]
+      tags: [Library]
       summary: Write a card from its pictures
       description: |
         The card written by the model in use from its pictures, every one
@@ -1530,7 +1691,7 @@ paths:
                   - properties: { value: { $ref: "#/components/schemas/Card" } }
     delete:
       operationId: deleteCardGeneration
-      tags: [Codex]
+      tags: [Library]
       summary: Give up a card's generation
       description: The model's ask cut and nothing written; the generation's own request is refused (409). Answered off the app's thread. Refused (409) where none is running.
       responses:
@@ -1546,7 +1707,7 @@ paths:
       - $ref: "#/components/parameters/Card"
     get:
       operationId: exportCard
-      tags: [Codex]
+      tags: [Library]
       summary: A card as a file
       description: |
         The card as a file of `format`: the file it came as, with the fields
@@ -1578,7 +1739,7 @@ paths:
       - $ref: "#/components/parameters/Card"
     post:
       operationId: mergeCard
-      tags: [Codex]
+      tags: [Library]
       summary: Fold a card into another
       description: Its story characters follow, its name becomes an alias of `into`, its pictures follow `into`'s. Refused where one story holds characters linked to both.
       requestBody:
@@ -1636,11 +1797,12 @@ paths:
               properties:
                 models:
                   type: object
-                  description: The model pinned for each role named. `writing` is the model played with from now on, its saved settings following it, and is never unpinned (its null is refused, 422); another role's null unpins it — extraction follows the writing one again, dictation has none.
+                  description: The model pinned for each role named. `writing` is the model played with from now on, its saved settings following it, and is never unpinned (its null is refused, 422); another role's null unpins it — extraction follows the writing one again, dictation has none, nor have decisions.
                   properties:
                     writing: { $ref: "#/components/schemas/ModelRef" }
                     extraction: { oneOf: [{ $ref: "#/components/schemas/ModelRef" }, { type: "null" }] }
                     dictation: { oneOf: [{ $ref: "#/components/schemas/ModelRef" }, { type: "null" }] }
+                    decision: { oneOf: [{ $ref: "#/components/schemas/ModelRef" }, { type: "null" }] }
       responses:
         default: { $ref: "#/components/responses/Failed" }
         "200":
@@ -2438,13 +2600,13 @@ components:
     Model:
       { name: model, in: path, required: true, schema: { type: string }, description: "The model's name as its provider lists it, percent-encoded — a slash as %2F." }
     Setting:
-      { name: setting, in: path, required: true, schema: { type: string }, description: "A story setting's name: use_shared_reminder, use_story_reminder, allow_assistant_notes, allow_questions, allow_system_info, allow_web_search, emulate_text_completion, layout." }
+      { name: setting, in: path, required: true, schema: { type: string }, description: "A story setting's name: shared_reminder, story_reminder, notes, questions, system_info, web_search, emulate_text_completion, layout, supervisor." }
     Tool:
-      { name: tool, in: path, required: true, schema: { type: string }, description: "A tool's name, as a story setting's `tool` names it: question, note, system-info, web-search." }
+      { name: tool, in: path, required: true, schema: { type: string }, description: "A tool's name, as a story setting's `tool` names it: questions, notes, system_info, web_search." }
     Prompt:
       { name: prompt, in: path, required: true, schema: { type: string }, description: "A prompt's prompts.toml key, as a story setting's `prompt_name` names it — one no tool owns: emulate_text_completion_prompt." }
     Card:
-      { name: card, in: path, required: true, schema: { type: integer }, description: "A codex card's id." }
+      { name: card, in: path, required: true, schema: { type: integer }, description: "A library card's id." }
     Picture:
       { name: name, in: path, required: true, schema: { type: string }, description: "The picture's file name, as a message's attachments or a card's pictures carry it." }
     IfMatch:
@@ -2511,12 +2673,13 @@ components:
           oneOf: [{ $ref: "#/components/schemas/ModelInUse" }, { type: "null" }]
         models:
           type: object
-          description: The model each role asks, a role with none absent — writing without a model in use, extraction the writing one where none is saved for it, dictation without one saved. `model` carries the writing one's facts.
+          description: The model each role asks, a role with none absent — writing without a model in use, extraction the writing one where none is saved for it, dictation and decisions without one saved. `model` carries the writing one's facts.
           properties:
             writing: { $ref: "#/components/schemas/ListedModel" }
             extraction: { $ref: "#/components/schemas/ListedModel" }
             dictation: { $ref: "#/components/schemas/ListedModel" }
-        on_cloud: { type: boolean, description: "What is typed or said leaves this machine — the model in use, idle extraction's or dictation's is on a hosted catalog." }
+            decision: { $ref: "#/components/schemas/ListedModel" }
+        on_cloud: { type: boolean, description: "What is typed or said leaves this machine — the model in use, idle extraction's, dictation's or the one decisions ask is on a hosted catalog." }
 
     Attachment:
       type: object
@@ -2549,7 +2712,7 @@ components:
 
     Card:
       type: object
-      description: One codex card whole — its name, aliases and tagline (one line for the reader, never sent to the model), the card's fields with their macros as written, the file it came from ("" for none), its pictures in order (the first the portrait), the story characters it is linked to, and when it was last written.
+      description: One library card whole — its name, aliases and tagline (one line for the reader, never sent to the model), the card's fields with their macros as written, the file it came from ("" for none), its pictures in order (the first the portrait), the story characters it is linked to, and when it was last written.
       properties:
         id: { type: integer }
         name: { type: string }
@@ -2577,7 +2740,7 @@ components:
 
     CardCheck:
       type: object
-      description: A card file read and vetted for the codex, nothing stored.
+      description: A card file read and vetted for the library, nothing stored.
       properties:
         name: { type: string, description: "The name the card would take — its own, or the one asked." }
         notes:
@@ -2589,7 +2752,7 @@ components:
           description: The picture's thumbnail, a JPEG, base64; null where the file carries none, or one the intake refuses.
           oneOf: [{ type: string, format: byte }, { type: "null" }]
         same_card:
-          description: The card the codex holds the file as already — importing it makes nothing; null where none.
+          description: The card the library holds the file as already — importing it makes nothing; null where none.
           oneOf: [{ $ref: "#/components/schemas/CardSummary" }, { type: "null" }]
         similar_cards:
           type: array
@@ -2628,7 +2791,7 @@ components:
 
     CardImport:
       type: object
-      description: What a card file became — the card, and whether it was made now (false where the codex held it already, or the reader said which card it is).
+      description: What a card file became — the card, and whether it was made now (false where the library held it already, or the reader said which card it is).
       properties:
         card: { $ref: "#/components/schemas/Card" }
         made: { type: boolean }
@@ -2653,7 +2816,7 @@ components:
 
     CardSummary:
       type: object
-      description: A card as the codex lists it.
+      description: A card as the library lists it.
       properties:
         id: { type: integer }
         name: { type: string }
@@ -2688,7 +2851,7 @@ components:
             - type: "null"
         history: { type: string, description: 'Their arc so far — the newest rollup a pass wrote, derived, no write; "" before the first.' }
         history_journal_id: { type: [integer, "null"], description: "The id of the journal record that arc was taken from — where a page says how old it is." }
-        card_id: { type: [integer, "null"], description: "The codex card it is linked to; null for none." }
+        card_id: { type: [integer, "null"], description: "The library card it is linked to; null for none." }
         card_name: { type: [string, "null"], description: "That card's name." }
         card_portrait:
           description: That card's portrait, its first picture; null for none.
@@ -2755,8 +2918,8 @@ components:
             properties:
               label: { type: string }
               position:
-                oneOf: [{ type: string, enum: [system] }, { type: integer, minimum: 1 }]
-              position_text: { type: string, description: '"system", "2nd last" …' }
+                oneOf: [{ type: string, enum: [system] }, { type: integer, minimum: 0 }]
+              position_text: { type: string, description: '"system", "last", "2nd last" …' }
               tokens: { type: integer }
         parts:
           type: array
@@ -2774,8 +2937,8 @@ components:
                   pictures: { type: integer }
                   provenance:
                     type: string
-                    enum: [system, message, card, pinned_message, pinned_header, header, history, scene, injection]
-                    description: "Where it comes from: the system message's own text; a stored message, sent as it is; a card's message, imported rather than played; a pinned message quoted in the summary, out of its place, or the header over the pinned messages quoted there; the summary standing in for the middle — the header over it, the story so far, or one scene's summary; or an injection."
+                    enum: [system, message, pinned_message, card_message, history, scene, injection, helper]
+                    description: "Where it comes from: the system message's own text; a stored message, sent as it is; a pinned message quoted in the summary, out of its place; a card's message, imported rather than played; the summary standing in for the middle — the story so far, or one scene's summary; an injection; or a line of otaku's opening the group after it — the summaries, or the pinned messages quoted there."
                   scene_num: { type: [integer, "null"], description: "A scene summary's scene, numbered as the dossier numbers it; null on every other part." }
                   scene_title: { type: string, description: 'A scene summary''s scene title; "" on every other part.' }
                   injection_label: { type: string, description: 'An injection''s name, as its setting names what it injects; "" on every other part.' }
@@ -2805,7 +2968,7 @@ components:
 
     Extraction:
       type: object
-      description: A story's forced extraction pass as it stands.
+      description: A story's newest extraction pass as it stands.
       properties:
         story_id: { type: integer }
         status: { type: string, enum: [running, done, cancelled, failed] }
@@ -2984,10 +3147,10 @@ components:
                   kind: { const: chapter_title }
                   text: { type: string }
               - type: object
-                description: A tool call — a known tool's carries what it read; one of a name no tool owns, its tool and text alone.
+                description: A tool call — a known tool's carries what it read; one of a tag no tool owns, its tag and text alone.
                 properties:
                   kind: { const: tool_call }
-                  tool: { type: string }
+                  tag: { type: string, description: "The word the call is written under, after `otk-` — question, note, system-info, web-search." }
                   label: { type: string }
                   actor: { type: string, enum: [nobody, user, system] }
                   text: { type: string }
@@ -3018,7 +3181,7 @@ components:
         text_template: { type: [string, "null"], description: "The template the text wire wraps the story in for this model, as otaku resolves it; null where none is known." }
         reasoning_words: { type: string, description: 'The info report''s Reasoning row for the model, verbatim: the rungs, "on / off", "token budget", "not supported" or "unknown".' }
         capability_words: { type: string, description: "The info report's Capabilities row for the model, verbatim." }
-        kinds: { type: array, items: { type: string, enum: [completion, dictation] }, description: "What the model is used as: a completion model writes text — plays and extracts lore, over either wire — a dictation model writes speech down; one may be both." }
+        kinds: { type: array, items: { type: string, enum: [completion, dictation, decision] }, description: "What the model is used as: a completion model writes text — plays and extracts lore, over either wire — a dictation model writes speech down, a decision model answers typed questions with a probability for each option; one may be more than one." }
 
     ModelCapabilities:
       type: object
@@ -3110,11 +3273,11 @@ components:
             text: { type: string }
             join_type: { type: [string, "null"], enum: [inline, paragraph, null], description: "How the arriving reply joins the text before it, on the canvas — on the reply's first piece alone; null on every later piece." }
         - type: object
-          description: A piece of a tool call — the tool's name and its inside, never a fence.
+          description: A piece of a tool call — the tool's tag and its inside, never a fence.
           properties:
             type: { const: assistant_tool_call }
-            tool: { type: string, description: "The tool's name — question, note, system-info, web-search; a name no tool owns is a call all the same." }
-            label: { type: string, description: 'What a frontend calls the tool; "" for a name no tool owns.' }
+            tag: { type: string, description: "The word the call is written under, after `otk-` — question, note, system-info, web-search; a tag no tool owns is a call all the same." }
+            label: { type: string, description: 'What a frontend calls the tool; "" for a tag no tool owns.' }
             actor: { type: [string, "null"], enum: [nobody, user, system, null], description: "Who acts on the call — nobody (an aside), the user (the reply ends there), the system (otaku runs the tool, and the reply goes on); null for a name no tool owns." }
             status: { type: string, description: "What the status row says while the call is made." }
             text: { type: string }
@@ -3186,7 +3349,7 @@ components:
 
     ProfileFields:
       type: object
-      description: A character's profile, field by field — a codex card's, or a story character's copy of one.
+      description: A character's profile, field by field — a library card's, or a story character's copy of one.
       properties:
         description: { type: string }
         personality: { type: string }
@@ -3260,6 +3423,14 @@ components:
           items: { type: string }
           description: The answers to pick from; [] for a free-form one.
 
+    Review:
+      type: object
+      description: A story's newest review as it stands.
+      properties:
+        story_id: { type: integer }
+        status: { type: string, enum: [running, done, cancelled, failed] }
+        report: { type: [string, "null"], description: "Once it is not running, how it ended; null while it runs." }
+
     Scene:
       type: object
       properties:
@@ -3291,10 +3462,30 @@ components:
       properties:
         text: { type: string, description: '"" for none.' }
 
+    StateSchema:
+      type: object
+      description: The state schema, as a reader lays a state out by it.
+      properties:
+        outline:
+          type: object
+          description: The top-level keys in the schema's order — a section with its own keys in theirs, [] for a tracker, null for a key that is no section.
+          additionalProperties:
+            oneOf:
+              - type: array
+                items: { type: string }
+              - type: "null"
+
     Status:
       type: object
       properties:
-        status: { type: string, description: 'The backend''s one-line account of what it is doing; "" when idle.' }
+        agents:
+          type: object
+          description: Each background agent, by its name — extractor, supervisor.
+          additionalProperties:
+            type: object
+            properties:
+              state: { type: string, enum: [idle, running, error], description: "Idle; running a job; or idle with its last run failed, held until its next run starts." }
+              message: { type: string, description: 'What the run is doing while it runs; why its last run failed in error; otherwise "", or a finished run''s last line still held on screen.' }
         notices:
           type: array
           items: { type: string }
@@ -3315,6 +3506,7 @@ components:
         next_join: { type: [string, "null"], enum: [inline, paragraph, null], description: "How a line typed now would join the newest message, in the layout's mode; null while nothing is played." }
         completion_type: { type: string, enum: [chat, text], description: "The wire its next request goes over." }
         can_attach: { type: boolean, description: "A picture may ride its next request." }
+        is_on_cloud: { type: boolean, description: "What is typed in it leaves this machine: a role's model, or its supervisor's own, is on a hosted catalog." }
         question:
           description: The question it stands on; null for none.
           oneOf: [{ $ref: "#/components/schemas/Question" }, { type: "null" }]
@@ -3341,12 +3533,12 @@ components:
           description: For a file, its picture's thumbnail, a JPEG, base64; null for none.
           oneOf: [{ type: string, format: byte }, { type: "null" }]
         same_card:
-          description: For a file, the codex card it is already; null for none.
+          description: For a file, the library card it is already; null for none.
           oneOf: [{ $ref: "#/components/schemas/CardSummary" }, { type: "null" }]
         similar_cards:
           type: array
           items: { $ref: "#/components/schemas/CardSummary" }
-          description: For a file, the codex cards alike — of the same name or picture — the reader may say it is (`reuse`).
+          description: For a file, the library cards alike — of the same name or picture — the reader may say it is (`reuse`).
 
     StoryCardFetchCheck:
       description: A card read from a link and vetted for a story as a file is, nothing stored, and the file the link gave with the line its site shows it under — for the page to bring in as a card file.
@@ -3363,7 +3555,7 @@ components:
       properties:
         character_id: { type: integer, description: "The character the card became." }
         card_id:
-          description: The codex card it is linked to; null for a card the story alone holds.
+          description: The library card it is linked to; null for a card the story alone holds.
           oneOf: [{ type: integer }, { type: "null" }]
         line: { $ref: "#/components/schemas/Message" }
         greeting:
@@ -3373,7 +3565,7 @@ components:
 
     StoryCharacter:
       type: object
-      description: A story's character as the codex lists it.
+      description: A story's character as the library lists it.
       properties:
         story_id: { type: integer }
         story_label: { type: string, description: "The label a reader finds the story by." }
@@ -3387,20 +3579,58 @@ components:
       properties:
         name: { type: string }
         label: { type: string }
-        tool: { type: [string, "null"], description: "The tool it switches on; null for a reminder, the emulation and the layout." }
+        tool: { type: [string, "null"], description: "The tool it switches on; null for a reminder, the emulation, the layout and the supervisor." }
         enabled: { type: boolean }
-        injection_label: { type: [string, "null"], description: "The text it injects, lowercase; null for the layout." }
-        prompt_name: { type: [string, "null"], description: "The prompts.toml key of the prompt it sends; null where the text is the reader's own, and for the layout." }
-        injection_position:
-          description: Where its text rides; null for one that injects nothing.
-          oneOf: [{ $ref: "#/components/schemas/Position" }, { type: "null" }]
-        allowed_positions:
+        injection_label: { type: [string, "null"], description: "The text it injects, lowercase; null for the layout and the supervisor." }
+        prompt_name: { type: [string, "null"], description: "The prompts.toml key of the prompt it sends; null where the text is the reader's own, and for the layout and the supervisor." }
+        values:
           type: array
-          description: The positions it may take — a closed list a page offers and decides nothing about.
-          items: { $ref: "#/components/schemas/Position" }
-        reminder_text: { type: [string, "null"], description: "The story reminder's own text; null for every other setting." }
-        display_notes: { type: [boolean, "null"], description: "Whether the reader is shown the model's notes; null for every setting but the notes'." }
-        layout: { type: [string, "null"], enum: [novel, canvas, manuscript, chat, null], description: "The layout the story is read in; null for every setting but the layout's." }
+          description: The values it takes beside its switch, in the order its setting declares them, a setting holding only its own — `position`, where the text of one that injects rides; `reminder_text`, the story reminder's own text; `display_notes`, whether the reader is shown the model's notes; `layout`, the layout the story is read in (novel, canvas, manuscript, chat); `model`, the model the supervisor asks, the story's own, as provider/model — empty for the one that wrote the reply; `world_trackers` and `character_trackers`, the author's items for the supervisor's two trackers, parted by commas or line breaks; `sections`, whether the supervisor follows each other section of the state, by the section's name.
+          items: { $ref: "#/components/schemas/StorySettingValue" }
+
+    StorySettingValue:
+      type: object
+      description: One value of a setting, as it stands.
+      properties:
+        name: { type: string, description: "What the story stores it under, and a write names it by." }
+        label: { type: string, description: "What to call it — a tracker's list of items by its section's title." }
+        value:
+          description: A flag's boolean, a text's string, a choice's own — a position, or a name — or, for flags held together, an object of their booleans by name.
+          oneOf:
+            - { type: boolean }
+            - { type: string }
+            - { $ref: "#/components/schemas/Position" }
+            - { type: object, additionalProperties: { type: boolean } }
+        choices:
+          type: array
+          description: What a choice is one of — a closed list a page offers and decides nothing about — or the flags held together, each declared as a flag is (its `choices` empty); empty for a flag and a text.
+          items:
+            oneOf:
+              - { type: string }
+              - { $ref: "#/components/schemas/Position" }
+              - type: object
+                properties:
+                  name: { type: string }
+                  label: { type: string }
+                  choices: { type: array, maxItems: 0 }
+                  default: { type: boolean, description: "Whether it is on in a story that says nothing." }
+
+    StoryState:
+      type: object
+      description: A story's state at a message.
+      properties:
+        message_id: { type: integer, description: "The message it was made at." }
+        update: { type: [object, "null"], description: "What the review there reported, its empty values left out; null where no model made the state." }
+        record: { type: object, description: "The state there, every key of the state schema, the author's edits laid on." }
+        overrides: { type: object, description: "The author's edits; {} for none." }
+        portraits:
+          type: object
+          description: Who is on the record's stage, each with the portrait of the library card its character is linked to; null for none.
+          additionalProperties:
+            oneOf:
+              - $ref: "#/components/schemas/CardPicture"
+              - type: "null"
+        updated_at: { type: string, description: "When it was last written — display alone." }
 
     StorySummary:
       type: object

@@ -8,16 +8,21 @@ operated: a model's as they stand on a provider (`describe`), its
 thinking level and its parameters written, each write typed, held to
 its bounds and refused for what it declines. And its capabilities in a
 reader's words (`reasoning_words`, `capability_words`): the info
-report's two rows on a model, and the picker's, on both frontends."""
+report's two rows on a model, and the picker's, on both frontends. And
+what each engine last read this launch (`LastPlayRequests`), which the
+warm-up decides by."""
 
 from __future__ import annotations
 
 import json
+import threading
 from collections.abc import Mapping
-from dataclasses import dataclass, fields
+from dataclasses import dataclass, fields, replace
+from enum import Enum
 from typing import TYPE_CHECKING
 
 from otaku.backend.errors import NO_MODEL_HINT, Conflict, Invalid, NotFound, Unavailable
+from otaku.context.prompt import WireTurn
 from otaku.providers import (
     ModelCapabilities,
     ModelInfo,
@@ -28,7 +33,6 @@ from otaku.providers import (
 )
 from otaku.settings import models as models_file
 from otaku.settings.state import ModelRef, ModelRole
-from otaku.store.story import CompletionType, Layout
 
 if TYPE_CHECKING:
     # The App imports this module; a model's settings are operated on it.
@@ -490,6 +494,14 @@ def capability_words(caps: ModelCapabilities | None) -> str:
 # ---------- the model in use ----------
 
 
+class CompletionType(Enum):
+    """The wire a request goes over — CHAT the message list, TEXT the raw
+    text."""
+
+    CHAT = "chat"
+    TEXT = "text"
+
+
 @dataclass(frozen=True)
 class ModelFacts:
     """The model in use as the backend reads it, per call: the model
@@ -520,23 +532,6 @@ class ModelFacts:
         return (
             self.text_completion and template is not None and template.name == templates.PLAIN.name
         )
-
-    def completion_type(self, layout: Layout) -> CompletionType:
-        """The wire a story read in `layout` goes over on the model
-        (`Layout.completion_type`)."""
-        return layout.completion_type(self.can_complete_text)
-
-    def wire_template(self, layout: Layout) -> templates.TextTemplate | None:
-        """The template a story read in `layout` is rendered in on the
-        model — over the text wire, its one text; None over the chat
-        wire. The one choice, so the turn and its preview send alike."""
-        is_text = self.completion_type(layout) is CompletionType.TEXT
-        return self.text_template if is_text else None
-
-    def can_attach(self, layout: Layout) -> bool:
-        """Whether a picture may ride the next request of a story read in
-        `layout` (`can_attach`)."""
-        return can_attach(vision=self.vision, completion_type=self.completion_type(layout))
 
 
 def can_attach(*, vision: bool, completion_type: CompletionType) -> bool:
@@ -622,6 +617,8 @@ def load_model(app: App, provider: str, model: str) -> str:
         models.load(model, on_idle=app._on_idle)
     except ProviderError as e:
         raise Unavailable(str(e)) from e
+    finally:
+        app._slot(LastPlayRequests).forget(provider)
     return f"Loaded {model}."
 
 
@@ -632,6 +629,8 @@ def unload_model(app: App, provider: str, model: str) -> str:
         models.unload(model, on_idle=app._on_idle)
     except ProviderError as e:
         raise Unavailable(str(e)) from e
+    finally:
+        app._slot(LastPlayRequests).forget(provider)
     return f"Unloaded {model}."
 
 
@@ -642,3 +641,50 @@ def _managed(app: App, provider: str) -> OpenAIClient:
     if not client.capabilities.model_management:
         raise Conflict(f"{provider} cannot load or unload models.")
     return client
+
+
+# ---------- what each engine last read ----------
+
+
+@dataclass(frozen=True)
+class LastPlayRequest:
+    """The play's request an engine last read, as far as otaku knows — a
+    turn's, or a warm-up's ahead of one: the story it served
+    and the model and thinking level it read at, and that request's chat
+    turns — None where it has read something else since, of an agent's or
+    the user's, or a model was loaded or unloaded on it."""
+
+    story_id: int
+    model: str
+    thinking_level: str | None
+    turns: tuple[WireTurn, ...] | None
+
+
+class LastPlayRequests:
+    """The last play request each engine — a provider — read this launch
+    (`App._slot`): set where a turn and a warm-up send a story's request,
+    forgotten where anything else reads on it — what the warm-up decides
+    by (`backend.story.agents`). Any thread."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._requests: dict[str, LastPlayRequest] = {}
+
+    def get(self, provider: str) -> LastPlayRequest | None:
+        """What `provider`'s engine last read; None where it served no
+        story this launch."""
+        with self._lock:
+            return self._requests.get(provider)
+
+    def set(self, provider: str, request: LastPlayRequest) -> None:
+        """`provider`'s engine read `request`."""
+        with self._lock:
+            self._requests[provider] = request
+
+    def forget(self, provider: str) -> None:
+        """`provider`'s engine read something else: the story it served
+        is kept, what it read is not known any more."""
+        with self._lock:
+            last = self._requests.get(provider)
+            if last is not None:
+                self._requests[provider] = replace(last, turns=None)

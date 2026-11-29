@@ -15,7 +15,9 @@ class TestUsage:
         # Asserted on the report's FACTS, not on what it prints: the
         # promise is that spend is kept apart by what it was spent on
         # and on which model, and the captions those purposes are drawn
-        # with are copy (`backend.api.app.reports.USAGE_PURPOSES`).
+        # with are copy (`backend.api.app.reports.USAGE_PURPOSES`). The
+        # supervisor off: its reviews would land in the report as they end.
+        app.api.stories.settings.update(app.ensure_story(), "supervisor", enabled=False)
         for i in range(3):
             app.play(f"Turn number {i}.")
         app.play("/extract")

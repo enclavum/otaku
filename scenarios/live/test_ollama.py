@@ -9,7 +9,9 @@ survives an extraction attempt — not that the model answers well.
 The dictation smoke writes down a sentence spoken by this machine's
 voice with OTAKU_LIVE_OLLAMA_DICTATION_MODEL, default the first model it
 files for dictation (one that takes audio: gemma4:e4b); it skips where
-no dictation model is offered.
+no dictation model is offered. The decision smoke puts a question of
+each type to OTAKU_LIVE_OLLAMA_DECISION_MODEL, default the first model
+it files as a decision model; it skips where none is offered.
 """
 
 import os
@@ -18,13 +20,21 @@ from pathlib import Path
 import httpx
 import pytest
 
+from otaku.providers.clients.ollama import OllamaClient
 from otaku.settings.providers import ProviderConfig
-from scenarios.support.live import assert_written_down, dictation_model, spoken_wav
+from scenarios.support.live import (
+    assert_decided,
+    assert_written_down,
+    decision_model,
+    dictation_model,
+    spoken_wav,
+)
 from scenarios.support.live import live_app as build_app
 
 SPEC = os.environ.get("OTAKU_TEST_MODEL", "ollama/gemma3")
 URL = "http://127.0.0.1:11434/v1"
 DICTATION_MODEL = os.environ.get("OTAKU_LIVE_OLLAMA_DICTATION_MODEL", "")
+DECISION_MODEL = os.environ.get("OTAKU_LIVE_OLLAMA_DECISION_MODEL", "")
 
 pytestmark = pytest.mark.live
 
@@ -52,6 +62,14 @@ class TestOllama:
     def test_a_recording_is_written_down(self, live_app, tmp_path: Path) -> None:  # type: ignore[no-untyped-def]
         model = dictation_model(live_app, "ollama", DICTATION_MODEL)
         assert_written_down(live_app, "ollama", model, spoken_wav(tmp_path))
+
+    def test_typed_questions_are_decided(self, client: OllamaClient) -> None:
+        assert_decided(client, decision_model(client, DECISION_MODEL))
+
+
+@pytest.fixture
+def client() -> OllamaClient:
+    return OllamaClient(ProviderConfig(name="ollama", url=URL))
 
 
 @pytest.fixture

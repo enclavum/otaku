@@ -12,8 +12,8 @@ paths:
 
 `store/schema.py` is the data model's tables, always the current shape —
 what a row carries beyond its scalars beside it, a turn's and a card's
-pictures in `store/pictures.py`, a story's settings and the modes its
-layout derives in `store/story.py` — and `store/migrations` the ladder
+pictures in `store/pictures.py`, and in `store/story.py` a story's
+settings and the mode a row is written in — and `store/migrations` the ladder
 that brings an old database to it; each module's docstring says how.
 
 `created_at` / `updated_at` columns are audit fields: no business logic
@@ -25,7 +25,7 @@ frontends show a scene's and a character's where they show a message's:
 the page's margin (`dossier.js` `madeBy`), the terminal's preview
 (`dossier/base.py` `made_by`).
 
-A message's pictures and a codex card's are files beside the database
+A message's pictures and a library card's are files beside the database
 (`store/files.py`, named by their `Owner`), coming in through one reader
 below both frontends (`backend.app.pictures.services`), and swept
 against what both tables name (`Store.sweep_files`). A card's pictures
@@ -40,13 +40,19 @@ is of the database file alone: the folder is not backed up.
 A delete overwrites what it removes (`secure_delete`, set in
 `Database.connect`, which every connection goes through), and the launch
 vacuums a file a quarter free (`Store.cleanup`), after the day's backup
-and before the worker connects.
+and before the agents connect.
 
 ## Store conventions
 
 Method order in every ops class: CRUD first, in order — add, get, list,
 update, delete — then getters/setters (the getter before its setter), then
 all other methods, privates last.
+
+A row unpacks into its columns' own names, `id` as `<table>_id`
+(`scene_id`) and a computed column as what it is (`requests` for a
+`COUNT(*)`). A name the function already holds is qualified by its
+table (`scene_title` in `fork`), or, where even that is taken, named by
+what the row is to the function (`member_id` in `get_family`).
 
 SQL formatting (`# fmt: off` around each `conn.execute` keeps the
 auto-formatter off it; E501 is ignored in `otaku/store/*` for these rows):

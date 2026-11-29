@@ -52,6 +52,8 @@ _STATIC = _SRC / "web" / "static"
 # and schemas' modules, never a service — or `backend.launch`, the door
 # the app is opened through.
 _ALLOWED = {
+    # The package root, for the variables that move the home folder.
+    None: {"envvars"},
     # `python -m otaku`: the module entry, which only calls the real one.
     "__main__": {"cli"},
     "cli": {"terminal", "web", "backend.launch", "logging", "update", "envvars", "formatting"},
@@ -63,9 +65,7 @@ _ALLOWED = {
     # What a frontend draws in the terminal it was LAUNCHED from — a leaf,
     # handed what it draws.
     "console": {"envvars", "formatting"},
-    "agents": {"context", "providers", "store", "logging", "formatting"},
-    # `update` for the checkout otaku runs from, which the home folder's
-    # default goes by (`backend.app.paths`)
+    "agents": {"context", "providers", "store", "logging", "formatting", "templating"},
     "backend": {
         "agents",
         "context",
@@ -76,11 +76,13 @@ _ALLOWED = {
         "prompts",
         "encryption",
         "logging",
-        "update",
         "envvars",
         "formatting",
+        "templating",
     },
-    "context": {"store", "providers"},
+    # `templating` for the templates a turn's framing, a card's block and the
+    # wire's framings are filled through.
+    "context": {"store", "providers", "templating"},
     # `formatting` for `Money`: a value type, in the leaf everyone may reach.
     "providers": {"settings", "envvars", "formatting"},
     "integrations": {"settings", "formatting"},
@@ -88,7 +90,7 @@ _ALLOWED = {
     "store": {"encryption", "formatting"},
     # The templates, built-in and as prompts.toml overrides them; the
     # settings package for its committed writes and its surgery.
-    "prompts": {"settings", "formatting"},
+    "prompts": {"settings", "formatting", "templating"},
     "settings": {"formatting"},
     "logging": {"providers", "encryption", "formatting"},
     "encryption": {"formatting"},
@@ -97,56 +99,59 @@ _ALLOWED = {
     # `formatting`, for every layer that reads one.
     "envvars": set(),
     "formatting": set(),
+    # The template syntax every prompt is written in: a leaf, like
+    # `formatting`, for every layer that fills or reads a template.
+    "templating": set(),
 }
 
 # Inside the backend, one way. A group's units are its resource folders'
 # files of one kind — `story.services` every story service and the
 # story's machinery, `story.schemas`, `story.resources`. The services are
-# the domain, in its own order: `errors` ← `app` ← `codex` ← `story`,
-# `formats` beside them needing none — the codex reads a card file through
+# the domain, in its own order: `errors` ← `app` ← `library` ← `story`,
+# `formats` beside them needing none — the library reads a card file through
 # it too; they import nothing of the interface. Above them all, the
 # schemas, then the resources, each group's over the groups below it;
 # then the facade (`api`), the samples and the launch, which composes the
 # app. `base` names the App for type checking alone; the group roots hold
 # nothing.
-_DOMAIN = {"errors", "formats", "app.services", "codex.services", "story.services"}
+_DOMAIN = {"errors", "formats", "app.services", "library.services", "story.services"}
 _BACKEND = {
     "backend": set(),
     "app": set(),
-    "codex": set(),
+    "library": set(),
     "story": set(),
     "errors": set(),
     "formats": set(),
     "base": {"app.services"},
     "app.services": {"errors"},
-    "codex.services": {"errors", "app.services", "formats"},
-    "story.services": {"errors", "app.services", "codex.services", "formats"},
+    "library.services": {"errors", "app.services", "formats"},
+    "story.services": {"errors", "app.services", "library.services", "formats"},
     "app.schemas": {"base"} | _DOMAIN,
-    "codex.schemas": {"base", "app.schemas"} | _DOMAIN,
-    "story.schemas": {"base", "app.schemas", "codex.schemas"} | _DOMAIN,
+    "library.schemas": {"base", "app.schemas"} | _DOMAIN,
+    "story.schemas": {"base", "app.schemas", "library.schemas"} | _DOMAIN,
     "app.resources": {"base", "app.schemas"} | _DOMAIN,
-    "codex.resources": {"base", "app.schemas", "codex.schemas", "app.resources"} | _DOMAIN,
+    "library.resources": {"base", "app.schemas", "library.schemas", "app.resources"} | _DOMAIN,
     "story.resources": {
         "base",
         "app.schemas",
-        "codex.schemas",
+        "library.schemas",
         "story.schemas",
         "app.resources",
-        "codex.resources",
+        "library.resources",
     }
     | _DOMAIN,
     "api": {
         "base",
         "app.schemas",
-        "codex.schemas",
+        "library.schemas",
         "story.schemas",
         "app.resources",
-        "codex.resources",
+        "library.resources",
         "story.resources",
     }
     | _DOMAIN,
-    "samples": {"api"} | _DOMAIN,
-    "launch": {"api", "samples", "base"} | _DOMAIN,
+    "_samples": {"api"} | _DOMAIN,
+    "launch": {"api", "_samples", "base"} | _DOMAIN,
 }
 
 # Inside the terminal, one way: `api` ← `commands` ← `tty` ← {`prompt`,
@@ -221,7 +226,7 @@ class TestTerminal:
 # its schemas and its services beside an empty root; a group holds its
 # folders and, beside them, the machinery they share — a module, its place
 # its mark.
-_TWINS = ("app", "codex", "story")
+_TWINS = ("app", "library", "story")
 # The layer each group's machinery is, the domain's alone to import.
 _GROUP_LAYERS = {f"{PACKAGE}.backend.{twin}" for twin in _TWINS}
 _RESOURCE_FILES = {"__init__.py", "resources.py", "schemas.py", "services.py"}
@@ -235,6 +240,8 @@ _APP_OWN = "core"
 _WEB_DOOR = (_SRC / "web" / "api", ".py")
 _PACKAGE_ROOTS = {"__init__.py", "index.js"}
 _CLIENT = _STATIC / "js" / "api"
+# The client's machinery beside its twins: how the page speaks HTTP.
+_CLIENT_MACHINERY = {"http"}
 # A section of the client, headed with its twin's name.
 _SECTION = re.compile(r"^// -{10} (\w+) -{10}$", re.M)
 
@@ -278,7 +285,7 @@ class TestMirror:
         # the client: a module per package, the facade and its machinery
         assert _strays(_CLIENT, ".js", subdirectories=set()) == []
         packages = {path.stem for path in _CLIENT.glob("*.js")} - {"index"}
-        assert {name for name in packages if not name.startswith("_")} == set(_TWINS)
+        assert packages - _CLIENT_MACHINERY == set(_TWINS)
 
     def test_a_package_root_holds_nothing(self) -> None:
         # nothing in a group's root or a resource folder's, nor in the web's
@@ -547,6 +554,7 @@ class TestInterface:
             "StatusResource.get",
             "ProvidersResource.list",
             "ExtractionResource.get",
+            "ReviewResource.get",
             "DictationResource.create",
             "CardGenerationResource.create",
             "CardGenerationResource.delete",
@@ -589,7 +597,7 @@ class TestAppPrivacy:
                     continue
                 if path in (
                     _SRC / "backend" / "launch.py",
-                    _SRC / "backend" / "samples" / "__init__.py",
+                    _SRC / "backend" / "_samples" / "__init__.py",
                 ):
                     continue
                 for number, line in enumerate(
@@ -797,6 +805,9 @@ _PAGE = {
     "browser": {"dom", "status"},
     # The microphone, opened and read: a recording and its level.
     "microphone": set(),
+    # Where a picture's main face stands, found by the vendored detector:
+    # a leaf, the page's alone.
+    "faces": set(),
     # A turn's pictures: the tiles and the lightbox, drawn by the
     # transcript and by the dossier's reader alike, so below both.
     "pictures": {"api", "dom"},
@@ -819,9 +830,14 @@ _PAGE = {
         "prose",
         "status",
     },
+    # The story's state at the lowest message on screen, under the running
+    # head and unfolding from it: `faces` for who is in the scene, `format`
+    # for a value's first letter.
+    "state": {"api", "dom", "faces", "format", "held", "status"},
     # The frame around the transcript — the layout switch, the facts, the
-    # watch — `format` for the runhead's story name, `browser` for `guard`.
-    "shell": {"api", "browser", "dom", "format", "held", "status", "transcript"},
+    # watch — `format` for the runhead's story name, `browser` for `guard`,
+    # `state` told what the agents' heartbeat says of the supervisor.
+    "shell": {"api", "browser", "dom", "format", "held", "state", "status", "transcript"},
     # ---- screens: what opens over the page
     # Help and the support docket its footer opens.
     "help": {"api", "browser", "dom", "language"},
@@ -856,12 +872,15 @@ _PAGE = {
         "shell",
         "transfer",
     },
-    # The dossier's fifth tab in a module of its own. `models` for the
-    # mask a set key reads behind, as a provider's does.
-    "tools": {"api", "browser", "dom", "models", "shell"},
+    # The dossier's Tools and Agents tabs in a module of their own.
+    # `models` for the mask a set key reads behind, as a provider's does;
+    # `format` for how long ago the newest state was made; `state` read
+    # again after a write, for the supervisor's switch and sections.
+    "tools": {"api", "browser", "dom", "format", "models", "shell", "state"},
     "stories": {"api", "browser", "dom", "dossier", "format", "held", "shell", "transfer"},
-    # `format` for a model's size and window, written as the catalogs write them.
-    "models": {"api", "browser", "dom", "format", "shell"},
+    # `format` for a model's size and window, written as the catalogs write
+    # them; `held` for the story whose supervisor the Supervisor role sets.
+    "models": {"api", "browser", "dom", "format", "held", "shell"},
     # `shell` to draw the story's facts and context use again after a
     # setting that changes them.
     "settings": {"api", "browser", "dom", "shell"},
@@ -903,6 +922,7 @@ _PAGE = {
         "language",
         "login",
         "shell",
+        "state",
         "transcript",
     },
 }
@@ -1114,7 +1134,7 @@ def _inner_edges(package: str, unit: typing.Callable[[str], str]) -> list[tuple[
 
 def _backend_unit(module: str) -> str:
     """The backend unit a module belongs to: `api`, `base`, `launch`,
-    `errors`, `formats`, `samples`; in a group, its files of one kind
+    `errors`, `formats`, `_samples`; in a group, its files of one kind
     (`story.schemas`), its machinery counting as services; or a package
     root (`backend`, `story`, a folder's own)."""
     parts = module.split(".")[2:]
@@ -1228,8 +1248,9 @@ def _terminal_unit(module: str) -> str:
 def _layer_of(module: str) -> str | None:
     """The layer whose machinery a module is — a backend group for a
     module beside its folders (`otaku.backend.story`), elsewhere the path
-    before its first protected part, at most three deep (`otaku.web.api`,
-    `otaku.encryption`); None for a module of a surface."""
+    before its first protected part, at most three deep
+    (`otaku.backend.formats`, `otaku.backend`); None for a module of a
+    surface."""
     parts = module.split(".")
     if parts[:2] == [PACKAGE, "backend"] and len(parts) > 3 and _is_machinery(*parts[2:4]):
         return ".".join(parts[:3])

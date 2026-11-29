@@ -6,15 +6,17 @@ by its format's reader: the export document (`parse_story`), a
 SillyTavern chat (`_sillytavern`), or plain text (`_plaintext`).
 `write_story` puts an `ExportedStory` — whichever reader produced it —
 into the store as a new story: the messages, and, when it carries
-scenes, the memory verbatim with no model calls.
+scenes, the memory verbatim with no model calls. A states file is put
+into a story already written apart (`import_states`).
 """
 
 import json
 import re
 from dataclasses import replace
 from pathlib import PurePath
-from typing import Literal
+from typing import Any, Literal
 
+from otaku import templating
 from otaku.backend.formats.stories import (
     EXPORT_FORMAT_VERSION,
     EXPORT_MARKER,
@@ -205,7 +207,8 @@ def parse_story(text: str) -> ExportedStory | None:
                 body=_unescape(_strip_edges(mbody)),
                 kind=m.group(3) or "dialogue",
                 speaker=speaker,
-                template=template,
+                # One exported before the double braces reads as current.
+                template=templating.migrate(template) if template is not None else None,
                 pinned=bool(m.group(4) or m.group(5)),
             )
         )
@@ -307,7 +310,72 @@ def write_story(store: Store, export: ExportedStory) -> int:
     return story_id
 
 
+def import_states(store: Store, story_id: int, text: str) -> int:
+    """The states file `text` (see the package docstring) into the story
+    `story_id`, written already: each state at the message its number
+    names as `write_story` lays the messages, a tool's turns not counted,
+    with the author's edits — one replacing the state a message has — and
+    one whose number no message of the chain has passed over. Returns how
+    many were written. Raises ValueError, writing nothing, for text that
+    is no states file: not JSON, no list, or a state with no message
+    number of at least 1, no record object, or a field of the wrong
+    type."""
+    try:
+        rows = json.loads(text)
+    except json.JSONDecodeError as e:
+        raise ValueError(f"no states file: {e}") from e
+    if not isinstance(rows, list):
+        raise ValueError("no states file: it holds no list")
+    states = [_state(row, at) for at, row in enumerate(rows, 1)]
+    messages = [m for m in store.stories.get_messages(story_id) if m.role != "tool"]
+    written = 0
+    for state in states:
+        number = state["message"]
+        if not 1 <= number <= len(messages):
+            continue
+        message_id = messages[number - 1].id
+        store.states.set(
+            story_id,
+            message_id,
+            update=state["update"],
+            record=state["record"],
+            provider=state["provider"],
+            model=state["model"],
+        )
+        store.states.set_overrides(message_id, state["overrides"])
+        written += 1
+    return written
+
+
 # ---------- format internals ----------
+
+
+def _state(row: object, at: int) -> dict[str, Any]:
+    """The states file's `at`-th entry, each field it may leave out given
+    its default; ValueError for one `import_states` refuses."""
+    if not isinstance(row, dict):
+        raise ValueError(f"state {at} is no object")
+    message, record = row.get("message"), row.get("record")
+    if isinstance(message, bool) or not isinstance(message, int) or message < 1:
+        raise ValueError(f"state {at} names no message")
+    if not isinstance(record, dict):
+        raise ValueError(f"state {at} holds no record")
+    update, overrides = row.get("update"), row.get("overrides", {})
+    provider, model = row.get("provider"), row.get("model")
+    if update is not None and not isinstance(update, dict):
+        raise ValueError(f"state {at}'s update is no object")
+    if not isinstance(overrides, dict):
+        raise ValueError(f"state {at}'s overrides are no object")
+    if not all(value is None or isinstance(value, str) for value in (provider, model)):
+        raise ValueError(f"state {at} names who made it wrong")
+    return {
+        "message": message,
+        "record": record,
+        "update": update,
+        "overrides": overrides,
+        "provider": provider,
+        "model": model,
+    }
 
 
 def _declared_format(lines: list[str]) -> int | None:

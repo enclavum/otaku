@@ -4,7 +4,10 @@ short prompt to a popular cheap model (a fraction of a cent). Marked
 comes from OTAKU_LIVE_NANOGPT_MODEL, default gpt-4o-mini.
 The dictation smoke writes down a sentence spoken by this machine's
 voice with OTAKU_LIVE_NANOGPT_DICTATION_MODEL, default Whisper-Large-V3;
-it skips where no dictation model is offered.
+it skips where no dictation model is offered. The decision smoke puts a
+question of each type to OTAKU_LIVE_NANOGPT_DECISION_MODEL, default
+typesafe/jev-1.14 (set empty for the first decision model the catalog
+lists).
 """
 
 import os
@@ -14,12 +17,20 @@ import pytest
 
 from otaku.providers.clients.nanogpt import NanoGptClient
 from otaku.settings.providers import ProviderConfig
-from scenarios.support.live import assert_written_down, dictation_model, require_env, spoken_wav
+from scenarios.support.live import (
+    assert_decided,
+    assert_written_down,
+    decision_model,
+    dictation_model,
+    require_env,
+    spoken_wav,
+)
 from scenarios.support.live import live_app as build_app
 
 URL = "https://nano-gpt.com/api/v1"
 MODEL = os.environ.get("OTAKU_LIVE_NANOGPT_MODEL", "gpt-4o-mini")
 DICTATION_MODEL = os.environ.get("OTAKU_LIVE_NANOGPT_DICTATION_MODEL", "Whisper-Large-V3")
+DECISION_MODEL = os.environ.get("OTAKU_LIVE_NANOGPT_DECISION_MODEL", "typesafe/jev-1.14")
 
 pytestmark = pytest.mark.live
 
@@ -45,6 +56,9 @@ class TestNanoGpt:
     def test_a_recording_is_written_down(self, live_app, tmp_path: Path) -> None:  # type: ignore[no-untyped-def]
         model = dictation_model(live_app, "nanogpt", DICTATION_MODEL)
         assert_written_down(live_app, "nanogpt", model, spoken_wav(tmp_path))
+
+    def test_typed_questions_are_decided(self, client: NanoGptClient) -> None:
+        assert_decided(client, decision_model(client, DECISION_MODEL))
 
 
 @pytest.fixture

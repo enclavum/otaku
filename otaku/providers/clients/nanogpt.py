@@ -6,7 +6,8 @@ output) and the efforts it takes, "none" among them only where the
 model takes it. The account lives on the legacy /api surface at the
 url's origin: its balance answers only a working key, which is how a
 key is checked. Cache markers are forwarded to the models that honour
-them and dropped elsewhere, as on OpenRouter.
+them and dropped elsewhere, as on OpenRouter. Its decision models are a
+list of their own in the catalog, asked at /v1/systemone.
 """
 
 from dataclasses import replace
@@ -26,6 +27,7 @@ from otaku.providers.openai.completion import (
 )
 from otaku.providers.openai.dictation import OpenAIDictation
 from otaku.providers.openai.models import Locality, ModelCapabilities, ModelInfo, OpenAIModels
+from otaku.providers.systemone.decision import SystemOneDecision
 from otaku.settings.providers import ProviderConfig
 
 
@@ -42,6 +44,7 @@ class NanoGptModels(OpenAIModels):
     # model's max context and capabilities to the entries.
     completion_query = "?detailed=true"
     dictation_query = "/audio-models?type=stt"
+    decision_query = "/models?detailed=true&output_modalities=decisions"
 
     def _decode(self, listed: dict[str, Any], model: ModelInfo) -> ModelInfo:
         model = replace(model, max_output_tokens=positive_int(listed.get("max_output_tokens")))
@@ -115,6 +118,10 @@ class NanoGptDictation(OpenAIDictation):
     formats = frozenset({"wav", "mp3", "ogg", "m4a", "aac"})
 
 
+class NanoGptDecision(SystemOneDecision):
+    can_decide = True
+
+
 class NanoGptClient(OpenAIClient):
     id = "nanogpt"
     label = "NanoGPT"
@@ -124,6 +131,7 @@ class NanoGptClient(OpenAIClient):
     models_class = NanoGptModels
     completion_class = NanoGptCompletion
     dictation_class = NanoGptDictation
+    decision_class = NanoGptDecision
 
     @classmethod
     def autoconfigure(cls) -> ProviderConfig:

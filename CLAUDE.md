@@ -24,7 +24,7 @@ verbatim with scene summaries in between. Database encryption is opt-in
 Python 3.11 in the `otaku` conda environment:
 
     conda activate otaku && otaku       # run the app — see below
-    make lint RUN="conda run -n otaku"  # ruff check (Makefile defaults to uv)
+    make lint RUN="conda run -n otaku"  # ruff check (no RUN: the activated env)
     make format RUN=...                  # ruff format
     make typecheck RUN=...               # mypy (strict)
     make tests RUN=...                   # pytest over tests/, the unit suite
@@ -55,13 +55,14 @@ otaku's home folder is the first set of `OTAKU_HOME`, `OTAKU_DATA_DIR` and
 `OTAKU_CONFIG_DIR` (the older name); else
 a git checkout's own `data/` once it has one, `~/.otaku` where it
 exists, a checkout's `data/`, `~/.otaku` — in that order
-(`backend.app.paths`). This checkout runs on `~/.otaku`, which exists.
+(`otaku.home_folder`, the package root's). This checkout runs on its own
+`data/`, which exists.
 
 ## Architecture
 
 The code's layout is `docs/code_structure.md`: the layers and what each
 may import, the backend's resource folders — each one's resources,
-schemas and services — and the mirror of `app`, `codex` and `story` in
+schemas and services — and the mirror of `app`, `library` and `story` in
 three places, the machinery, each frontend's door,
 the terminal's, the web's and the page's layouts, how the two frontends'
 parts correspond, and a call followed from either frontend down to the
@@ -141,13 +142,18 @@ export. A check before a write is the write asked to validate only
 `?validate_only=true`).
 
 A frontend touches the `App` for its life and its channels alone
-(`start_worker`, `note_typing`, `note_submission`, `record_crash`, and
+(`start_agents`, `note_typing`, `record_crash`, and
 `run` for several calls as one unit on its thread) and asks everything
 else through the facade. The cli holds one channel more,
 `check_for_update`, handing in the one network ask the backend never
 makes itself (`update.fetch_latest_version`).
 
 ### Names
+
+The architecture's words are `docs/vocabulary.md`'s, a short phrase per
+part — the one file under `docs/` besides `web_tokens.md` that the
+assistant keeps: a change that adds or renames a term updates it in the
+same commit.
 
 A BOOLEAN is never named by a noun — a PLURAL noun included — or a
 verb, wherever it lives: a property, a field, a parameter, a local
@@ -195,6 +201,12 @@ of its files reads that file first:
   model in use and the extraction pin, the three migration frameworks.
 - `data.md` — the data model, a message's pictures, the store's
   conventions.
+- `agents.md` — the runner that names no agent, what an agent declares,
+  an agent's name against the process's word.
+- `supervisor.md` — the one request a machine serves at a time, the
+  play's request cut and never assembled again, the answer as changes
+  and the state made of it, the question to the author, what a reader
+  meets.
 - `tests.md` — what a test may assert, the two suites, the markers.
 
 A rule belongs in this file when every session needs it, and in an
@@ -226,8 +238,8 @@ home.
 User-facing printed messages start with a capital letter, but for a
 sentence that opens with the product's name, which keeps it lowercase
 ("otaku is down"). Deliberately lowercase too: the `otaku: …` stderr
-warnings (the Unix `program: message` convention), system-log lines,
-the transient status-line fragments a worker updates in place, and the
+warnings (the Unix `program: message` convention), system- and agents-log lines,
+the transient status-line fragments an agent updates in place, and the
 dim `[ … ]` report blocks beside a turn (the stats line's family).
 
 ## Module conventions
@@ -247,6 +259,4 @@ their layer: a resource folder holds its resource classes in
 A name is protected (`_leading_underscore`) when nothing outside its
 module uses it — constants included — so a reader knows what they may
 use and a rename stays local; a hook for subclasses is declared on its
-base, so the extension surface is visible in one place. The protected
-module and the protected member are `docs/code_structure.md`'s
-("Protected names").
+base, so the extension surface is visible in one place.

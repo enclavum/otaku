@@ -2,7 +2,7 @@
 layer may import; what a value means stays with the module that reads it."""
 
 # otaku's home folder: the first one set names it; OTAKU_CONFIG_DIR is the
-# older name (`cli.resolve_root`).
+# older name (`otaku.home_folder`).
 HOME = ("OTAKU_HOME", "OTAKU_DATA_DIR", "OTAKU_CONFIG_DIR")
 # The web interface's host, port, sign-in password and https (on/off), over
 # config.toml's (`backend.app.settings.services`); `otaku serve --host`,

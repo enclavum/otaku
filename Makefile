@@ -1,8 +1,8 @@
-# RUN prefixes every command (override: `make lint RUN=` with an
-# activated venv, or point it at any other environment runner).
-RUN ?= uv run
+# RUN prefixes every command: empty, they run in the activated
+# environment; or name a runner, e.g. `RUN="conda run -n otaku"`.
+RUN ?=
 
-.PHONY: lint format typecheck tests scenarios regressions integrations mock-model share stable
+.PHONY: lint format typecheck tests scenarios regressions integrations mock-model share stable lines
 
 lint:
 	$(RUN) ruff check otaku/ tests/ scenarios/
@@ -63,4 +63,11 @@ stable:
 	@git fetch --quiet origin tag "v$(VERSION)"
 	git tag -f stable "v$(VERSION)^{}"
 	git push -f origin refs/tags/stable
+	@folder=$$(mktemp -d) && echo "$(VERSION)" > "$$folder/stable" && gh release upload update "$$folder/stable" -R enclavum/otaku --clobber && rm -r "$$folder"
 	@echo "Clients now read: $$(curl -fsS https://raw.githubusercontent.com/enclavum/otaku/stable/otaku/__init__.py | grep '^__version__')"
+
+# Lines per language under otaku/, and the code lines among them — neither
+# blank nor comment, Python's docstrings and lone strings counted as comment
+# (scripts/count_lines.py). Standard library only: any python3 runs it.
+lines:
+	@python3 scripts/count_lines.py

@@ -1,22 +1,31 @@
 """The templates: each built-in filed under its key with the type first
 (`file_of`), read as its file holds it but for the one final newline an
-editor leaves (`read_template`), and every one a field of `Prompts`; and
-the in-app edit of one prompt, its pure half: `with_prompt` is the file's
-text with the key's value replaced whatever it holds, appended where the
-file lacks the key, dropped when emptied; every other key rides along
-untouched, and a key spelled inside another value is not the key. Text
-in, text out — the promise is what the file parses back to, so the cases
-compare values, never the spelling."""
+editor leaves (`read_template`), and every one a field of `Prompts` —
+well formed, holding every name its key requires and reading no name
+its key does not fill (`PLACEHOLDERS`). A partial — a key of that kind —
+is included by its name before its kind in every other template, so
+what the code reads is whole, while the defaults hold the templates as
+written; a partial includes none. And the in-app edit of one
+prompt, its pure half: `with_prompt` is the file's text with the key's
+value replaced whatever it holds — in either kind of triple quotes —
+appended where the file lacks the key, dropped when emptied; every other
+key rides along untouched, and a key spelled inside another value is not
+the key. Text in, text out — the promise is what the file parses back
+to, so the cases compare values, never the spelling."""
 
 import tomllib
 from dataclasses import fields
+from importlib.resources import files
 from importlib.resources.abc import Traversable
 from typing import cast
 
 from otaku.formatting import toml_string
-from otaku.prompts import DEFAULTS, Prompts, file_of, read_template, with_prompt
+from otaku.prompts import DEFAULTS, PLACEHOLDERS, Prompts, file_of, read_template, with_prompt
+from otaku.templating import check, names, split_marks
 
 QUESTIONS = "tool_questions_prompt"
+FULL, TAIL = "supervisor_full_prompt", "supervisor_tail_prompt"
+RULES = read_template(files("otaku.prompts") / "templates" / "partial_supervisor_rules.hbs")
 
 
 class TestFileOf:
@@ -27,6 +36,9 @@ class TestFileOf:
 
     def test_a_name_of_several_words_keeps_them(self) -> None:
         assert file_of("tool_questions_prompt") == "prompt_tool_questions"
+
+    def test_a_partial_is_filed_as_one(self) -> None:
+        assert file_of("supervisor_rules_partial") == "partial_supervisor_rules"
 
 
 class TestReadTemplate:
@@ -49,12 +61,53 @@ class TestPrompts:
             (f.name, placeholder)
             for f in fields(Prompts)
             for placeholder in f.metadata["required"]
-            if "{" + placeholder + "}" not in DEFAULTS[f.name]
+            if placeholder not in names(DEFAULTS[f.name])
         ]
         assert lacking == []
 
+    def test_a_built_in_is_well_formed(self) -> None:
+        assert {key: check(text) for key, text in DEFAULTS.items() if check(text)} == {}
+
+    def test_a_built_in_reads_no_name_its_key_does_not_fill(self) -> None:
+        unfilled = {
+            key: names(text) - known
+            for key, text in DEFAULTS.items()
+            if (known := PLACEHOLDERS[key]) is not None and names(text) - known
+        }
+        assert unfilled == {}
+
     def test_the_defaults_are_the_fields_in_their_order(self) -> None:
         assert list(DEFAULTS) == [f.name for f in fields(Prompts)]
+
+
+class TestPartials:
+    def test_every_template_reads_with_its_partials_included(self) -> None:
+        prompts = Prompts(supervisor_rules_partial="THE RULES {{response_json}}")
+        for key in (FULL, TAIL):
+            assert "{{> supervisor_rules}}" in DEFAULTS[key]
+            read = getattr(prompts, key)
+            assert "{{> supervisor_rules}}" not in read
+            assert "THE RULES {{response_json}}" in read
+
+    def test_a_template_of_the_files_includes_the_built_in_partial_too(self) -> None:
+        prompts = Prompts(supervisor_full_prompt="ASK {{*new_messages}} {{> supervisor_rules}}")
+        assert prompts.supervisor_full_prompt == f"ASK {{{{*new_messages}}}} {RULES}"
+
+    def test_the_defaults_hold_every_template_as_written(self) -> None:
+        assert DEFAULTS["supervisor_rules_partial"] == RULES
+        assert Prompts().supervisor_rules_partial == RULES
+
+    def test_a_partial_includes_none(self) -> None:
+        prompts = Prompts(supervisor_rules_partial="again {{> supervisor_rules}}")
+        assert prompts.supervisor_rules_partial == "again {{> supervisor_rules}}"
+        assert "again again" not in prompts.supervisor_full_prompt
+
+    def test_a_template_including_no_partial_is_read_as_written(self) -> None:
+        assert Prompts(me_framing="{{name}}: {{body}}").me_framing == "{{name}}: {{body}}"
+
+    def test_the_messages_a_supervisor_prompt_names_are_split_marks(self) -> None:
+        assert split_marks(DEFAULTS[FULL]) == {"new_messages"}
+        assert split_marks(DEFAULTS[TAIL]) == {"preceding_messages", "new_messages"}
 
 
 class TestWithPrompt:
@@ -99,6 +152,20 @@ class TestWithPrompt:
     def test_the_edit_is_idempotent(self) -> None:
         once = with_prompt(stub(QUESTIONS, "Ask."), QUESTIONS, "Z")
         assert with_prompt(once, QUESTIONS, "Z") == once
+
+    def test_a_double_quoted_value_a_hand_wrote_is_replaced_whole(self) -> None:
+        value = f"first\n{QUESTIONS} = decoy\nlast"
+        text = f'{QUESTIONS} = """{value}"""\nme_framing = "x"\n'
+        edited = with_prompt(text, QUESTIONS, "Z")
+        assert tomllib.loads(edited) == {QUESTIONS: "Z", "me_framing": "x"}
+
+    def test_one_kind_of_triple_quotes_inside_the_other_is_text(self) -> None:
+        inside = "it says " + "'" * 3 + "\nme_framing = decoy"
+        text = f'extract_prompt = """{inside}"""\n' + stub("me_framing", "x")
+        assert tomllib.loads(with_prompt(text, "me_framing", "Z")) == {
+            "extract_prompt": inside,
+            "me_framing": "Z",
+        }
 
 
 def stub(key: str, value: str) -> str:

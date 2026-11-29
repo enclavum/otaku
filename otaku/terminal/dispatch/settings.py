@@ -33,7 +33,9 @@ def set_mode(chat: Chat, raw: str) -> None:
         if chat.story_id is None:
             chat.draft_layout = chosen
         else:
-            chat.api.stories.settings.update(chat.story_id, LAYOUT_SETTING, layout=chosen)
+            chat.api.stories.settings.update(
+                chat.story_id, LAYOUT_SETTING, values={"layout": chosen}
+            )
             chat.refresh()
     chat.say(f"Mode: {chat.layout.mode.value}")
     if chat.layout.mode is not before and chat.messages():

@@ -1,8 +1,9 @@
 """The model half's pure facts: what a request gets for its context, the
 capability defaults, what the base half answers before an engine, and
 the kinds an entry is filed under — the listing's word, completion where
-it says none, dictation besides for a model that takes audio where the
-engine's dictation runs one — kept across a read that states none."""
+it says none, dictation besides for a completion model that takes audio
+where the engine's dictation runs one — kept across a read that states
+none."""
 
 import pytest
 
@@ -32,6 +33,7 @@ class _Hearing(OpenAIModels):
 
 
 BOTH = frozenset({ModelKind.COMPLETION, ModelKind.DICTATION})
+BOTH_AND_DECISION = BOTH | {ModelKind.DECISION}
 HEARS = ModelCapabilities(audio=True)
 
 
@@ -100,6 +102,9 @@ class TestTheBaseHalf:
         assert OpenAIModels.dictation_query == ""
         assert OpenAIModels.dictation_models_separated is True
 
+    def test_lists_no_decision_models_apart(self) -> None:
+        assert OpenAIModels.decision_query == ""
+
 
 class TestKinds:
     def test_a_row_states_no_kind_until_told(self) -> None:
@@ -127,6 +132,17 @@ class TestKinds:
     ) -> None:
         row = ModelInfo("m", capabilities=ModelCapabilities(audio=audio))
         assert _half(_Hearing)._settle_kinds(row).kinds == {ModelKind.COMPLETION}
+
+    def test_a_model_that_is_no_completion_model_does_not_dictate_for_taking_audio(self) -> None:
+        # The engine's dictation is a chat with the model, and a model
+        # that only decides has none.
+        decides = frozenset({ModelKind.DECISION})
+        row = ModelInfo("m", capabilities=HEARS, kinds=decides)
+        assert _half(_Hearing)._settle_kinds(row).kinds == decides
+
+    def test_a_completion_model_that_decides_too_dictates_as_any_other(self) -> None:
+        row = ModelInfo("m", capabilities=HEARS, kinds=BOTH_AND_DECISION - {ModelKind.DICTATION})
+        assert _half(_Hearing)._settle_kinds(row).kinds == BOTH_AND_DECISION
 
     def test_a_read_that_states_no_kind_keeps_the_listings(self) -> None:
         cached = ModelInfo("m", kinds=BOTH)

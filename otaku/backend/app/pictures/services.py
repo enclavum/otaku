@@ -1,5 +1,5 @@
 """The installation's pictures: one coming in, read once below both
-frontends and below every owner — a turn's and a codex card's alike — so
+frontends and below every owner — a turn's and a library card's alike — so
 what the model is shown is the same whichever medium sent it and whoever
 keeps it; and one stored, read back by the name its row carries.
 

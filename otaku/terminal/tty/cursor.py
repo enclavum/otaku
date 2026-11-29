@@ -29,6 +29,7 @@ import re
 import shutil
 import sys
 
+from prompt_toolkit.output import Output
 from prompt_toolkit.utils import get_cwidth
 
 from otaku.terminal import tty
@@ -158,6 +159,36 @@ def cursor_row() -> int | None:
         return _console_row()
     match = tty.ask("\x1b[6n", _CPR)
     return int(match.group(1)) if match else None
+
+
+# ---------- the caret held hidden ----------
+
+
+def hold_caret(output: Output) -> None:
+    """The caret hidden on `output`, and kept hidden through every showing
+    until `release_caret`."""
+    output.hide_cursor()
+    output.flush()
+    output.show_cursor = _skip  # type: ignore[method-assign]
+
+
+def release_caret(output: Output) -> None:
+    """A held caret shown again from the next frame on: the frame begins by
+    hiding it, and its own showing then stands — where a prompt's start
+    would show it where the cursor happens to be first. Nothing while it is
+    not held."""
+    if "show_cursor" not in vars(output):
+        return
+
+    def hide() -> None:
+        del output.show_cursor, output.hide_cursor  # the class's own again
+        output.hide_cursor()
+
+    output.hide_cursor = hide  # type: ignore[method-assign]
+
+
+def _skip() -> None:
+    """A showing of a held caret."""
 
 
 if sys.platform == "win32":

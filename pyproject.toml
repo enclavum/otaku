@@ -49,6 +49,7 @@ dependencies = [
     "pillow>=12.3,<13.0",
     "pillow-heif>=1.7,<2.0",
     "prompt_toolkit>=3.0.53,<4.0",
+    "pyte>=0.8.2,<0.9",
     "sounddevice>=0.5.6,<0.6",
 ]
 
@@ -63,7 +64,6 @@ otaku = "otaku.cli:main"
 [dependency-groups]
 dev = [
     "mypy>=2.3,<3",
-    "pyte>=0.8.2,<0.9",
     "pytest>=9.1,<10",
     "ruff>=0.16,<0.17",
 ]
@@ -91,15 +91,16 @@ target-version = "py311"
 select = ["B", "E", "F", "I", "N", "RUF", "SIM", "UP", "W"]
 
 [tool.ruff.lint.per-file-ignores]
-"otaku/store/*" = ["E501"]
-"otaku/terminal/commands.py" = ["E501"]
+"otaku/backend/story/agents.py" = ["E501"]
 "otaku/settings/config.py" = ["E501"]
 "otaku/settings/state.py" = ["E501"]
+"otaku/store/*" = ["E501"]
+"otaku/terminal/commands.py" = ["E501"]
 # The dispatcher's `do_GET`, `do_POST`, …: http.server dispatches on the
 # method's name, spelled as the verb is.
 "otaku/web/server/__init__.py" = ["N802"]
-"tests/*" = ["RUF001"]
 "scenarios/*" = ["RUF001"]
+"tests/*" = ["RUF001"]
 
 [tool.mypy]
 strict = true

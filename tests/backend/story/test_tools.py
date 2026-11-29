@@ -1,10 +1,13 @@
 """The tools a model may use by writing a call in its reply.
 
-A tool is declared by its class — its name, who acts on its call —
-and registered under its name; `read_call` binds one call to the tool
-its name says, in any case, and `get_tool_label` names a tool's turn
-for a reader: its label and "call", or what the result says it is. `ToolQuestion` reads
-its call as a question and the answers to pick from: the question is
+A tool is declared by its class — its name, which its setting is
+stored under and the interface names it by (plural: the tool in
+general), its tag, the word after `otk-` (singular: one call), its
+label, its prompt's key, who acts on its call — and registered under its
+tag; `read_call` binds one call to the tool its tag says, in any case,
+and `get_tool_label` names a tool's turn for a reader: its label and
+"call", or what the result says it is. `ToolQuestion` reads its call as
+a question and the answers to pick from: the question is
 everything before the first answer line; an answer line opens `1.`,
 `1)`, `a.` or `a)`; none makes the question free-form; whatever follows
 the answers that is not one is no answer; nine at most. `to_json` is
@@ -28,7 +31,7 @@ from otaku.backend.story.tools import (
     TOOLS,
     Actor,
     Tool,
-    ToolAssistantNote,
+    ToolNote,
     ToolQuestion,
     ToolSystemInfo,
     ToolWebSearch,
@@ -91,15 +94,15 @@ class TestAsk:
 
     def test_to_json_carries_the_tool_who_acts_on_it_and_what_it_read(self) -> None:
         assert ToolQuestion("Stay or go?\n1. Stay").to_json() == {
-            "tool": "question",
+            "tag": "question",
             "label": "Questions",
             "actor": "user",
             "text": "Stay or go?\n1. Stay",
             "question": "Stay or go?",
             "options": ["Stay"],
         }
-        assert ToolAssistantNote("the seal").to_json() == {
-            "tool": "note",
+        assert ToolNote("the seal").to_json() == {
+            "tag": "note",
             "label": "Notes",
             "actor": "nobody",
             "text": "the seal",
@@ -136,12 +139,12 @@ class TestReadCall:
     def test_a_call_is_read_as_the_tool_its_name_says(self) -> None:
         ask = read_call("question", "Stay or go?\n1. Stay")
         assert isinstance(ask, ToolQuestion) and ask.options == ("Stay",)
-        assert isinstance(read_call("note", "the letter is forged"), ToolAssistantNote)
+        assert isinstance(read_call("note", "the letter is forged"), ToolNote)
         assert isinstance(read_call("web-search", "tide tables"), ToolWebSearch)
         assert isinstance(read_call("system-info", ""), ToolSystemInfo)
 
     def test_the_name_is_read_in_any_case(self) -> None:
-        assert isinstance(read_call("NOTE", "x"), ToolAssistantNote)
+        assert isinstance(read_call("NOTE", "x"), ToolNote)
 
     def test_a_name_no_tool_owns_is_a_key_error(self) -> None:
         with pytest.raises(KeyError):
@@ -230,19 +233,29 @@ class TestRun:
 
 
 class TestRegistry:
-    def test_every_tool_is_registered_under_its_own_name(self) -> None:
-        # Holds a forgotten registration AND a name two tools claim: the
-        # registry keeps one class per name, so one of the two would miss.
+    def test_every_tool_is_registered_under_its_own_tag(self) -> None:
+        # Holds a forgotten registration AND a tag two tools claim: the
+        # registry keeps one class per tag, so one of the two would miss.
         for tool in every_tool(Tool):
-            assert TOOLS.get(tool.name) is tool, tool.__name__
+            assert TOOLS.get(tool.tag) is tool, tool.__name__
 
-    def test_a_name_is_lowercase_words_joined_by_single_hyphens(self) -> None:
-        for name in TOOLS:
-            assert re.fullmatch(r"[a-z]+(-[a-z]+)*", name), name
+    def test_a_tag_is_lowercase_words_joined_by_single_hyphens(self) -> None:
+        for tag in TOOLS:
+            assert re.fullmatch(r"[a-z]+(-[a-z]+)*", tag), tag
+
+    def test_a_tools_name_label_and_prompt_name_the_tool_in_general(self) -> None:
+        # one call is singular, the tool in general plural — an uncountable
+        # one reads the same in both
+        assert [(tool.name, tool.tag, tool.label, tool.prompt_name) for tool in TOOLS.values()] == [
+            ("questions", "question", "Questions", "tool_questions_prompt"),
+            ("notes", "note", "Notes", "tool_notes_prompt"),
+            ("system_info", "system-info", "System info", "tool_system_info_prompt"),
+            ("web_search", "web-search", "Web search", "tool_web_search_prompt"),
+        ]
 
     def test_a_call_has_its_actor_and_an_aside_has_none(self) -> None:
         assert ToolQuestion.actor is Actor.USER
-        assert ToolAssistantNote.actor is Actor.NOBODY
+        assert ToolNote.actor is Actor.NOBODY
         assert ToolSystemInfo.actor is Actor.SYSTEM
         assert ToolWebSearch.actor is Actor.SYSTEM
 

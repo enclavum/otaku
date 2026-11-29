@@ -9,6 +9,7 @@ principle, not a stub: sealed bytes on disk, a wrong key refused, a
 missing keystore refused BEFORE the ceremony could mint over it."""
 
 import base64
+import importlib
 import itertools
 import json
 import os
@@ -17,6 +18,7 @@ import secrets
 import sqlite3
 import subprocess
 import sys
+import threading
 import time
 import tomllib
 from datetime import datetime, timedelta
@@ -24,16 +26,16 @@ from pathlib import Path
 
 import pytest
 
-from otaku import encryption, envvars
+import otaku
+from otaku import encryption, envvars, home_folder
 from otaku import logging as otaku_logging
 from otaku import prompts as prompts_mod
 from otaku.backend import launch as backend_launch
 from otaku.backend.api import Api, ModelRef, ModelRole
-from otaku.backend.app import paths as paths_mod
 from otaku.backend.app.paths import Paths
 from otaku.backend.app.pictures import services as backend_files
+from otaku.backend.story import agents as story_agents
 from otaku.backend.story.messages.schemas import RawFile
-from otaku.cli import resolve_root
 from otaku.encryption import Cipher, EncryptionError, PlainCipher
 from otaku.formatting import toml_string
 from otaku.prompts.migrations import PAST
@@ -71,16 +73,20 @@ CAT_PHOTO = Path(__file__).parent / "fixtures" / "cat.jpg"
 
 
 def load_config(paths: Paths):
-    """The launch's config step, reached through its public door
-    (`request_log` loads, migrates, and unlocks the way the app does);
-    returns (Config, the providers.toml sections, resolved plain where a
-    key is sealed the file-key way these scenarios seal)."""
-    backend_launch.request_log(paths.root)
+    """The launch's config step alone (`backend.launch._load_config`): the
+    first run's files written and every file migrated as a launch does,
+    nothing more of the launch; returns (Config, the providers.toml
+    sections, resolved plain where a key is sealed the file-key way these
+    scenarios seal)."""
+    backend_launch._load_config(paths)
     cfg = config_mod.load(paths.config_file)
     providers = providers_mod.load(paths.providers_file)
     return cfg, providers
 
 
+# What opens a crash in the error log, and a request and the summary
+# `otaku logs` shows.
+RULE = "=" * 120
 KEY = base64.b64encode(b"k" * 32).decode()
 OTHER_KEY = base64.b64encode(b"x" * 32).decode()
 
@@ -98,7 +104,7 @@ class TestHomeFolder:
             OTAKU_DATA_DIR=str(tmp_path / "data"),
             OTAKU_CONFIG_DIR=str(tmp_path / "config"),
         )
-        assert resolve_root() == tmp_path / "home"
+        assert home_folder() == tmp_path / "home"
 
     def test_the_older_names_follow_in_their_order(self, monkeypatch, tmp_path) -> None:
         _names_home(
@@ -107,17 +113,23 @@ class TestHomeFolder:
             OTAKU_DATA_DIR=str(tmp_path / "data"),
             OTAKU_CONFIG_DIR=str(tmp_path / "config"),
         )
-        assert resolve_root() == tmp_path / "data"
+        assert home_folder() == tmp_path / "data"
         _names_home(monkeypatch, OTAKU_CONFIG_DIR=str(tmp_path / "config"))
-        assert resolve_root() == tmp_path / "config"
+        assert home_folder() == tmp_path / "config"
 
-    def test_none_set_leaves_the_folder_to_the_defaults(self, monkeypatch) -> None:
-        _names_home(monkeypatch)
-        assert resolve_root() is None
-
-    def test_a_named_folder_comes_before_both_defaults(self, monkeypatch, tmp_path) -> None:
-        _machine(monkeypatch, tmp_path, is_checkout=True, own_made=True, default_made=True)
+    def test_a_folder_a_caller_names_comes_before_the_environments(
+        self, monkeypatch, tmp_path
+    ) -> None:
+        _names_home(monkeypatch, OTAKU_HOME=str(tmp_path / "home"))
+        assert home_folder(tmp_path / "mine") == tmp_path / "mine"
         assert Paths.resolve(tmp_path / "mine").root == tmp_path / "mine"
+
+    def test_the_environments_folder_comes_before_both_defaults(
+        self, monkeypatch, tmp_path
+    ) -> None:
+        _machine(monkeypatch, tmp_path, is_checkout=True, own_made=True, default_made=True)
+        _names_home(monkeypatch, OTAKU_HOME=str(tmp_path / "home"))
+        assert Paths.resolve().root == tmp_path / "home"
 
     def test_a_checkouts_own_folder_once_it_has_one(self, monkeypatch, tmp_path) -> None:
         _, own = _machine(monkeypatch, tmp_path, is_checkout=True, own_made=True, default_made=True)
@@ -154,7 +166,7 @@ class TestEncryption:
             app.play("I enter the hall.")
         finally:
             app.close()
-        raw = app.paths.database_file.read_bytes()
+        raw = _at_rest(app.paths.database_file)
         assert b"I enter the hall." not in raw
         assert scripted.CHAT_REPLY.encode() not in raw
         assert is_encrypted(app.paths.database_file) is True
@@ -169,7 +181,7 @@ class TestEncryption:
     def test_provider_none_stores_readable_plain_text(self, app: App) -> None:
         app.play("I enter the hall.")
         app.close()
-        raw = app.paths.database_file.read_bytes()
+        raw = _at_rest(app.paths.database_file)
         assert b"I enter the hall." in raw
         assert is_encrypted(app.paths.database_file) is False
 
@@ -290,8 +302,15 @@ class TestBackups:
 
 class TestLogs:
     """The logs keep `[logs] days` of files, today the first, pruned at
-    launch; 0 turns the request and system logs off, and the error log
-    keeps a week of its own."""
+    launch; 0 turns the request, agents and system logs off, and the
+    error log keeps a week of its own. A line of the agents or the system
+    log reads `<time> - <source> - <LEVEL> - <message>`, local time to the
+    second and the level padded, the agents' source padded too; a crash
+    opens under a rule, its time and context then its traceback, a blank
+    line after it. Each log reads back its newest entries, oldest first —
+    a line each, a crash whole, a request with its answer — or all it
+    keeps, and the new ones as they are written; the agents log one
+    agent's alone where one is named."""
 
     def test_the_days_past_the_kept_are_pruned_at_launch(
         self, server: ModelServer, tmp_path
@@ -303,7 +322,85 @@ class TestLogs:
         _plant_logs(logs_dir, ages=(0, 2, 3, 30))
         launch(root, server).close()
         kept = {_day(0), _day(2)}
-        assert _log_days(logs_dir) == {"requests": kept, "system": kept, "error": kept}
+        assert _log_days(logs_dir) == {
+            "requests": kept,
+            "agents": kept,
+            "system": kept,
+            "error": kept,
+        }
+
+    def test_a_line_stands_in_columns(self, tmp_path) -> None:
+        logs = tmp_path / "logs"
+        otaku_logging.SystemLog(logs).record("daily database backup written")
+        otaku_logging.AgentsLog(logs).record(
+            "extractor", "started (story 3)", otaku_logging.LogLevel.WARNING
+        )
+        stamp = r"\d{4}-\d\d-\d\d \d\d:\d\d:\d\d"
+        (system,) = _lines(logs, "system")
+        assert re.fullmatch(rf"{stamp} - system - INFO    - daily database backup written", system)
+        (agents,) = _lines(logs, "agents")
+        assert re.fullmatch(rf"{stamp} - extractor    - WARNING - started \(story 3\)", agents)
+
+    def test_a_crash_opens_under_a_rule_its_traceback_a_blank_line_after(self, tmp_path) -> None:
+        logs = tmp_path / "logs"
+        _crash(logs, 2)
+        lines = next(logs.glob("error-*.log")).read_text(encoding="utf-8").splitlines()
+        rules = [at for at, line in enumerate(lines) if line == RULE]
+        assert len(rules) == 2
+        assert all(lines[at + 1] == "" for at in rules)
+        assert all(
+            re.fullmatch(r"\d{4}-\d\d-\d\d \d\d:\d\d:\d\d llamacpp \[load\]", lines[at + 2])
+            for at in rules
+        )
+        assert "\n".join(lines).count("RuntimeError: boom\n") == 2
+
+    def test_the_newest_lines_read_back_oldest_first(self, tmp_path) -> None:
+        logs = tmp_path / "logs"
+        for n in range(5):
+            otaku_logging.SystemLog(logs).record(f"line {n}")
+        shown = otaku_logging.SystemLog(logs).render(2)
+        assert [line.rsplit(" - ", 1)[1] for line in shown] == ["line 3", "line 4"]
+        assert len(otaku_logging.SystemLog(logs).render(None)) == 5
+
+    def test_every_day_reads_back_as_one_log(self, tmp_path) -> None:
+        logs = tmp_path / "logs"
+        logs.mkdir()
+        (logs / f"system-{_day(1)}.log").write_text("yesterday\n", encoding="utf-8")
+        otaku_logging.SystemLog(logs).record("today")
+        shown = otaku_logging.SystemLog(logs).render(None)
+        assert shown[0] == "yesterday" and shown[1].endswith(" - today")
+        assert otaku_logging.SystemLog(logs).render(1)[0].endswith(" - today")
+
+    def test_a_crash_reads_back_whole_an_older_files_together(self, tmp_path) -> None:
+        logs = tmp_path / "logs"
+        logs.mkdir()
+        older = "=== 2026-11-10 10:00:00 unhandled\nTraceback (most recent call last):\n"
+        (logs / f"error-{_day(1)}.log").write_text(older, encoding="utf-8")
+        _crash(logs, 2)
+        newest = otaku_logging.ErrorLog(logs).render(1)
+        assert newest[0] == RULE and newest.count(RULE) == 1
+        assert sum(line == "RuntimeError: boom" for line in newest) == 1
+        every = otaku_logging.ErrorLog(logs).render(None)
+        assert every[:2] == older.splitlines() and every.count(RULE) == 2
+
+    def test_the_agents_log_reads_one_agents_lines_where_one_is_named(self, tmp_path) -> None:
+        logs = tmp_path / "logs"
+        written = otaku_logging.AgentsLog(logs)
+        for source in ("supervisor", "extractor", "supervisor", "orchestrator"):
+            written.record(source, f"by {source}")
+        named = otaku_logging.AgentsLog(logs, agent="supervisor").render(None)
+        assert [line.rsplit(" - ", 1)[1] for line in named] == ["by supervisor"] * 2
+        assert len(otaku_logging.AgentsLog(logs, agent="supervisor").render(1)) == 1
+        assert otaku_logging.AgentsLog(logs, agent="warm-up").render(None) == []
+
+    def test_a_followed_log_gives_the_lines_written_from_then_on(self, tmp_path) -> None:
+        logs = tmp_path / "logs"
+        otaku_logging.SystemLog(logs).record("before")
+        follow = otaku_logging.SystemLog(logs).follow()
+        later = threading.Timer(0.3, lambda: otaku_logging.SystemLog(logs).record("after"))
+        later.start()
+        assert next(follow).endswith(" - after")
+        later.join()
 
     def test_zero_turns_the_request_and_system_logs_off(
         self, server: ModelServer, tmp_path
@@ -327,38 +424,46 @@ class TestRequestLog:
 
     def test_an_answer_is_filed_under_its_request(self, app: App) -> None:
         app.play("I enter the hall.")
-        log = backend_launch.request_log(app.paths.root)
-        stamp = datetime.now().astimezone().strftime("%Y%m%d")
-        entries = list(log.read(stamp))
-        request = next(e for e in entries if e.kind == "request" and e.purpose == "chat")
-        assert request.request_id
+        entries = _request_log(app)
+        request = next(e for e in entries if e.get("kind") != "answer" and e["purpose"] == "chat")
+        assert request["request_id"]
         answer = next(
-            e for e in entries if e.kind == "answer" and e.request_id == request.request_id
+            e
+            for e in entries
+            if e.get("kind") == "answer" and e["request_id"] == request["request_id"]
         )
-        assert answer.status == "ok"
-        assert answer.seconds is not None and answer.seconds >= 0
-        assert answer.first_token_seconds is not None
-        assert (answer.prompt_tokens, answer.completion_tokens) == (7, 5)  # the scripted usage
-        assert answer.body is not None
-        assert answer.body["text"] == scripted.CHAT_REPLY
+        assert answer["status"] == "ok"
+        assert answer["seconds"] >= 0
+        assert "first_token_seconds" in answer
+        assert (answer["prompt_tokens"], answer["completion_tokens"]) == (7, 5)  # scripted
+        assert answer["body"]["text"] == scripted.CHAT_REPLY
 
     def test_a_failed_stream_records_its_outcome_and_the_partial(self, app: App) -> None:
         app.server.fail_after = 1
         app.play("I enter the hall.")
-        log = backend_launch.request_log(app.paths.root)
-        stamp = datetime.now().astimezone().strftime("%Y%m%d")
-        answer = next(e for e in log.read(stamp) if e.kind == "answer")
-        assert answer.status.startswith("failed")
-        assert answer.body is not None
-        assert answer.body["text"]  # what had arrived rides the record
+        answer = next(e for e in _request_log(app) if e.get("kind") == "answer")
+        assert answer["status"].startswith("failed")
+        assert answer["body"]["text"]  # what had arrived rides the record
 
-    def test_the_rendered_day_ends_with_the_purpose_summary(self, app: App) -> None:
+    def test_the_newest_requests_read_back_with_their_answers_and_a_summary(self, app: App) -> None:
+        # no review beside the turns: the newest request is the turn's own
+        app.api.stories.settings.update(app.ensure_story(), "supervisor", enabled=False)
         app.play("I enter the hall.")
-        log = backend_launch.request_log(app.paths.root)
-        stamp = datetime.now().astimezone().strftime("%Y%m%d")
-        page = "".join(otaku_logging.render_requests(log, stamp))
-        assert "=== summary" in page
-        assert "chat" in page.split("=== summary")[1]
+        app.play("I go up.")
+        shown = backend_launch.request_log(app.paths.root).render(1)
+        sent = "\n".join(shown)
+        assert "I go up." in sent and "I enter the hall." in sent  # the newest, history and all
+        assert scripted.CHAT_REPLY in sent  # its answer
+        # three blocks, each under a rule: the request, the summary after it
+        assert shown.count(RULE) == 2
+        summary = shown[shown.index(RULE, shown.index(RULE) + 1) :]
+        assert any("chat" in line for line in summary)
+
+    def test_reading_it_writes_nothing_in_the_home_folder(self, tmp_path) -> None:
+        home = tmp_path / "fresh"
+        home.mkdir()
+        assert backend_launch.request_log(home).render(None) == []
+        assert list(home.iterdir()) == []
 
 
 class TestDatabaseGuard:
@@ -499,7 +604,7 @@ class TestSchemaMigration:
             # The v6 `settings` column trails the story's row: a v1 story
             # reads none, takes some, and the table v6 created answers.
             assert store.stories.get_settings(1) == ()
-            asking = StorySettingDB("allow_questions", enabled=True)
+            asking = StorySettingDB("questions", enabled=True)
             store.stories.set_setting(1, asking)
             assert store.stories.get_settings(1) == (asking,)
             # The row carries them, as a message carries its attachments.
@@ -515,7 +620,7 @@ class TestSchemaMigration:
             for row in (scene, keeper, journal):
                 assert (row.provider, row.model) == (None, None)
             # The v10 `card_id` trails the cast: a v1 character reads NULL
-            # there — linked to no card — and the codex v10 created is empty
+            # there — linked to no card — and the library v10 created is empty
             # until the reader fills it.
             assert keeper.card_id is None
             assert store.cards.list() == []
@@ -680,7 +785,7 @@ class TestSchemaMigration:
 
     def test_the_frozen_v9_is_what_the_release_shipped(self) -> None:
         """Step 10's precondition against the schema the v0.7.0 tag shipped
-        (version 9): the cast the codex link is appended to."""
+        (version 9): the cast the library link is appended to."""
         proc = subprocess.run(
             ["git", "show", "v0.7.0:otaku/store/schema.py"],
             capture_output=True,
@@ -710,6 +815,15 @@ class TestSchemaMigration:
         end = shipped.index(");", start) + 1
         assert shipped[start:end] == store_v15._V14_CARDS
 
+    def test_every_version_has_its_step_in_a_module_of_its_own(self) -> None:
+        # The ladder finds its steps by name — a module `vN`, its `to_N` —
+        # so a version raised without its module fails here, not at a launch.
+        versions = list(range(2, int(SCHEMA_VERSION) + 1))
+        assert sorted(store_migrations._STEPS) == versions
+        for version in versions:
+            module = importlib.import_module(f"otaku.store.migrations.v{version}")
+            assert store_migrations._STEPS[version] is getattr(module, f"to_{version}")
+
     def test_the_ladder_resumes_from_where_it_stamped(self, tmp_path, monkeypatch) -> None:
         paths = _v1_database(tmp_path / "state")
         monkeypatch.setitem(store_migrations._STEPS, 3, _raise)
@@ -725,7 +839,7 @@ class TestSchemaMigration:
         assert _meta_version(paths) == SCHEMA_VERSION
 
     def test_step_11_orders_the_cards_as_they_were_made(self, tmp_path) -> None:
-        # A version-10 codex had no order of the reader's: the step numbers
+        # A version-10 library had no order of the reader's: the step numbers
         # its cards in the order they were made — a later move it cannot know.
         paths = _state(tmp_path)
         store = _open(paths)
@@ -776,7 +890,7 @@ class TestSchemaMigration:
             store.close()
 
     def test_step_13_keeps_each_profile_under_its_new_name(self, tmp_path) -> None:
-        # A rename in place: a codex card's fields and a story character's
+        # A rename in place: a library card's fields and a story character's
         # copy read back whole under `profile`.
         paths = _state(tmp_path)
         store = _open(paths)
@@ -837,6 +951,62 @@ class TestSchemaMigration:
             assert store.stories.list()[0].word_count == 0
             _say(store, story, "She opens it.")
             assert store.stories.list()[0].word_count == 3
+        finally:
+            store.close()
+
+    def test_step_15_keeps_no_card_file_and_reads_every_picture_as_a_portrait(
+        self, tmp_path
+    ) -> None:
+        # A version-14 card kept no file it came from, and recorded its
+        # pictures without a kind: after the step it keeps none, and each
+        # picture reads as the portrait every one was.
+        paths = _state(tmp_path)
+        store = _open(paths)
+        try:
+            card = store.cards.add("Maren")
+        finally:
+            store.close()
+        _taken_back(paths, 14)
+        recorded = {"file": "crd-0001-20261011-0b7e44d1.png", "width": 4, "height": 4, "size": 9}
+        conn = sqlite3.connect(paths.database_file)
+        conn.execute("UPDATE cards SET pictures = ? WHERE id = ?", (json.dumps([recorded]), card))
+        conn.commit()
+        conn.close()
+        store = _open(paths)
+        try:
+            found = store.cards.get(card)
+            assert found is not None and found.original_file is None
+            (picture,) = found.pictures
+            assert (picture.file, picture.kind, picture.name) == (
+                recorded["file"],
+                CardPictureKind.PORTRAIT,
+                "",
+            )
+        finally:
+            store.close()
+
+    def test_step_16_leaves_a_story_played_before_it_with_no_state(self, tmp_path) -> None:
+        # A version-15 database had no states: the step makes their table
+        # and no row — a story played before has none until one is made.
+        paths = _state(tmp_path)
+        store = _open(paths)
+        try:
+            story = store.stories.add("A")
+            said = _say(store, story, "The keeper waits at the gate.")
+        finally:
+            store.close()
+        _taken_back(paths, 15)
+        store = _open(paths)
+        try:
+            assert store.states.get_latest(story, [said]) is None
+            store.states.set(story, said, record={"setting": {"place": "the gate"}})
+            made = store.states.get_latest(story, [said])
+            assert made is not None and made.record == {"setting": {"place": "the gate"}}
+            # the author's edits have their column there too
+            assert made.overrides == {}
+            assert store.states.set_overrides(said, {"setting": {"place": "the wall"}})
+            edited = store.states.get(said)
+            assert edited is not None and edited.overrides == {"setting": {"place": "the wall"}}
         finally:
             store.close()
 
@@ -1210,6 +1380,38 @@ class TestConfigMigration:
         assert len(backups) == 1
         assert "[terminal]" not in backups[0].read_text(encoding="utf-8")
 
+    def test_an_old_terminal_section_gains_the_states_tab_row_off(
+        self, server: ModelServer, tmp_path
+    ) -> None:
+        """0.11.0 hides the dossier's States tab until asked: a config from
+        before comes out with the row under `show_thinking`, off, a hand's
+        `true` read as on, and a second launch changes nothing."""
+        app = launch(tmp_path / "state", server)
+        app.close()
+        config_file = app.paths.config_file
+        old = "\n".join(
+            line
+            for line in config_file.read_text(encoding="utf-8").splitlines()
+            if not line.startswith("show_states_tab")
+        )
+        config_file.write_text(old + "\n", encoding="utf-8")
+
+        cfg, _providers = load_config(app.paths)
+        migrated = config_file.read_text(encoding="utf-8")
+        rows = [line.split(" ")[0] for line in migrated.splitlines()]
+        assert rows.index("show_states_tab") == rows.index("show_thinking") + 1
+        assert cfg.show_states_tab is False
+        load_config(app.paths)
+        assert config_file.read_text(encoding="utf-8") == migrated
+        config_file.write_text(
+            migrated.replace("show_states_tab = false", "show_states_tab = true"), encoding="utf-8"
+        )
+        app = launch(tmp_path / "state", server)
+        try:
+            assert app.api.settings.terminal.get().show_states_tab is True
+        finally:
+            app.close()
+
     def test_an_old_config_gains_the_logs_section_below_database(
         self, server: ModelServer, tmp_path
     ) -> None:
@@ -1366,6 +1568,106 @@ class TestConfigMigration:
         migrated = tomllib.loads(prompts_file.read_text(encoding="utf-8"))
         assert migrated["card_framing"] == prompts_mod.DEFAULTS["card_framing"]
 
+    def test_a_template_in_single_braces_moves_to_the_double_and_plays(
+        self, server: ModelServer, tmp_path
+    ) -> None:
+        """A template edited before 0.11.0, its names in single braces, has
+        them moved to the double at the launch, and plays as it did."""
+        paths = Paths.resolve(tmp_path / "state")
+        paths.prompts_file.parent.mkdir(parents=True, exist_ok=True)
+        paths.prompts_file.write_text(
+            'me_framing = "<<{name} speaks>>\\n{body}"\n', encoding="utf-8"
+        )
+        app = launch(tmp_path / "state", server)
+        try:
+            migrated = tomllib.loads(app.paths.prompts_file.read_text(encoding="utf-8"))
+            assert migrated["me_framing"] == "<<{{name}} speaks>>\n{{body}}"
+            app.play("/me Elara: I bow.")
+            turn = scripted.chat_request(server, "I bow.")
+            assert scripted.content_text(turn["messages"][-1]) == "<<Elara speaks>>\nI bow."
+        finally:
+            app.close()
+
+    def test_a_malformed_template_is_said_at_the_launch_and_passed_over(
+        self, server: ModelServer, tmp_path
+    ) -> None:
+        """A template that is not well formed is said at the launch and the
+        built-in plays instead; one reading a name nothing fills is said,
+        and plays with the name empty."""
+        paths = Paths.resolve(tmp_path / "state")
+        paths.prompts_file.parent.mkdir(parents=True, exist_ok=True)
+        paths.prompts_file.write_text(
+            'me_framing = "{{#if name}}<<{{name}}>>\\n{{body}}"\n'
+            'you_framing = "<<play {{name}}{{mood}}>>"\n',
+            encoding="utf-8",
+        )
+        app = launch(tmp_path / "state", server)
+        try:
+            notices = app.api.app.get().launch_facts.notices
+            assert any("me_framing" in notice for notice in notices)
+            assert any("you_framing" in notice and "mood" in notice for notice in notices)
+            app.play("/me Elara: I bow.")
+            sent = scripted.content_text(scripted.chat_request(server, "I bow.")["messages"][-1])
+            assert "<<" not in sent and sent.endswith("I bow.")
+            app.play("/you Elara")
+            played = [scripted.content_text(m) for m in server.requests[-1]["messages"]]
+            assert "<<play Elara>>" in played
+        finally:
+            app.close()
+
+    def test_a_supervisor_prompt_without_its_rules_or_its_split_mark_is_said_and_passed_over(
+        self, server: ModelServer, tmp_path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A template must include the partial its built-in includes, and
+        hold a split mark where its built-in holds one: one writing its
+        messages as a plain tag would put no message in the request."""
+        monkeypatch.setattr(story_agents, "_SUPERVISOR_DELAY", 0.05)
+        paths = Paths.resolve(tmp_path / "state")
+        paths.prompts_file.parent.mkdir(parents=True, exist_ok=True)
+        paths.prompts_file.write_text(
+            "supervisor_full_prompt = '''ASK {{current_state}} {{*new_messages}}'''\n"
+            "supervisor_tail_prompt = '''ASK {{current_state}} {{new_messages}}\n"
+            "{{> supervisor_rules}}'''\n",
+            encoding="utf-8",
+        )
+        app = launch(tmp_path / "state", server)
+        try:
+            notices = app.api.app.get().launch_facts.notices
+            full = [notice for notice in notices if "supervisor_full_prompt" in notice]
+            tail = [notice for notice in notices if "supervisor_tail_prompt" in notice]
+            assert len(full) == 1 and "{{> supervisor_rules}}" in full[0]
+            assert len(tail) == 1 and "{{*new_messages}}" in tail[0]
+            # passed over: the review (of the last messages, on this
+            # engine) asks as the built-in does, its line a turn of its own
+            app.play("I push the door.")
+            _wait(lambda: len(server.requests) == 2)
+            review = server.requests[-1]["messages"]
+            assert not any(scripted.content_text(m).startswith("ASK") for m in review)
+            assert any(scripted.content_text(m).endswith("I push the door.") for m in review)
+        finally:
+            app.close()
+
+    def test_a_partial_of_the_files_is_read_in_every_template_including_it(
+        self, server: ModelServer, tmp_path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr(story_agents, "_SUPERVISOR_DELAY", 0.05)
+        paths = Paths.resolve(tmp_path / "state")
+        paths.prompts_file.parent.mkdir(parents=True, exist_ok=True)
+        paths.prompts_file.write_text(
+            "supervisor_rules_partial = '''MY RULES {{#each clarifications}}{{/each}}"
+            "{{response_json}}'''\n",
+            encoding="utf-8",
+        )
+        app = launch(tmp_path / "state", server)
+        try:
+            assert not app.api.app.get().launch_facts.notices
+            app.play("I push the door.")
+            _wait(lambda: len(server.requests) == 2)
+            review = server.requests[-1]["messages"]
+            assert any("MY RULES" in scripted.content_text(m) for m in review)
+        finally:
+            app.close()
+
     def test_a_current_config_is_left_untouched(self, server: ModelServer, tmp_path) -> None:
         app = launch(tmp_path / "state", server)
         app.close()
@@ -1479,6 +1781,7 @@ class TestConfigMigration:
             "writing": "generic/test-model",
             "extraction": "generic/extract-model",
             "dictation": "generic/whisper",
+            "decision": "",
         }
         assert raw["story"] == 3 and "think" not in raw
         entries = tomllib.loads(paths.models_file.read_text(encoding="utf-8"))
@@ -1554,12 +1857,32 @@ class TestFirstLaunch:
             assert all(s.history for s in app.store.scenes.get_current(story_id, ids))
             # The river ends on a question, and an off tool's calls are
             # neither drawn nor sent: it lands with the questions tool on.
-            assert [s.name for s in story.settings if s.enabled] == ["allow_questions"]
+            assert "questions" in [s.name for s in story.settings if s.enabled]
+            # Each sample lands with its supervisor's trackers and the
+            # states it made, so the story state shows with no model asked.
+            supervisor = next(s for s in story.settings if s.name == "supervisor")
+            assert supervisor.values["world_trackers"] and supervisor.values["character_trackers"]
+            assert app.api.stories.state.get(story_id).record
             # The second sample landed whole: the long play, memory and all.
             others = [s for s in app.store.stories.list() if s.id != story_id]
             assert [s.title for s in others] == ["The Vermilion Tour"]
             tour = app.store.stories.get(others[0].id)
-            assert not [s.name for s in tour.settings if s.enabled]
+            assert "questions" not in [s.name for s in tour.settings if s.enabled]
+            assert app.api.stories.state.get(others[0].id).record
+            # Every state a sample ships lands at the message it names, its
+            # record as shipped; and the story's supervisor tracks the very
+            # items those records hold.
+            samples = Path(backend_launch.__file__).parent / "_samples"
+            for stem, landed_id in (("river", story_id), ("tour", others[0].id)):
+                shipped = json.loads((samples / f"{stem}.json").read_text(encoding="utf-8"))
+                chain = [m for m in app.store.stories.get_messages(landed_id) if m.role != "tool"]
+                for row in shipped:
+                    state = app.store.states.get(chain[row["message"] - 1].id)
+                    assert state is not None and state.record == row["record"]
+                setting = app.api.stories.settings.get(landed_id, "supervisor")
+                listed = next(v.value for v in setting.values if v.name == "world_trackers")
+                held = set(shipped[-1]["record"]["world"])
+                assert {item.strip() for item in listed.split(",")} == held
             tour_ids = app.store.stories.get_messages_ids(others[0].id)
             assert len(tour_ids) == 323
             assert app.store.messages.get(tour_ids[0]).kind == "chapter"
@@ -1585,7 +1908,7 @@ class TestFirstLaunch:
         app = launch(tmp_path / "state", server)
         try:
             manifest = tomllib.loads(
-                (Path(backend_launch.__file__).parent / "samples" / "cards.toml").read_text(
+                (Path(backend_launch.__file__).parent / "_samples" / "cards.toml").read_text(
                     encoding="utf-8"
                 )
             )
@@ -1728,18 +2051,20 @@ class TestResume:
     def test_a_role_model_of_a_deleted_provider_reports_and_goes(self, app: App) -> None:
         # The same promise for the model saved for another role: reported,
         # dropped from state.toml — extraction asks the story's model
-        # again, dictation has none.
+        # again, dictation has none, nor have decisions.
         app.api.app.update(
             models={
                 ModelRole.EXTRACTION: ModelRef("generic", "extract-model"),
                 ModelRole.DICTATION: ModelRef("generic", "whisper"),
+                ModelRole.DECISION: ModelRef("generic", "judge"),
             }
         )
         state_file = app.paths.state_file
         state_file.write_text(
             state_file.read_text(encoding="utf-8")
             .replace('"generic/extract-model"', '"ghost/extract-model"')
-            .replace('"generic/whisper"', '"ghost/whisper"'),
+            .replace('"generic/whisper"', '"ghost/whisper"')
+            .replace('"generic/judge"', '"ghost/judge"'),
             encoding="utf-8",
         )
         opened = backend_launch.open_app(app.paths.root)
@@ -1752,10 +2077,11 @@ class TestResume:
                 facts.model.name,
             )
             assert ModelRole.DICTATION not in facts.models
-            for gone in ("ghost/extract-model", "ghost/whisper"):
+            assert ModelRole.DECISION not in facts.models
+            for gone in ("ghost/extract-model", "ghost/whisper", "ghost/judge"):
                 assert any(gone in notice for notice in facts.launch_facts.notices), gone
             saved = tomllib.loads(state_file.read_text(encoding="utf-8"))["models"]
-            assert (saved["extraction"], saved["dictation"]) == ("", "")
+            assert (saved["extraction"], saved["dictation"], saved["decision"]) == ("", "", "")
         finally:
             opened.close()
 
@@ -1765,6 +2091,14 @@ def set_encryption(root, key: str) -> None:
         root,
         encryption=config_mod.Encryption(provider="command", retrieve_command=f"echo {key}"),
     )
+
+
+def _wait(condition, timeout: float = 10.0) -> None:
+    """Until `condition()` holds — the agents work on a thread of their own."""
+    deadline = time.monotonic() + timeout
+    while not condition():
+        assert time.monotonic() < deadline, "it never came"
+        time.sleep(0.05)
 
 
 def _v1_database(root) -> Paths:
@@ -1792,13 +2126,14 @@ def _v1_database(root) -> Paths:
         end = v1_ddl.index(");", start) + 1
         v1_ddl = v1_ddl[:start] + shipped + v1_ddl[end:]
     # Version 1 had no `settings` table at all: step 6 creates it — nor
-    # the codex's `cards` and the index over the cast's link to it, which
-    # step 10 creates.
-    for table in ("settings", "cards"):
+    # the library's `cards` and the index over the cast's link to it, which
+    # step 10 creates, nor `states` and its index, which step 16 does.
+    for table in ("settings", "cards", "states"):
         start = v1_ddl.index(f"CREATE TABLE {table}")
         v1_ddl = v1_ddl[:start] + v1_ddl[v1_ddl.index(");", start) + 2 :]
-    index = v1_ddl.index("CREATE UNIQUE INDEX idx_characters_card")
-    v1_ddl = v1_ddl[:index] + v1_ddl[v1_ddl.index(";", index) + 2 :]
+    for created in ("CREATE UNIQUE INDEX idx_characters_card", "CREATE INDEX idx_states_story"):
+        index = v1_ddl.index(created)
+        v1_ddl = v1_ddl[:index] + v1_ddl[v1_ddl.index(";", index) + 2 :]
     conn = sqlite3.connect(paths.database_file)
     conn.executescript("BEGIN;" + v1_ddl)
     # fmt: off
@@ -1866,8 +2201,9 @@ def _machine(
 ) -> tuple:
     """A machine whose user folder holds `~/.otaku` where `default_made`,
     with otaku run from a git checkout where `is_checkout` — holding its
-    own `data/` where `own_made` — or from an install; returns the two
-    folders."""
+    own `data/` where `own_made` — or from an install, the environment
+    naming no folder; returns the two folders."""
+    _names_home(monkeypatch)
     user = tmp_path / "user"
     monkeypatch.setenv("HOME", str(user))
     monkeypatch.setenv("USERPROFILE", str(user))
@@ -1878,10 +2214,30 @@ def _machine(
     own_folder = checkout_folder / "data"
     if own_made:
         own_folder.mkdir(parents=True)
-    monkeypatch.setattr(
-        paths_mod, "checkout_folder", lambda: checkout_folder if is_checkout else None
-    )
+    monkeypatch.setattr(otaku, "checkout_folder", lambda: checkout_folder if is_checkout else None)
     return default_folder, own_folder
+
+
+def _at_rest(database: Path) -> bytes:
+    """The database as it rests on disk: its file, and what its
+    write-ahead file holds that a checkpoint has not moved in yet."""
+    wal = database.with_name(database.name + "-wal")
+    return database.read_bytes() + (wal.read_bytes() if wal.exists() else b"")
+
+
+def _crash(logs: Path, times: int) -> None:
+    """`times` crashes recorded in the error log under `logs`."""
+    for _ in range(times):
+        try:
+            raise RuntimeError("boom")
+        except RuntimeError as e:
+            otaku_logging.ErrorLog(logs).record("llamacpp [load]", e)
+
+
+def _request_log(app: App) -> list[dict]:
+    """The request log's entries, every day of it, as its files hold them."""
+    files = sorted((app.paths.root / "logs").glob("requests-*.jsonl"))
+    return [json.loads(line) for path in files for line in path.read_text("utf-8").splitlines()]
 
 
 def _day(age: int) -> str:
@@ -1914,6 +2270,7 @@ def _plant_logs(logs_dir: Path, *, ages: tuple[int, ...]) -> None:
     for age in ages:
         for name in (
             f"requests-{_day(age)}.jsonl",
+            f"agents-{_day(age)}.log",
             f"system-{_day(age)}.log",
             f"error-{_day(age)}.log",
         ):
@@ -1922,11 +2279,16 @@ def _plant_logs(logs_dir: Path, *, ages: tuple[int, ...]) -> None:
                 path.write_text("planted\n", encoding="utf-8")
 
 
+def _lines(logs_dir: Path, log: str) -> list[str]:
+    """Today's lines of the log named `log`."""
+    return (logs_dir / f"{log}-{_day(0)}.log").read_text(encoding="utf-8").splitlines()
+
+
 def _log_days(logs_dir: Path) -> dict[str, set[str]]:
     """The days each log has a file for."""
     days: dict[str, set[str]] = {}
     for path in logs_dir.iterdir():
-        found = re.fullmatch(r"(requests|system|error)-(\d{8})\.(jsonl|log)", path.name)
+        found = re.fullmatch(r"(requests|agents|system|error)-(\d{8})\.(jsonl|log)", path.name)
         if found:
             days.setdefault(found[1], set()).add(found[2])
     return days
@@ -2044,45 +2406,15 @@ def _ticking(monkeypatch) -> None:
 
     monkeypatch.setattr(Database, "now", staticmethod(now))
 
-    def test_step_15_keeps_no_card_file_and_reads_every_picture_as_a_portrait(
-        self, tmp_path
-    ) -> None:
-        # A version-14 card kept no file it came from, and recorded its
-        # pictures without a kind: after the step it keeps none, and each
-        # picture reads as the portrait every one was.
-        paths = _state(tmp_path)
-        store = _open(paths)
-        try:
-            card = store.cards.add("Maren")
-        finally:
-            store.close()
-        _taken_back(paths, 14)
-        recorded = {"file": "crd-0001-20261011-0b7e44d1.png", "width": 4, "height": 4, "size": 9}
-        conn = sqlite3.connect(paths.database_file)
-        conn.execute("UPDATE cards SET pictures = ? WHERE id = ?", (json.dumps([recorded]), card))
-        conn.commit()
-        conn.close()
-        store = _open(paths)
-        try:
-            found = store.cards.get(card)
-            assert found is not None and found.original_file is None
-            (picture,) = found.pictures
-            assert (picture.file, picture.kind, picture.name) == (
-                recorded["file"],
-                CardPictureKind.PORTRAIT,
-                "",
-            )
-        finally:
-            store.close()
-
 
 def _taken_back(paths: Paths, version: int) -> None:
     """A database this build wrote, put back to what `version` shipped:
     each later step's tables as the step found them — the record format is
     positional, so the rows read as that version's — the fork points step
-    12 works out and the columns steps 14 and 15 add emptied, and the
-    stamp set: what the ladder takes up."""
+    12 works out and the columns steps 14 and 15 add emptied, the table
+    step 16 creates dropped, and the stamp set: what the ladder takes up."""
     undo = {
+        16: (),  # rewrote none: the table it created is dropped below
         15: (("cards", store_v15._V14_CARDS),),
         14: (("messages", store_v14._V13_MESSAGES),),
         13: (("cards", store_v13._V12_CARDS), ("characters", store_v13._V12_CHARACTERS)),
@@ -2096,6 +2428,8 @@ def _taken_back(paths: Paths, version: int) -> None:
         conn.execute("UPDATE messages SET pinned = 0, word_count = NULL")
     if version < 15:
         conn.execute("UPDATE cards SET original_file = NULL")
+    if version < 16:
+        conn.execute("DROP TABLE states")  # its index goes with it
     conn.execute("PRAGMA writable_schema = ON")
     for step in range(int(SCHEMA_VERSION), version, -1):
         for table, ddl in undo[step]:

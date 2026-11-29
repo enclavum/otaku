@@ -6,6 +6,7 @@ import pytest
 
 from otaku.backend.api import InjectionPosition, Layout, NotFound, Refused
 from otaku.backend.app.paths import Paths
+from otaku.backend.story.context.schemas import ContextPart
 from scenarios.support import server as scripted
 from scenarios.support.harness import App, launch, set_config, set_config_provider
 
@@ -45,6 +46,39 @@ class TestContext:
         # Everything but the line typed after the preview was in the preview.
         for message in sent[:-1]:
             assert str(message["content"]) in preview
+
+    def test_the_preview_is_the_next_request_its_injections_where_the_turn_puts_them(
+        self, app: App
+    ) -> None:
+        # a reminder at the latest line, and the state of the reply that
+        # line answers: the turn puts both before the line typed — the line
+        # itself the one thing the preview cannot hold
+        app.paths.prompts_file.write_text(
+            "state_framing = 'STATE {{state.setting.place}}'\n", encoding="utf-8"
+        )
+        story = app.ensure_story()
+        app.play("/system You are the narrator.")
+        reminder = {"reminder_text": "Rain.", "position": InjectionPosition(1)}
+        app.api.stories.settings.update(story, "story_reminder", enabled=True, values=reminder)
+        app.play("I enter the hall.")
+        app.play("I go down.")
+        newest = app.messages[-1].id
+        app.store.states.set(story, newest, record={"setting": {"place": "the stair"}})
+        parts = [
+            part.body
+            for part in app.api.stories.context.get(story).parts
+            if isinstance(part, ContextPart)
+        ]
+        app.play("I wait.")
+        sent = [
+            piece
+            for message in scripted.chat_request(app.server, "I wait.")["messages"]
+            for piece in scripted.content_text(message).split("\n\n")
+        ]
+        assert sent[-1] == "I wait."
+        assert set(sent[-3:-1]) == {"STATE the stair", "((OOC: Rain.))"}
+        assert parts == [piece for piece in sent if piece != "I wait."]
+        assert "((OOC: Rain.))" in parts
 
     def test_the_preview_needs_no_model(self, server, tmp_path, capsys) -> None:
         # Without a model the preview still stands, over the default window.
@@ -101,11 +135,12 @@ class TestContext:
                 part.provenance.value if hasattr(part, "provenance") else "separator"
                 for part in parts
             ]
-            at = laid.index("pinned_header")
+            # the header is one of otaku's own helper texts, right before the pin
+            at = laid.index("pinned_message") - 1
             assert laid[at - 2 : at + 3] == [
                 "scene",
                 "separator",
-                "pinned_header",
+                "helper",
                 "pinned_message",
                 "separator",
             ]
@@ -126,10 +161,13 @@ class TestContextInjections:
         app.play("I enter the hall.")
         assert app.api.stories.context.get(app.story_id).injections == ()
         app.api.stories.settings.update(
-            app.ensure_story(), "allow_questions", enabled=True, position=InjectionPosition()
+            app.ensure_story(), "questions", enabled=True, values={"position": InjectionPosition()}
         )
         app.api.stories.settings.update(
-            app.ensure_story(), "use_story_reminder", enabled=True, reminder_text="Rain all night."
+            app.ensure_story(),
+            "story_reminder",
+            enabled=True,
+            values={"reminder_text": "Rain all night."},
         )
         report = app.api.stories.context.get(app.story_id)
         facts = [(i.label, i.position, i.position_text) for i in report.injections]
@@ -150,7 +188,9 @@ class TestContextInjections:
         app.play("I enter the hall.")
         app.api.stories.settings.update(app.ensure_story(), "emulate_text_completion", enabled=True)
         assert app.api.stories.context.get(app.story_id).injections == ()
-        app.api.stories.settings.update(app.ensure_story(), "layout", layout=Layout.CANVAS)
+        app.api.stories.settings.update(
+            app.ensure_story(), "layout", values={"layout": Layout.CANVAS}
+        )
         (found,) = app.api.stories.context.get(app.story_id).injections
         assert (found.label, found.position, found.position_text) == (
             "text completion emulation",
@@ -161,7 +201,7 @@ class TestContextInjections:
 
     def test_the_terminal_lists_them_under_the_summary(self, app: App, capsys) -> None:
         app.play("I enter the hall.")
-        app.api.stories.settings.update(app.ensure_story(), "allow_questions", enabled=True)
+        app.api.stories.settings.update(app.ensure_story(), "questions", enabled=True)
         capsys.readouterr()
         app.play("/context")
         out = capsys.readouterr().out

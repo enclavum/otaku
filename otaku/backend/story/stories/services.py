@@ -1,5 +1,5 @@
 """The stories, operated: found (the one filter rule both browsers
-promise), read off the store, made — empty, or started with codex
+promise), read off the store, made — empty, or started with library
 cards — renamed, given a premise, deleted,
 forked, rewound or resumed on a discarded message — and the actions on
 a story's trailing exchange: a fresh take on its reply (the play
@@ -11,7 +11,7 @@ chain-changing one dropping the search index.
 from collections.abc import Sequence
 from dataclasses import dataclass
 
-from otaku.backend.app.core.services import App, Discard
+from otaku.backend.app.core.services import App
 from otaku.backend.errors import (
     NO_SUCH_MESSAGE,
     NO_SUCH_STORY,
@@ -20,10 +20,15 @@ from otaku.backend.errors import (
     Invalid,
     NotFound,
 )
+from otaku.backend.story.agents import AgentOrchestrator
 from otaku.backend.story.cards import services as cards
 from otaku.backend.story.chain import (
+    Discard,
+    Discards,
+    SearchIndex,
     drop_unplayed_card,
     forget_discards,
+    forget_search_index,
     pop_exchange,
     record_discard,
 )
@@ -33,13 +38,12 @@ from otaku.backend.story.messages.services import posed_question
 # run by the play engine.
 from otaku.backend.story.play import NOTHING_TO_REGENERATE as NOTHING_TO_REGENERATE
 from otaku.backend.story.play import regenerate_reply as regenerate_reply
-from otaku.backend.story.settings.services import settings_of
+from otaku.backend.story.settings.services import Layout, settings_of
 from otaku.backend.story.tools import ToolQuestion
 from otaku.formatting import LABEL_WIDTH, flatten, truncate_label
 from otaku.store.ops.stories import StaleHeadError
 from otaku.store.ops.stories import StoryListing as StoryListing  # what the interface lists
 from otaku.store.schema import Message, Story
-from otaku.store.story import Layout
 
 # An undo with no exchange to take back — no story at all included.
 NOTHING_TO_UNDO = "Nothing to undo."
@@ -77,21 +81,22 @@ def list_stories(app: App, query: str = "") -> list[StoryListing]:
     CURRENT CHAIN's text) or on the face its listing row shows (label,
     arc summary, first prompt, model).
 
-    The content half is served from the App-held index
-    (`_search_index`), built on the first search and dropped by every
-    chain-changing write, so a keystroke never re-decrypts the library.
+    The content half is served from the index this launch remembers
+    (`chain.SearchIndex`), built on the first search and dropped by every
+    chain-changing write, so a keystroke never re-decrypts the stories.
     Best-effort: a filter is never worth a failure, so a store hiccup on
     the index narrows the match rather than raising."""
     rows = app._store.stories.list()
     needle = query.strip().lower()
     if not needle:
         return rows
-    if app._search_index is None:
+    index = app._slot(SearchIndex)
+    if index.texts is None:
         try:
-            app._search_index = app._store.stories.get_texts()
+            index.texts = app._store.stories.get_texts()
         except Exception:
-            app._search_index = {}
-    found = {sid for sid, text in app._search_index.items() if needle in text}
+            index.texts = {}
+    found = {sid for sid, text in index.texts.items() if needle in text}
     return [
         row
         for row in rows
@@ -148,11 +153,11 @@ def create_story(
     """A brand-new story, made AT ONCE — it is in the browser and carries
     its title before its first turn, not after — and the sentence.
     `title` and `premise` are optional, the premise taken verbatim. Given
-    codex cards, it starts with them (`cards.bring_in_cards`),
+    library cards, it starts with them (`cards.bring_in_cards`),
     `card_pictures` the cards among them whose portrait rides their row,
     `persona` what their `{{user}}` binds to; an untitled one is named
     for them. Raises
-    Refused for a card the codex does not hold, one picked twice, and
+    Refused for a card the library does not hold, one picked twice, and
     two of one name — nothing made."""
     picked = cards.check_cards(app, card_ids)
     title = title.strip() or ", ".join(card.name for card in picked)
@@ -163,7 +168,7 @@ def create_story(
         cards.bring_in_cards(
             app, story_id, picked, card_pictures=set(card_pictures), persona=persona
         )
-    app._search_index = None
+    forget_search_index(app)
     if title:
         return story_id, f'Started a new story: "{truncate_label(title, LABEL_WIDTH)}".'
     return story_id, "Started a new story."
@@ -191,6 +196,7 @@ def update_story(
     if premise is not None:
         app._store.stories.set_system(story_id, premise)
         said.append(_premise_notice(premise))
+        AgentOrchestrator(app).on_request_changed("the premise changed", story_id=story_id)
     return " ".join(said)
 
 
@@ -200,9 +206,10 @@ def delete_story(app: App, story_id: int) -> str:
     is not there."""
     if not exists(app, story_id):
         raise NotFound(NO_SUCH_STORY)
+    AgentOrchestrator(app).on_story_deleted(story_id)
     app._store.stories.delete(story_id)
     app._store.sweep_files()
-    app._search_index = None
+    forget_search_index(app)
     forget_discards(app, story_id)
     return "Story deleted."
 
@@ -228,7 +235,7 @@ def fork_story(
     forked = app._store.stories.fork(
         story_id, from_message_id=from_message_id, title=title.strip() or None
     )
-    app._search_index = None
+    forget_search_index(app)
     copy = get_story(app, forked).listing
     label = truncate_label(flatten(copy.label), LABEL_WIDTH)
     lead = f"Forked to: {label}." if label else "Forked."
@@ -254,7 +261,7 @@ def set_head(app: App, story_id: int, message_id: int, *, expected_head: int | N
         app._store.stories.set_head(story_id, message_id, expected_head=expected_head)
     except StaleHeadError as e:
         raise HeadMoved(e.head) from e
-    app._search_index = None
+    forget_search_index(app)
     forget_discards(app, story_id)
     return "Truncated" if is_on_chain else "Resumed"
 
@@ -273,10 +280,11 @@ def undo_exchange(app: App, story_id: int, *, expected_head: int | None) -> str:
     Conflict with nothing to take back."""
     if not app._store.stories.exists(story_id):
         raise NotFound(NO_SUCH_STORY)
-    app.note_submission()
     popped = pop_exchange(app, story_id, expected_head=expected_head)
     if not popped:
         raise Conflict(NOTHING_TO_UNDO)
+    # What the agents' waiting jobs would cover is gone.
+    AgentOrchestrator(app).on_story_moved_back(story_id, reason="an undo")
     if drop_unplayed_card(app, story_id, popped):
         forget_discards(app, story_id)
     else:
@@ -302,14 +310,14 @@ def revert_discard(app: App, story_id: int, *, expected_head: int | None) -> str
     newest = _newest_discard(app, story_id, head)
     if newest is None:
         raise Conflict(NOTHING_TO_REVERT)
-    app.note_submission()
     before = app._store.stories.get_messages_ids(story_id)
     try:
         app._store.stories.set_head(story_id, newest.head_before, expected_head=head)
     except StaleHeadError as e:
         raise HeadMoved(e.head) from e
-    app._search_index = None
-    app._discards[story_id].pop()
+    forget_search_index(app)
+    app._slot(Discards).by_story[story_id].pop()
+    AgentOrchestrator(app).on_story_moved_back(story_id, reason="a revert")
     after = app._store.stories.get_messages_ids(story_id)
     shared = next(
         (at for at, (was, now) in enumerate(zip(before, after, strict=False)) if was != now),
@@ -322,7 +330,7 @@ def revert_discard(app: App, story_id: int, *, expected_head: int | None) -> str
 def _newest_discard(app: App, story_id: int, head: int | None) -> Discard | None:
     """A story's newest discard while it is current — the story standing
     where it landed — None otherwise."""
-    discards = app._discards.get(story_id)
+    discards = app._slot(Discards).by_story.get(story_id)
     return discards[-1] if discards and discards[-1].head_after == head else None
 
 

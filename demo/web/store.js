@@ -56,6 +56,16 @@ export class Refused extends Error {
   }
 }
 
+/** A value the backend cannot read at all — a thing of the wrong shape:
+    the server's 400, `why` a developer's note, never a sentence for the
+    reader. */
+export class Malformed extends Error {
+  constructor(why) {
+    super(why);
+    this.why = why;
+  }
+}
+
 const notFound = (detail) => new Refused(404, detail);
 const conflict = (detail) => new Refused(409, detail);
 const invalid = (detail) => new Refused(422, detail);
@@ -92,14 +102,14 @@ const state = {
   listing: null, // the captured provider listing: its vocabulary
   providerCapabilities: null,
   usage: [], // {story, purpose, prompt, completion, seconds}
-  status: "", // the worker's one line
-  cards: new Map(), // id → a codex card, as `Card` minus the stories it is in; in the reader's order
+  status: "", // the extractor agent's one line
+  cards: new Map(), // id → a library card, as `Card` minus the stories it is in; in the reader's order
   nextCard: 1,
   cardDigests: new Map(), // id → the digests of the card files it was made from
 };
 
 export function seed(fixtures) {
-  const { app, river, tour, codex } = fixtures;
+  const { app, river, tour, library } = fixtures;
   state.version = app.app.version;
   state.launch_facts = { notices: [], hint: app.app.launch_facts.hint, newer_version: "" };
   state.settings = structuredClone(app.settings);
@@ -125,6 +135,7 @@ export function seed(fixtures) {
       messages: structuredClone(sample.messages),
       settings: structuredClone(sample.settings),
       lore: structuredClone(sample.lore),
+      states: new Map(sample.states.map((row) => [row.message_id, structuredClone(row)])),
     });
     held.context = sample.context;
     held.fill = sample.fill;
@@ -137,15 +148,15 @@ export function seed(fixtures) {
   // The samples' cards, as a fresh install keeps them, in its order (the
   // list's): the stories they are in are read off the casts, as the store
   // reads them.
-  for (const { id } of codex.cards) {
-    const row = structuredClone(codex.card[String(id)]);
+  for (const { id } of library.cards) {
+    const row = structuredClone(library.card[String(id)]);
     delete row.stories;
     state.cards.set(id, row);
     state.nextCard = Math.max(state.nextCard, id + 1);
   }
 }
 
-function hold(id, { title = "", premise = "", updatedAt = now(), storySoFar = "", messages = [], settings = null, lore = null, forkedFrom = null } = {}) {
+function hold(id, { title = "", premise = "", updatedAt = now(), storySoFar = "", messages = [], settings = null, lore = null, states = null, forkedFrom = null } = {}) {
   const held = {
     id,
     forkedFrom, // the story it was forked from: kept after that one goes, as `stories.forked_from_id`
@@ -156,6 +167,9 @@ function hold(id, { title = "", premise = "", updatedAt = now(), storySoFar = ""
     messages,
     settings: settings ?? structuredClone(state.defaults),
     lore: lore ?? { story_id: id, message_count: 0, extracted_up_to: 0, scenes: [], characters: [], journals: [] },
+    // message id → the state made there, as the page reads it, its record
+    // as the review left it: the author's edits are laid on as it is read
+    states: states ?? new Map(),
     context: null, // the captured preview, served until the story moves
     fill: null,
     persona: "",
@@ -206,6 +220,8 @@ function storyOf(story) {
     // a picture rides where the model sees, the chat wire having room for
     // one (`ModelFacts.can_attach`)
     can_attach: MODEL_CAPABILITIES.vision,
+    // the demo's models run in the visitor's browser: nothing leaves it
+    is_on_cloud: false,
     question: questionOf(story),
     shown_tools: shownTools(story),
     // the demo keeps no discards: an undo here deletes, so nothing reverts
@@ -241,10 +257,12 @@ const wordsOf = (story) =>
       return sum + characters + runs.length;
     }, 0);
 
-const layoutOf = (story) => story.settings.find((row) => row.name === "layout")?.layout ?? "manuscript";
+const settingOf = (story, name) => story.settings.find((row) => row.name === name);
+// a setting's value by name: `values` is a list of {name, label, value, choices}
+const valueIn = (setting, name) => setting?.values.find((row) => row.name === name);
+const layoutOf = (story) => valueIn(settingOf(story, "layout"), "layout")?.value ?? "manuscript";
 // `Layout.mode`: the canvas and the novel are read as one text
 const modeOf = (layout) => (layout === "canvas" || layout === "novel" ? "story" : "chat");
-const settingOf = (story, name) => story.settings.find((row) => row.name === name);
 
 function labelOf(story) {
   const first = story.messages.find((row) => row.role === "user")?.body ?? "";
@@ -269,9 +287,9 @@ function joinOf(previous, next) {
 
 function shownTools(story) {
   const shown = [];
-  if (settingOf(story, "allow_questions")?.enabled) shown.push("question");
-  const notes = settingOf(story, "allow_assistant_notes");
-  if (notes?.enabled && notes.display_notes) shown.push("note");
+  if (settingOf(story, "questions")?.enabled) shown.push("question");
+  const notes = settingOf(story, "notes");
+  if (notes?.enabled && valueIn(notes, "display_notes")?.value) shown.push("note");
   return shown;
 }
 
@@ -284,9 +302,9 @@ function questionOf(story) {
   for (const segment of [...newest.segments].reverse()) {
     if (segment.kind === "prose") {
       if (segment.text.trim()) return null;
-    } else if (segment.tool === "question") {
+    } else if (segment.tag === "question") {
       return { text: segment.text, question: segment.question, options: segment.options };
-    } else if (segment.tool !== "note") {
+    } else if (segment.tag !== "note") {
       return null;
     }
   }
@@ -380,8 +398,17 @@ function knownModel({ provider, name }) {
   return name;
 }
 
+/* `/api/app/status` as the server answers it: each agent by its name.
+   The demo's one agent at work is the forced pass, whose line is set
+   exactly while it runs. */
 export function status() {
-  return { status: state.status, notices: [] };
+  return {
+    agents: {
+      extractor: { state: state.status ? "running" : "idle", message: state.status },
+      supervisor: { state: "idle", message: "" },
+    },
+    notices: [],
+  };
 }
 
 export function setStatus(line) {
@@ -536,18 +563,20 @@ export function supportRequest(body) {
 // ---------- providers and models ----------
 
 /* The panel: the demo's own provider, then the supported eight as a tab
-   reaches them — not at all. The vocabulary is the captured listing's. */
+   reaches them — not at all. Every one is listed whatever the scope, as
+   the product lists them (`app.providers.services.list_providers`): "local"
+   asks those running on this machine, "cloud" the rest, a name that one
+   alone, and a provider outside the scope is not asked. The vocabulary is
+   the captured listing's. */
 export function providers(scope = "") {
   const rows = [demoProvider(), ...state.listing.providers.map(unreachable)];
-  let shown = rows;
-  if (scope === "local") shown = rows.filter((row) => row.locality !== "remote");
-  else if (scope === "cloud") shown = rows.filter((row) => row.locality !== "local");
-  else if (scope) {
-    shown = rows.filter((row) => row.id === scope);
-    if (!shown.length) throw notFound(`No provider is named ${scope}.`);
-  }
+  const isNamed = scope && scope !== "local" && scope !== "cloud";
+  if (isNamed && !rows.some((row) => row.id === scope)) throw notFound(`No provider is named ${scope}.`);
+  const inScope = (row) =>
+    scope === "local" ? row.locality === "local" : scope === "cloud" ? row.locality !== "local" : !scope || row.id === scope;
+  const notAsked = (row) => ({ ...row, asked: false, answered: false, failure: null, capabilities: null, models: [] });
   return {
-    providers: shown,
+    providers: rows.map((row) => (inScope(row) ? row : notAsked(row))),
     parameters: [...state.listing.parameters],
     effort_levels: [...state.listing.effort_levels],
   };
@@ -586,7 +615,7 @@ function unreachable(row) {
     ...structuredClone(row),
     // none of them is reachable from a browser tab
     url: row.configured ? row.url : "",
-    asked: row.configured,
+    asked: true,
     answered: false,
     failure: row.configured ? `Could not reach ${row.id}.` : null,
     key_source: null,
@@ -799,7 +828,7 @@ function familyOf(id) {
   return [...seen].filter((other) => other !== id && state.stories.has(other)).sort((a, b) => a - b);
 }
 
-/* A story made at once — and, given codex cards (`cards`: each its id,
+/* A story made at once — and, given library cards (`cards`: each its id,
    name, aliases, the card its copy is of and its greeting, composed by
    the router), one started with them as `cards.bring_in_cards` starts
    it: a card row and a character each, linked — the row carrying the
@@ -892,6 +921,9 @@ export function fork(id, { at = null, title = "" } = {}) {
     messages: structuredClone(kept),
     settings: structuredClone(story.settings),
     lore: { ...structuredClone(story.lore), story_id: 0 },
+    states: new Map(
+      kept.filter((row) => story.states.has(row.id)).map((row) => [row.id, structuredClone(story.states.get(row.id))]),
+    ),
     forkedFrom: story.id,
   });
   copy.lore.story_id = copy.id;
@@ -1085,49 +1117,56 @@ function knownSetting(story, name) {
   return found;
 }
 
-/* One setting, the fields given laid over it — what it takes decided and
-   said as `story.settings.services` decides and says it, copied. */
-export function updateStorySetting(id, name, fields) {
+// What a setting says of a switch it has not (`switch_refusal`), copied.
+const NO_SWITCH = {
+  layout: "has no switch: a story is always read in one.",
+};
+
+/* One setting, what is given laid over it — its switch, and any of its
+   values by name — what it takes decided and said as
+   `story.settings.services` decides and says it, copied. */
+export function updateStorySetting(id, name, { enabled, values = {} }) {
   const story = held(id);
   const setting = knownSetting(story, name);
-  const holdsLayout = setting.layout !== null;
-  if (holdsLayout && fields.enabled !== undefined) {
-    throw invalid(`${setting.label} has no switch: a story is always read in one.`);
-  }
-  if (fields.position !== undefined) {
-    const allowed = setting.allowed_positions.map((row) => row.value);
-    if (!allowed.length) throw invalid(`${setting.label} has no position: it injects nothing.`);
-    if (!allowed.includes(fields.position)) {
-      throw invalid(`${setting.label} takes one of these positions: ${allowed.join(", ")}.`);
-    }
-  }
-  if (fields.reminder_text !== undefined && setting.reminder_text === null) {
-    throw invalid(`${setting.label} has no reminder of its own.`);
-  }
-  if (fields.display_notes !== undefined && setting.display_notes === null) {
-    throw invalid(`${setting.label} has nothing to display.`);
-  }
-  if (fields.layout !== undefined && !holdsLayout) throw invalid(`${setting.label} has no layout.`);
-  if (holdsLayout) {
-    if (fields.layout !== undefined) setting.layout = fields.layout;
-    moved(story);
-    return { value: structuredClone(setting), notice: `${setting.label}: ${setting.layout}` };
-  }
-  if (fields.display_notes !== undefined) setting.display_notes = fields.display_notes;
-  if (fields.enabled !== undefined) setting.enabled = fields.enabled;
-  if (fields.reminder_text !== undefined) setting.reminder_text = fields.reminder_text;
-  if (fields.position !== undefined) {
-    const found = setting.allowed_positions.find((row) => row.value === fields.position);
-    setting.injection_position = { value: found.value, text: found.text };
-  }
+  if (enabled !== undefined && NO_SWITCH[name]) throw invalid(`${setting.label} ${NO_SWITCH[name]}`);
+  const written = Object.entries(values).map(([key, given]) => [key, valueOf(setting, key, given)]);
+  for (const [key, value] of written) valueIn(setting, key).value = value;
+  if (enabled !== undefined) setting.enabled = enabled;
   moved(story);
   return { value: structuredClone(setting), notice: standing(setting) };
 }
 
-// `StorySetting.standing`: where a switched-on setting rides, in words
+/* `given` as the value a setting holds under `name` (`Value.write`,
+   copied): a choice's own — one of the names it lists, or a position,
+   "system" or a count from 1, as its list holds it — a flag's boolean, a
+   text's string. A value the setting does not declare is the caller's
+   mistake. */
+function valueOf(setting, name, given) {
+  if (!valueIn(setting, name)) throw new Malformed(`KeyError: '${name}'`);
+  const { value, choices } = valueIn(setting, name);
+  if (!choices.length && typeof value === "boolean") {
+    if (typeof given !== "boolean") throw new Malformed(`TypeError: ${name} is not true or false`);
+    return given;
+  }
+  if (!choices.length) {
+    if (typeof given !== "string") throw new Malformed(`TypeError: ${name} is not a text`);
+    return given;
+  }
+  const plain = (choice) => (name === "position" ? choice.value : choice);
+  const allowed = choices.map(plain);
+  const found = choices.find((choice) => plain(choice) === given);
+  // every name a choice may be is on its list; a position may be well off it
+  const placed = name === "position" && (given === "system" || (Number.isInteger(given) && given >= 1));
+  if (!found && !placed) throw new Malformed(`TypeError: ${name} is not one of ${allowed.join(", ")}`);
+  if (!found) throw invalid(`${setting.label} takes one of these values: ${allowed.join(", ")}.`);
+  return structuredClone(found);
+}
+
+// `StorySetting.standing`: where the setting stands, in words
 function standing(setting) {
+  if (setting.name === "layout") return `${setting.label}: ${valueIn(setting, "layout").value}`;
   if (!setting.enabled) return `${setting.label}: off.`;
-  const position = setting.injection_position?.value ?? null;
+  const position = valueIn(setting, "position")?.value.value ?? null;
   if (position === null) return `${setting.label}: on.`;
   if (position === "system") return `${setting.label}: on, in the system message.`;
   // before which of the reader's messages, counted from the end
@@ -1247,7 +1286,7 @@ function boundOf(profile) {
   return { user: found.user ?? "", file_name: found.file_name ?? "" };
 }
 
-/* A story's character linked to a codex card — its copies too where
+/* A story's character linked to a library card — its copies too where
    asked — or unlinked with null, alone, as `story.lore.services.set_card_id`
    links it: nothing else on either changes. */
 function linkCharacter(id, row, cardId, withCopies = false) {
@@ -1264,7 +1303,7 @@ function linkCharacter(id, row, cardId, withCopies = false) {
   return `Linked ${row.name} to ${card.name}.${linkedCopies(found.length)}`;
 }
 
-/* Story characters linked to a codex card, its name and portrait beside
+/* Story characters linked to a library card, its name and portrait beside
    each as a character answers it. */
 function linkRows(rows, card) {
   for (const each of rows) {
@@ -1297,7 +1336,7 @@ function linkable(id, row, cardId) {
   return card;
 }
 
-/* A story character's copies (`codex.cards.services.find_copies`): in every
+/* A story character's copies (`library.cards.services.find_copies`): in every
    story forks join its own to, the one unlinked character of its very
    name — a story holding two passed over, as is one where `cardId`
    links another already. */
@@ -1317,7 +1356,7 @@ function copyRow({ story_id: story, character_id: character }) {
 }
 
 /* What a link says of the copies it took along
-   (`codex.cards.services.linked_copies`). */
+   (`library.cards.services.linked_copies`). */
 function linkedCopies(count) {
   return count ? ` Linked in ${count} other ${count === 1 ? "story" : "stories"} too.` : "";
 }
@@ -1388,6 +1427,112 @@ export function stopExtraction(id) {
   return { value: null, notice: story.extraction.report };
 }
 
+/* The story's state: the samples' as the capture read them, a fork's as
+   it copied them, none for a story made here — read and edited as
+   `story.state.services` reads and edits it, its sentences copied. The
+   demo has no supervisor, so no review runs: refused as the product
+   refuses one that cannot. */
+const NO_SUCH_MESSAGE = "No such message in this story.";
+const NO_STATE = "The supervisor has made no state here yet.";
+
+/* The state as the story stood at `messageId` — the newest on its chain up
+   to it — or, for null, as it stands (`get_state`). */
+function stateAt(story, messageId) {
+  let upTo = story.messages.length - 1;
+  if (messageId !== null) {
+    upTo = story.messages.findIndex((row) => row.id === messageId);
+    if (upTo < 0) throw notFound(NO_SUCH_MESSAGE);
+  }
+  for (let at = upTo; at >= 0; at -= 1) {
+    const found = story.states.get(story.messages[at].id);
+    if (found) return found;
+  }
+  throw notFound(NO_STATE);
+}
+
+// A stored state as the page reads it: its record as the author's edits leave it.
+function stateAnswer(found) {
+  return { ...structuredClone(found), record: mergePatch(found.record, found.overrides) };
+}
+
+export function storyState(id, messageId) {
+  return stateAnswer(stateAt(held(id), messageId));
+}
+
+/* The author's edits of the state at a message, `patch` merged into them
+   — null takes them all back (`update_overrides`, `merge_overrides`). */
+export function updateState(id, messageId, patch) {
+  if (patch !== null && (typeof patch !== "object" || Array.isArray(patch))) {
+    throw invalid("The edits are not an object.");
+  }
+  const found = stateAt(held(id), messageId);
+  found.overrides = patch === null ? {} : placeCapital(mergePatch(found.overrides, patch));
+  found.updated_at = now();
+  const notice = Object.keys(found.overrides).length
+    ? "The state's edits are kept."
+    : "The state's edits are taken back.";
+  return { value: stateAnswer(found), notice };
+}
+
+/* `target` once `patch`, a JSON Merge Patch (RFC 7396), is laid on: an
+   object's keys merged one by one, any other value — a list whole —
+   replacing what stood, null taking a key out, an object left empty
+   dropped (`agents.supervisor.schema.merge_patch`, copied). */
+function mergePatch(target, patch) {
+  const isObject = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
+  const laid = { ...target };
+  for (const [name, value] of Object.entries(patch)) {
+    if (value === null) delete laid[name];
+    else if (isObject(value)) {
+      const inner = mergePatch(isObject(laid[name]) ? laid[name] : {}, value);
+      if (Object.keys(inner).length) laid[name] = inner;
+      else delete laid[name];
+    } else laid[name] = value;
+  }
+  return laid;
+}
+
+// The place opening on a capital as it is saved (`state._normalize_fields`).
+function placeCapital(values) {
+  const place = values.setting?.place;
+  if (typeof place !== "string" || !/^\p{Ll}/u.test(place)) return values;
+  return { ...values, setting: { ...values.setting, place: place[0].toUpperCase() + place.slice(1) } };
+}
+
+export function startReview(id, messageId) {
+  const story = held(id);
+  if (!story.messages.some((row) => row.id === messageId)) throw notFound(NO_SUCH_MESSAGE);
+  throw conflict(
+    "The supervisor cannot run here: it is off for this story, there is no model, or the story does not fit.",
+  );
+}
+
+export function review(id) {
+  held(id);
+  throw notFound("The supervisor has made no call on this story.");
+}
+
+export function stopReview(id) {
+  held(id);
+  throw conflict("The supervisor is not at work on this story.");
+}
+
+/* The state schema a state is laid out by: the same for every
+   story, so the product's answer, copied (`agents.supervisor.schema.outline`,
+   over `agents/supervisor/format/schema.json`). */
+const OUTLINE = {
+  setting: ["place", "date", "time", "days_passed", "days_rolled_over"],
+  world: [],
+  characters: [],
+  stage: ["left", "joined", "renamed"],
+  conversation: ["spoke", "addressed", "next", "intervene"],
+  question: null,
+};
+
+export function stateSchema() {
+  return { outline: structuredClone(OUTLINE) };
+}
+
 function closeScene(story) {
   const covered = story.lore.extracted_up_to;
   const last = story.messages.length - 2; // the settle margin: the tail stays open
@@ -1434,10 +1579,10 @@ export function personaOf(id) {
   return held(id).persona;
 }
 
-/* The card's three writes, the codex card `card` brought in: the typed
+/* The card's three writes, the library card `card` brought in: the typed
    /card row, speaker-linked; the cast row with the card's profile, made by
    the card and linked to it; the greeting as the character's own first
-   words. Answered as the two rows, the codex card and the report. */
+   words. Answered as the two rows, the library card and the report. */
 export function importCard(id, expected, { card, name, aliases, copy, greeting, line, persona, withPictures, report }) {
   const story = held(id);
   checkHead(id, expected);
@@ -1454,7 +1599,7 @@ export function importCard(id, expected, { card, name, aliases, copy, greeting, 
 }
 
 /** Refused where the story's cast already answers to the name, or holds
-    the codex card already under another (`cards._ensure_free`). */
+    the library card already under another (`cards._ensure_free`). */
 export function ensureFree(id, name, cardId = null) {
   const story = held(id);
   const existing = story.lore.characters.find((row) => row.name.toLowerCase() === name.toLowerCase());
@@ -1525,9 +1670,9 @@ export function profileToml(card, user) {
   return lines.join("\n\n");
 }
 
-// ---------- the codex ----------
+// ---------- the library ----------
 
-/* Characters, as `backend.codex.cards.services` keeps them: the cards,
+/* Characters, as `backend.library.cards.services` keeps them: the cards,
    the stories each is in read off the casts as the store reads them, the
    digest of each card file a card was made from, and the stories'
    characters no card claims. A picture added to a card is not kept: the
@@ -1573,14 +1718,14 @@ const cardOf = (card) => ({
   stories: linkedTo(card.id),
   is_blank: isBlank(card),
   // the demo keeps no card's file: a card is PNG with a portrait, else
-  // JSON (`codex.cards.services.default_export_format`)
+  // JSON (`library.cards.services.default_export_format`)
   default_export_format: card.pictures.length ? "png" : "json",
   available_export_formats: [...(card.pictures.length ? ["png"] : []), "json", "charx"],
   original_format: null,
 });
 
 /** Whether a card holds no text a story could take
-    (`codex.cards.services.is_blank`): every field the reader writes empty,
+    (`library.cards.services.is_blank`): every field the reader writes empty,
     the reminder's depth aside. */
 export function isBlank(card) {
   return CARD_FIELDS.filter((key) => key !== "reminder_depth").every((key) => !card[key]?.length);
@@ -1641,7 +1786,7 @@ const cleanAliases = (aliases, name) => [
 ];
 
 /* A reminder goes before one of the reader's messages, the newest 1
-   (`backend.codex.cards.services._checked_profile`). */
+   (`backend.library.cards.services._checked_profile`). */
 function checkDepth(fields) {
   const depth = fields.reminder_depth;
   if (depth !== undefined && !(Number.isInteger(depth) && depth >= 1)) {
@@ -1669,7 +1814,7 @@ function makeCard({ name, aliases = [], tagline = "", fields = {}, fileName = ""
 }
 
 // What a card made by hand is called where no name is given
-// (`backend.codex.cards.services.NEW_CARD_NAME`).
+// (`backend.library.cards.services.NEW_CARD_NAME`).
 const NEW_CARD_NAME = "New card";
 
 export function createCard({ name = NEW_CARD_NAME, aliases = [], tagline = "", fields = {} }) {
@@ -1691,14 +1836,14 @@ export function updateCard(id, { before, ...fields }) {
 }
 
 /* A move refused before anything is written, as
-   `backend.codex.cards.services.check_move` refuses it. */
+   `backend.library.cards.services.check_move` refuses it. */
 function checkMove(card, before) {
   if (before === card.id) throw invalid("A card cannot go before itself.");
   if (before !== null) cardRow(before);
 }
 
 /* A card put just before `before`, or last for null
-   (`backend.codex.cards.services.move_card`). */
+   (`backend.library.cards.services.move_card`). */
 function moveCard(card, before) {
   const order = [...state.cards.values()].filter((each) => each.id !== card.id);
   const at = before === null ? order.length : order.findIndex((each) => each.id === before);
@@ -1849,7 +1994,7 @@ export function sameCard(found) {
   return id === undefined ? null : state.cards.get(id);
 }
 
-/** A card file read for the codex, nothing stored (`CardCheck`). */
+/** A card file read for the library, nothing stored (`CardCheck`). */
 export function checkCardFile(found, notes, hasPicture, rename = "") {
   const same = sameCard(found);
   const named = rename.trim() || found.name;
@@ -1869,8 +2014,8 @@ export function checkCardFile(found, notes, hasPicture, rename = "") {
   };
 }
 
-/** What a card file the codex imports says of the cards alike, as
-    `codex.cards.services.similar_note` says it — the demo's alike by name
+/** What a card file the library imports says of the cards alike, as
+    `library.cards.services.similar_note` says it — the demo's alike by name
     alone, keeping no picture to match; "" for none. */
 export function similarNote(checked) {
   const cards = checked.similar_cards;
@@ -1880,8 +2025,8 @@ export function similarNote(checked) {
   return `Characters has ${many ? "cards" : "a card"} like this: ${named}. It will be added beside ${many ? "them" : "it"}.`;
 }
 
-/** A picture that holds no card, read for the codex (`CardCheck`): the
-    blank card it would make, as `codex.cards.services.check_card_file`
+/** A picture that holds no card, read for the library (`CardCheck`): the
+    blank card it would make, as `library.cards.services.check_card_file`
     answers. */
 export function checkPicture(rename = "") {
   return {
@@ -1895,7 +2040,7 @@ export function checkPicture(rename = "") {
   };
 }
 
-/** A picture that holds no card into the codex: the demo keeps no
+/** A picture that holds no card into the library: the demo keeps no
     picture, so it makes no card of one. */
 export function importPicture() {
   throw conflict(NOT_IN_DEMO("A card made from a picture"));
@@ -1927,7 +2072,7 @@ export function cancelGeneration(id) {
   throw conflict("No generation is running.");
 }
 
-/** A card file into the codex (`CardImport`): one the codex holds already
+/** A card file into the library (`CardImport`): one the library holds already
     makes nothing, `reuse` names the card the reader says it is; else a
     card is made — its picture, where the file has one, not in the demo. */
 export function importCardFile(found, notes, hasPicture, { name = null, reuse = null, tagline = "" } = {}) {
@@ -2012,7 +2157,7 @@ export function context(id) {
       ...(story.premise ? [part("system", story.premise, "system", "system")] : []),
       ...story.messages.map((row) =>
         row.kind === "card"
-          ? { ...part(row.role, row.body, "card", row.speaker ? `card · ${row.speaker}` : "card"), card_name: row.speaker ?? "" }
+          ? { ...part(row.role, row.body, "card_message", row.speaker ? `card · ${row.speaker}` : "card"), card_name: row.speaker ?? "" }
           : part(row.role, row.body, "message", row.role),
       ),
     ]),
@@ -2022,16 +2167,16 @@ export function context(id) {
 /* A separator between two parts that stand apart — the product's rule
    (`story.context.services.separate`), copied: a run reads as one — of
    messages, of the summary's history and scene summaries, of pinned
-   messages; a header — the summary's, the pinned messages' — opens what
-   follows it; every other part stands apart. */
+   messages; a helper line — the summary's, the pinned messages' — opens
+   what follows it; every other part stands apart. */
 function laid(parts) {
   const runs = ["message message", "history scene", "scene scene", "pinned_message pinned_message"];
-  const headers = ["header", "pinned_header"];
+  const helpers = ["helper"];
   return parts.flatMap((each, at) => {
     const previous = parts[at - 1];
     const apart =
       previous !== undefined &&
-      !headers.includes(previous.provenance) &&
+      !helpers.includes(previous.provenance) &&
       !runs.includes(`${previous.provenance} ${each.provenance}`);
     return apart ? [{ kind: "separator" }, each] : [each];
   });

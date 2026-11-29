@@ -2,17 +2,47 @@
 appended, the trailing exchange or reply popped — a card's unplayed
 character with it — the head moved — each from the head the caller saw,
 by the store's compare-and-set (HeadMoved where it stands elsewhere:
-nothing written), the stories' search index reset with every move. And
-the discards a revert puts back: each head an undo or a regenerate
-left, held in memory until anything else moves the story's head."""
+nothing written), the stories' search index dropped with every move
+(`SearchIndex`). And the discards a revert puts back: each head an undo
+or a regenerate left, held in memory until anything else moves the
+story's head (`Discards`)."""
 
 from collections.abc import Sequence
-from dataclasses import replace
+from dataclasses import dataclass, field, replace
 
-from otaku.backend.app.core.services import App, Discard
+from otaku.backend.app.core.services import App
 from otaku.backend.errors import HeadMoved
 from otaku.store.ops.stories import StaleHeadError
 from otaku.store.schema import Message
+
+
+@dataclass(frozen=True)
+class Discard:
+    """One discard on a story's history, made by an undo or a regenerate:
+    the head before it, which a revert puts back, and the head after it —
+    the history is current only while the story stands there."""
+
+    head_before: int | None
+    head_after: int | None
+
+
+@dataclass
+class Discards:
+    """Each story's discards since it last grew, newest last: what a
+    revert puts back — remembered this launch (`App._slot`)."""
+
+    by_story: dict[int, list[Discard]] = field(default_factory=dict)
+
+
+@dataclass
+class SearchIndex:
+    """The stories' content index behind the story list's search: each
+    story's text by its id, built on the first search
+    (`stories.services`), dropped by every write that changes a story's
+    text (`forget_search_index`) — remembered this launch (`App._slot`)."""
+
+    texts: dict[int, str] | None = None
+
 
 # ---------- the chain ----------
 
@@ -26,7 +56,7 @@ def append_message(app: App, story_id: int, message: Message, *, after: int | No
         message_id = app._store.stories.append(story_id, message, after=after)
     except StaleHeadError as e:
         raise HeadMoved(e.head) from e
-    app._search_index = None
+    forget_search_index(app)
     return replace(message, id=message_id, chapter=app._store.messages.get_chapter(message_id))
 
 
@@ -118,7 +148,7 @@ def move_head(
         )
     except StaleHeadError as e:
         raise HeadMoved(e.head) from e
-    app._search_index = None
+    forget_search_index(app)
 
 
 def drop_unplayed_card(app: App, story_id: int, popped: list[Message]) -> bool:
@@ -148,7 +178,7 @@ def record_discard(
     app: App, story_id: int, *, head_before: int | None, head_after: int | None
 ) -> None:
     """Note a discard on the story's history, newest last."""
-    app._discards.setdefault(story_id, []).append(Discard(head_before, head_after))
+    app._slot(Discards).by_story.setdefault(story_id, []).append(Discard(head_before, head_after))
 
 
 def forget_discards(app: App, story_id: int) -> None:
@@ -156,4 +186,13 @@ def forget_discards(app: App, story_id: int) -> None:
     head — or an undo took a card's character with it, which no revert
     brings back — or the story is gone: nothing it discarded before is a
     revert away any more."""
-    app._discards.pop(story_id, None)
+    app._slot(Discards).by_story.pop(story_id, None)
+
+
+# ---------- the search index ----------
+
+
+def forget_search_index(app: App) -> None:
+    """A story's text changed: the index is built again at the next
+    search."""
+    app._slot(SearchIndex).texts = None

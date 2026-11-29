@@ -5,7 +5,7 @@ level and its parameters."""
 from typing import Any
 
 from otaku.backend.api import UNCHANGED, Api, Unchanged
-from otaku.web.api._request import Ask, Route, changed, plain
+from otaku.web.api.request import Ask, Route, changed, plain
 
 
 def _update_settings(api: Api, ask: Ask) -> dict[str, Any]:

@@ -64,6 +64,9 @@ def main() -> None:
     # app budgets on the assembler's default and the tour does not fit. So
     # the harness holds it loaded.
     server.loaded.add(MODEL)
+    # A chat model's card says "completion", as a real engine's does: with
+    # no word the app reads it as no chat model, its capabilities unknown.
+    server.capabilities[MODEL] = ["completion"]
     try:
         with tempfile.TemporaryDirectory(prefix="otaku-demo-fixtures-") as root_str:
             root = Path(root_str)
@@ -136,11 +139,11 @@ def _capture(url: str) -> dict[str, Any]:
         },
         "river": _story(url, river),
         "tour": _story(url, tour),
-        "codex": _codex(url),
+        "library": _library(url),
     }
 
 
-def _codex(url: str) -> dict[str, Any]:
+def _library(url: str) -> dict[str, Any]:
     """Characters as the page reads it — the cards as listed, each one
     whole, and the stories' characters no card claims."""
     cards = _get(f"{url}/api/cards")[1]["items"]
@@ -153,21 +156,36 @@ def _codex(url: str) -> dict[str, Any]:
 
 def _story(url: str, story: int) -> dict[str, Any]:
     """One story as the page reads it — its facts with the head its `ETag`
-    names, its messages, its settings, its lore and its context."""
+    names, its messages, its settings, its lore, its states and its
+    context."""
     tag, facts = _get(f"{url}/api/stories/{story}")
     inside = f"{url}/api/stories/{story}"
+    messages = _get(f"{inside}/messages")[1]["items"]
     return {
         "etag": tag,
         "story": facts,
-        "messages": _get(f"{inside}/messages")[1]["items"],
+        "messages": messages,
         "settings": _get(f"{inside}/settings")[1]["items"],
         "lore": _get(f"{inside}/lore")[1],
+        "states": _states(inside, messages),
         "context": _get(f"{inside}/context")[1],
         "fill": _get(f"{inside}/context/fill")[1],
         # Refused while no pass was asked for: the answer is the problem
         # body under its status, which the demo gives back the same way.
         "extraction": _answer(f"{inside}/extraction"),
     }
+
+
+def _states(inside: str, messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Every state the story holds, each read at the message it was made
+    at: a message's read answers the newest up to it, so one whose answer
+    stands elsewhere holds none of its own."""
+    found = []
+    for message in messages:
+        answer = _answer(f"{inside}/messages/{message['id']}/state")
+        if answer["status"] == 200 and answer["body"]["message_id"] == message["id"]:
+            found.append(answer["body"])
+    return found
 
 
 def _get(url: str) -> tuple[str | None, Any]:
@@ -214,7 +232,7 @@ def _copy_pictures(fixtures: dict[str, Any], root: Path) -> None:
     pictures = [
         p for message in fixtures["river"]["messages"] for p in message.get("attachments") or []
     ]
-    pictures += [p for card in fixtures["codex"]["card"].values() for p in card["pictures"]]
+    pictures += [p for card in fixtures["library"]["card"].values() for p in card["pictures"]]
     for picture in pictures:
         stem = Path(picture["file"]).stem
         for stored in (picture["file"], f"{stem}-thumb.jpg"):
@@ -252,7 +270,7 @@ class _served:
         set_config(self._root, web_host="127.0.0.1", web_port=port)
         self._app = backend_launch.open_app(self._root)
         Api(self._app).app.update(models={ModelRole.WRITING: ModelRef(ENGINE, MODEL)})
-        self._app.start_worker()
+        self._app.start_agents()
         self._server = run_beside(self._app)
         url = f"http://127.0.0.1:{port}"
         for _ in range(150):

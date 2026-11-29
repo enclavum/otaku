@@ -9,7 +9,7 @@ from typing import Any
 
 from otaku.backend.api import Api
 from otaku.backend.story.context.schemas import ContextSeparator
-from otaku.web.api._request import Ask, Route
+from otaku.web.api.request import Ask, Route
 from otaku.web.api.story.stories import tagged
 
 

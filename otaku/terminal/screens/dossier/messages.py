@@ -1,32 +1,25 @@
 """The messages tab: the story browser's message view — the messages
 listed, the discarded among them faint, an asterisk for their number,
-while `h` shows them, one read whole beside them, `e` correcting it where it is read,
-space pinning it, and the story resumed from one: on the last at once,
-on an earlier one after asking what resuming there means (fork — the
-default — truncate, or cancel), on a discarded one likewise (resume —
-the default — fork, or cancel)."""
+while `h` shows them, one read whole beside them, `e` correcting it
+where it is read, space pinning it, and the story resumed from one: on
+the last at once, on an earlier one after asking what resuming there
+means (fork — the default — truncate, or cancel), on a discarded one
+likewise (resume — the default — fork, or cancel)."""
 
 from typing import Literal
 
 from prompt_toolkit.application.current import get_app
 from prompt_toolkit.formatted_text import StyleAndTextTuples
 
-from otaku.formatting import flatten, printable, truncate
+from otaku.formatting import printable
 from otaku.terminal.api import Refused
 from otaku.terminal.screens.base import (
     ansi_fragments,
     wrap_text,
 )
 from otaku.terminal.screens.dossier.base import DossierBase, made_by
-from otaku.terminal.tty import BOLD
-from otaku.terminal.tty.render import pictures_note
+from otaku.terminal.screens.state import StateBox
 
-# A pinned message's mark, where the list draws the dots around its role
-# — the heavy asterisk, heavy in every font without a bold of its own —
-# and the role between them bold.
-_PIN_MARK = "✱"
-# Normal intensity back, after a bold run.
-_NORMAL = "\x1b[22m"
 # What a pin does to the message it is on, dim under it in the preview —
 # the page's sentence, copied (`web/static/js/screens/dossier.js`
 # `_PIN_NOTE`): change one, change both.
@@ -39,7 +32,6 @@ _PIN_NOTE = (
 # rewind on the chain, a resume on a discarded one (the turns it leaves
 # stay as siblings).
 _Landing = Literal["resume", "fork", "move"]
-
 
 # The resume dialog's rows, in order: (action, label) — on an earlier
 # message of the chain, and on a discarded one. The action is what the
@@ -66,48 +58,10 @@ class MessagesTab(DossierBase):
             caption = "  (no matches)" if self.query.strip() else "  (no messages yet)"
             out.append(("class:muted", caption))
             return out
-        role_w = len("assistant")  # widest role name
-        # prefix(4) + idx(4) + " · "(3) + role(role_w) + " · "(3) = fixed
-        fixed = 4 + 4 + 3 + role_w + 3
-        avail = max(10, self._max_row_content_width() - fixed)
+        avail = self._message_row_room()
         for row_i, orig in enumerate(self.turn_filtered):
-            m = self.msgs[orig]
-            # The list shows the line AS TYPED — the body is exactly
-            # that, syntax included, so nothing is composed here. Slice
-            # first: this renders per keystroke, and avail chars never
-            # need more than a slice of a huge message.
-            # A turn's pictures are noted after the line by `render`, the
-            # way the played block notes them; the note's width comes off
-            # the cut, so the row still fits.
-            pictures = len(m.attachments)
-            note_w = len(pictures_note(pictures)) + 1 if pictures else 0
-            head = truncate(flatten(m.body[: 4 * avail]), max(4, avail - note_w))
-            if not head and not pictures:
-                head = "(empty)"
-            # Styled AFTER the cut, so no escape can be sliced in half —
-            # and on every row, selected or not: what a line says it is
-            # does not depend on where the cursor happens to be. Then one
-            # line again: a reply's calls are drawn as blocks, on rows of
-            # their own, and a row has no rows. Never longer than the cut:
-            # the tags the drawing drops outweigh the bar it adds.
-            # A tool's turn is its result as stored — a search's is the
-            # internet's text, so made printable: the transcript draws the
-            # tool's label alone, but here the row is read for itself.
-            if m.role == "tool":
-                head = printable(head)
-            else:
-                head = flatten(
-                    self._render(head, m.role, pictures=pictures, shown=self.shown_tools)
-                )
-            # The message's number along the chain, so a filtered row still
-            # reads as its true position in the story; a discarded one has an
-            # asterisk in its place.
-            mark, role = "·", m.role
-            if m.pinned:
-                mark, role = _PIN_MARK, f"{BOLD}{m.role}{_NORMAL}"
-            pad = " " * (role_w - len(m.role))
-            row = f"{self.numbers[orig] or '*':>4} {mark} {role}{pad} {mark} {head}"
-            self._emit_row(out, row_i == self.cursor, row, dim=m.discarded)
+            row = self._message_row(orig, avail)
+            self._emit_row(out, row_i == self.cursor, row, dim=self.msgs[orig].discarded)
         return out
 
     def _turn_preview(self, width: int) -> StyleAndTextTuples:
@@ -155,6 +109,28 @@ class MessagesTab(DossierBase):
             out += made_by(m.provider, m.model, width)
         return out
 
+    def _open_state_box(self) -> None:
+        """The state box over the list (`k`), at the message under the
+        cursor, stepping through the messages the list shows, by their
+        numbers — the list's cursor following it."""
+        if not self.turn_filtered:
+            return
+        messages = [(self.msgs[i].id, str(self.numbers[i] or "*")) for i in self.turn_filtered]
+        self.state_box = StateBox(
+            self.api,
+            self.story_id,
+            messages=messages,
+            at=self.cursor,
+            on_close=self._close_state_box,
+            on_move=self._follow_state_box,
+        )
+
+    def _follow_state_box(self, at: int) -> None:
+        self.cursor = at
+
+    def _close_state_box(self) -> None:
+        self.state_box = None
+
     def _toggle_pin(self) -> None:
         """Space: the message under the cursor pinned, or unpinned — sent
         whole even where its scene is summarized — the backend's sentence
@@ -178,6 +154,8 @@ class MessagesTab(DossierBase):
         self.discarded_shown = not self.discarded_shown
         self._refilter()
         self.cursor = max((i for i, orig in enumerate(self.turn_filtered) if orig <= at), default=0)
+
+    # ---------- the supervisor at a message ----------
 
     def _resume_options(self) -> tuple[tuple[Literal["cancel"] | _Landing, str], ...]:
         """The resume dialog's rows for the message under the cursor."""

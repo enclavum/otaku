@@ -1,6 +1,6 @@
 """The terminal frontend's life, as `web.run` is the page's. `run` owns
-the launch chrome (theme, notices, banner, resume echo, worker start
-with the repaint hook) and the prompt → submission loop with its spacing
+the launch chrome (theme, notices, banner, resume echo, the agents
+started with the repaint hook) and the prompt → submission loop with its spacing
 contract; `submit` routes one line (a command dispatches through
 `dispatch`, story syntax plays through the stream renderer,
 Ctrl+R loops regenerate in place) and contains its crashes at the line
@@ -30,13 +30,15 @@ from otaku.console import banner
 from otaku.terminal.api import Api, App, NotFound, Refused
 from otaku.terminal.chat import landing, stream
 from otaku.terminal.chat.chat import RESUME_TURNS, Chat
-from otaku.terminal.commands import SHORTCUTS, is_command
+from otaku.terminal.commands import FULL_SCREEN, SHORTCUTS, is_command
 from otaku.terminal.dispatch import dispatch
 from otaku.terminal.prompt import pictures
 from otaku.terminal.prompt.answers import AnswerMenu
+from otaku.terminal.prompt.keys import STATE_SCREEN
 from otaku.terminal.prompt.lines import Carry, LineAssembler
 from otaku.terminal.prompt.session import CHAT_PLACEHOLDER, build_prompt
 from otaku.terminal.screens import models as screen_models
+from otaku.terminal.screens import state as screen_state
 from otaku.terminal.tty import (
     BOLD,
     CLOUD_PROMPT_PREFIX,
@@ -46,10 +48,12 @@ from otaku.terminal.tty import (
     PROMPT_CONTINUATION,
     PROMPT_PREFIX,
     RESET,
+    SHOW_CURSOR,
     error_line,
+    shadow,
     theme,
 )
-from otaku.terminal.tty.cursor import measure, terminal_width
+from otaku.terminal.tty.cursor import measure, release_caret, terminal_width
 from otaku.terminal.tty.render import last_turns
 from otaku.terminal.tty.statusline import StatusLine
 
@@ -66,6 +70,10 @@ def run(app: App) -> None:
             raise
     finally:
         signal.signal(signal.SIGTERM, previous)
+        # the caret given back to the shell shown, should it be held hidden
+        # as the terminal ends (`tty.cursor.hold_caret`)
+        sys.stdout.write(SHOW_CURSOR)
+        sys.stdout.flush()
 
 
 def _terminate(terminated: threading.Event, *_: object) -> None:
@@ -94,9 +102,12 @@ def _run(app: App, terminated: threading.Event) -> None:
     bold hint over the resumed scene), then the banner, open the model picker
     when the app arrived model-less (nothing remembered — the launch-time
     pick is THIS loop's, not the backend's), echo the resumed scene into
-    the ledger, start the worker with the repaint hook, then prompt →
+    the ledger, start the agents with the repaint hook, then prompt →
     submit; the serving stops with the chat. `app.close()` stays the
     caller's (cli's)."""
+    # a copy of the screen kept from the first write on, for the state's
+    # box to draw behind it (`tty.shadow`)
+    shadow.record()
     api = Api(app)
     launch_facts = api.app.get().launch_facts
     looks = api.settings.terminal.get()
@@ -128,60 +139,67 @@ def _run(app: App, terminated: threading.Event) -> None:
     # leaves behind).
     if api.app.get().model is None:
         screen_models.pick(api)
-    if looks.show_banner:
-        # Each field the backend's; the no-model fallback is this
-        # frontend's own wording.
-        model = api.app.get().model
-        print(
-            banner.render_terminal(
-                banner.AppFacts(
-                    model=model.name if model is not None else "(no model)",
-                    provider=model.provider if model is not None else "",
-                    context_window=model.context_window if model is not None else None,
-                    newer_version=launch_facts.newer_version,
+    # The status row reserved on the bottom row before the launch prints,
+    # as a reply's is (`StatusLine.pinned`), what it reads worked out first:
+    # the first prompt takes it over in place, where — opening on the
+    # bottom row — it would scroll the whole screen a row to make room.
+    chat.context_fill = _context_fill(chat)
+    with chat.status_line.pinned():
+        if looks.show_banner:
+            # Each field the backend's; the no-model fallback is this
+            # frontend's own wording.
+            model = api.app.get().model
+            print(
+                banner.render_terminal(
+                    banner.AppFacts(
+                        model=model.name if model is not None else "(no model)",
+                        provider=model.provider if model is not None else "",
+                        context_window=model.context_window if model is not None else None,
+                        newer_version=launch_facts.newer_version,
+                    )
                 )
             )
+        carry = Carry()
+        assembler = LineAssembler()
+        prompt_session, answers, dictation = build_prompt(
+            api,
+            carry,
+            assembler,
+            story=lambda: chat.story_id,
+            can_attach=lambda: chat.can_attach,
+            shortcuts=SHORTCUTS,
+            full_screen=FULL_SCREEN,
+            status_line=chat.status_line,
         )
-    carry = Carry()
-    assembler = LineAssembler()
-    prompt_session, answers, dictation = build_prompt(
-        api,
-        carry,
-        assembler,
-        story=lambda: chat.story_id,
-        can_attach=lambda: chat.can_attach,
-        shortcuts=SHORTCUTS,
-        status_line=chat.status_line,
-    )
 
-    if launch_facts.hint:
-        # The one bold hint, above the resumed story: a story that ends on
-        # a question runs straight on into its answers, with nothing
-        # between the two.
-        print(f"{BOLD}{launch_facts.hint}{RESET}")
-        print()
-    if chat.story is not None and chat.story.message_count:
-        # A resumed story starts mid-scene: name what was resumed and
-        # show its last turns, so the scene is on screen before the
-        # prompt — and hand them to the ledger, so /undo and /regen can
-        # take them back. The blank before the prompt is the prompt's own
-        # when it opens on a question's answers (`AnswerMenu.top_row`).
-        print(chat.story.landed_line())
-        print()
-        echoed = last_turns(
-            chat.messages(),
-            RESUME_TURNS,
-            shown=chat.shown_tools,
-            is_story_mode=chat.is_story_mode,
-            posed=chat.posed,
-        )
-        print(echoed)
-        chat.ledger.note_printed(echoed + "\n")  # printed past the ledger: the flow's tail
-        answers.top_row = answers.posed
-        if not answers.top_row:
+        if launch_facts.hint:
+            # The one bold hint, above the resumed story: a story that ends on
+            # a question runs straight on into its answers, with nothing
+            # between the two.
+            print(f"{BOLD}{launch_facts.hint}{RESET}")
             print()
-            chat.ledger.note_printed("\n")  # the rows under the text's end, counted
-        chat.restore_tail(RESUME_TURNS)
+        if chat.story is not None and chat.story.message_count:
+            # A resumed story starts mid-scene: name what was resumed and
+            # show its last turns, so the scene is on screen before the
+            # prompt — and hand them to the ledger, so /undo and /regen can
+            # take them back. The blank before the prompt is the prompt's own
+            # when it opens on a question's answers (`AnswerMenu.top_row`).
+            print(chat.story.landed_line())
+            print()
+            echoed = last_turns(
+                chat.messages(),
+                RESUME_TURNS,
+                shown=chat.shown_tools,
+                is_story_mode=chat.is_story_mode,
+                posed=chat.posed,
+            )
+            print(echoed)
+            chat.ledger.note_printed(echoed + "\n")  # printed past the ledger: the flow's tail
+            answers.top_row = answers.posed
+            if not answers.top_row:
+                print()
+                chat.ledger.note_printed("\n")  # the rows under the text's end, counted
+            chat.restore_tail(RESUME_TURNS)
 
     # One status callback, two surfaces: the prompt's toolbar while the
     # prompt is up, the pinned bottom row while a reply streams. Each is
@@ -195,7 +213,7 @@ def _run(app: App, terminated: threading.Event) -> None:
     # Typing is activity: every buffer change pushes a pending pass back
     # a full idle window, so it starts on REAL idle, not mid-composition.
     prompt_session.default_buffer.on_text_changed += lambda _buf: app.note_typing()
-    app.start_worker(on_status=repaint)
+    app.start_agents(on_status=repaint)
 
     while not chat.quit and not terminated.is_set():
         # The story as it stands: played on, or deleted, elsewhere since
@@ -216,7 +234,8 @@ def _run(app: App, terminated: threading.Event) -> None:
             prefix = PROMPT_CONTINUATION
         elif is_story_mode and not carry.command_paragraph:
             prefix = ""  # PROTOTYPE: the canvas is one text, no prompt marker in it
-        elif api.app.get().on_cloud:
+        elif chat.story.is_on_cloud if chat.story is not None else api.app.get().on_cloud:
+            # the story's own, its supervisor's model among its roles
             prefix = CLOUD_PROMPT_PREFIX
         else:
             prefix = PROMPT_PREFIX
@@ -257,6 +276,9 @@ def _run(app: App, terminated: threading.Event) -> None:
             # PROTOTYPE: Ctrl+Enter, the paragraph, told from Enter where it can be
             sys.stdout.write(MODIFY_OTHER_KEYS_ON)
             sys.stdout.flush()
+        # a caret held hidden through a screen (`tty.cursor.hold_caret`) is
+        # shown by this prompt's first frame, where it belongs
+        release_caret(prompt_session.app.output)
         try:
             line = prompt_session.prompt(
                 message,
@@ -360,6 +382,21 @@ def _run(app: App, terminated: threading.Event) -> None:
             # rows; an open block's collected lines above it are
             # composition the ledger cannot see past.
             submission = line
+            if submission == STATE_SCREEN and not in_text:
+                # The state's box on a screen of its own, the screen its key
+                # kept drawn behind it. The prompt stands as it was, its last
+                # frame kept off the screen (`keys.make_bindings`): the terminal
+                # gives it back when the box closes, and the next prompt, drawn
+                # from where it begins, replaces it in the one write its first
+                # frame is, so nothing blinks.
+                screen_state.show(shadow.held(), chat.api, chat.story_id)
+                if carry.left_output is not None:
+                    prompt_session.app.renderer.output = carry.left_output
+                    carry.left_output = None
+                up = f"\x1b[{carry.left_row}A" if carry.left_row else ""
+                sys.stdout.write(f"{up}\r")
+                sys.stdout.flush()
+                continue
             chat.ledger.typed_gone()
             if assembler.in_block:
                 chat.ledger.invalidate()
@@ -396,6 +433,12 @@ def _run(app: App, terminated: threading.Event) -> None:
                 # never gets here, `keys.make_bindings`). In the canvas
                 # an empty line is the continue: it plays.
                 continue
+
+        if submission == STATE_SCREEN:
+            # in the story's text the prompt is put back as a shortcut's
+            # is, then the state's box opens (`screens.state`)
+            screen_state.show(shadow.held(), chat.api, chat.story_id)
+            continue
 
         # the continue: the canvas's empty line, which the stream places
         # where the text ended rather than echoing (`stream.show`)
@@ -434,7 +477,6 @@ def submit(chat: Chat, line: str) -> None:
     every store write is transactional, so nothing is half-done. The
     error line prints past the screen ledger, so it invalidates it."""
     app = chat.app
-    app.note_submission()
     try:
         if dispatch(chat, line):
             return

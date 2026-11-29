@@ -3,7 +3,7 @@ into the card's file, fetched. A site is known by its hosts and the
 shape of a character's page, and gives the card its own way — Chub and
 Character Tavern a PNG with the card in it, RisuRealm one too or a CHARX
 where the card's creator allows no PNG, Pygmalion and Wyvern a JSON card
-with its picture beside it — and Civitai a picture alone, which the codex
+with its picture beside it — and Civitai a picture alone, which the library
 makes a blank card of. Any other link is the card's file itself, a
 picture alone included. Chub and Wyvern also answer the line they show
 a card under in their lists, its tagline. No site is named outside this

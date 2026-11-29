@@ -19,7 +19,6 @@ USAGE_PURPOSES: dict[str, str] = {
     "card": "Card generation",
 }
 
-
 # What /usage can count: the argument a frontend passes, and what the
 # report calls that scope. Declared here because both are the report's
 # own language — the terminal takes the argument on the command line,

@@ -15,8 +15,8 @@ from pathlib import Path
 
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
-from otaku.encryption._primitives import keychain, keyfile
-from otaku.encryption._primitives.aead import KEY_LEN, NONCE_LEN, EncryptionError
+from otaku.encryption.primitives import keychain, keyfile
+from otaku.encryption.primitives.aead import KEY_LEN, NONCE_LEN, EncryptionError
 
 _PREFIX = "sealed:"
 _ACCOUNT = "config"  # the keychain account; the data plane's KEK uses "kek"

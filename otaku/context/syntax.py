@@ -16,7 +16,7 @@ when the turn records, and never again. This module reads no settings.
 
 Why this lives in `context`, not `backend`: what a stored turn sends is
 context composition — the assembler runs `to_wire` for every row it puts
-on the wire, and the worker's extraction composes rows the same way
+on the wire, and the extractor agent composes rows the same way
 (`numbered_chat`); both sit BELOW backend and may not reach up. And
 reading and writing are one vocabulary — the same Line classes that
 parse a typed line define how its stored turn composes — so splitting
@@ -41,11 +41,12 @@ import random
 import re
 from typing import ClassVar
 
+from otaku import templating
 from otaku.store.schema import Message
 
 # The out-of-character enclosure an inliner's text is wrapped in — the
 # extraction prompt reads "out of character" off this exact shape.
-OOC_FRAME = "((OOC: {body}))"
+OOC_FRAME = "((OOC: {{body}}))"
 
 # The inliners a line may close with.
 INLINERS: tuple[str, ...] = ("/ooc", "/cue")
@@ -132,11 +133,12 @@ class Line:
         direction writes it. Prose carries no name, so it is all text."""
         return text
 
-    def compose(self, filled: str | None) -> str:
-        """This line's own text and its framing — `filled` is the
-        template, `{name}` already in — as ONE wire part; what follows an
-        inliner is `to_wire`'s to append after it."""
-        return _join(self.text, filled)
+    def compose(self, template: str | None) -> str:
+        """This line's own text and its framing — `template` as the turn
+        recorded it, its `{{name}}` and `{{body}}` filled here — as ONE
+        wire part; what follows an inliner is `to_wire`'s to append after
+        it."""
+        return _join(self.text, template, name=self.name)
 
     def freeze_template(self, template: str | None) -> str | None:
         """The template exactly as it is RECORDED onto the turn. A
@@ -188,7 +190,7 @@ class _You(Line):
     the one direction whose two kinds differ. The HINT is a standing
     direction for how to play them, sent whenever the turn is — the /cue
     inliner stays the one-shot form. It goes out as its own /ooc-style
-    aside unless the template takes {body} into its own wording."""
+    aside unless the template takes {{body}} into its own wording."""
 
     token = "/you"
     args = "NAME[: HINT]"
@@ -204,14 +206,15 @@ class _You(Line):
     def join_name(self, name: str, text: str) -> str:
         return f"{name}: {text}" if text else name
 
-    def compose(self, filled: str | None) -> str:
-        # The hint is direction, not story. A {body} slot takes it into
+    def compose(self, template: str | None) -> str:
+        # The hint is direction, not story. A {{body}} slot takes it into
         # the template's own wording; a template without one — the
         # shipped default — sends it as its own /ooc-style aside. Never
         # joined bare, because direction is never story.
-        if not self.text or (filled and "{body}" in filled):
-            return _join(self.text, filled)
-        aside = OOC_FRAME.replace("{body}", self.text)
+        if not self.text or (template and "body" in templating.names(template)):
+            return _join(self.text, template, name=self.name)
+        aside = templating.render(OOC_FRAME, body=self.text)
+        filled = templating.render(template, name=self.name) if template else ""
         return f"{filled} {aside}" if filled else aside
 
 
@@ -231,7 +234,7 @@ class _Roll(Line):
     """`/roll DICE [PROMPT]` — the writer rolls REAL dice and plays the
     result: otaku rolls at record time (never the model — asked to roll,
     a model picks dramatic numbers and bends them mid-narration), the
-    numbers freeze into the stored template (its `{dice}`), and the
+    numbers freeze into the stored template (its `{{dice}}`), and the
     optional PROMPT is the action the roll decides. DICE is
     `1d20+5`-shaped — `NdS` terms and flat modifiers chained with + and
     -, `kh`/`kl` keeping the highest or lowest (advantage and
@@ -270,7 +273,7 @@ class _Roll(Line):
         assert rolled is not None  # check() gated the line before recording
         total, detail = rolled
         self._rolled = f"{self.name} = {total} ({detail})"
-        return template.replace("{dice}", self._rolled) if template else template
+        return templating.prefill(template, dice=self._rolled) if template else template
 
     @property
     def note(self) -> str:
@@ -345,27 +348,33 @@ def to_wire(message: Message, *, is_last: bool, card_block: str | None = None) -
     hold prose with their prefix already stripped and their name already
     baked into the framing (v1); turns written since hold the line
     exactly as typed, so the syntax comes off here (v2) — the
-    direction's prefix drops away, the name it carried fills `{name}`,
-    what remains fills `{body}`, and an inliner's text follows as its
+    direction's prefix drops away, the name it carried fills `{{name}}`,
+    what remains fills `{{body}}`, and an inliner's text follows as its
     own enclosure, a /cue only while its turn is the newest (`is_last`).
+    A template recorded in the single braces of before reads as the
+    current syntax (`templating.migrate`).
     Only STORED rows come through here; the recap is the assembler's own
     synthesized wire text."""
     if message.kind == "card":
         return card_block if card_block is not None else message.body
     body, template = message.body, message.template
+    if template is not None:
+        # Read as recorded, every time: the column is sealed per field, so
+        # no database step rewrites an old one.
+        template = templating.migrate(template)
     if template and not body.startswith("/"):
         # A v2 template on a direction-less body means the direction was
         # edited away — its framing goes with it: better the plain prose
-        # than a literal `{name}` on the wire. A v1 framing (its name
-        # baked in, no placeholder) still joins.
-        return body if "{name}" in template else _join(body, template)
+        # than a framing naming no one. A v1 framing (its name baked in,
+        # no placeholder) still joins.
+        return body if "name" in templating.names(template) else _join(body, template)
     frame = read(body)
-    parts = [frame.compose(_fill_name(template, frame.name))]
+    parts = [frame.compose(template)]
     # Each inliner named, so a new one sends nothing until it is named
     # here too — silence being the safe default for text nobody has
     # decided the lifetime of.
     if frame.tail and (frame.inliner == "/ooc" or (frame.inliner == "/cue" and is_last)):
-        parts.append(OOC_FRAME.replace("{body}", frame.tail))
+        parts.append(templating.render(OOC_FRAME, body=frame.tail))
     # The breaks at a line's edges are its paragraph breaks
     # (`assembler.get_join_type`, `backend.story.play.submit_line`): the leading from the text
     # before, the trailing to the model's continuation, both typed so in
@@ -461,30 +470,23 @@ def _split_inliner(line: str) -> tuple[str, str | None, str]:
     return line[: found.start()].rstrip(), found.group(1), line[found.end() :].strip()
 
 
-def _fill_name(template: str | None, name: str) -> str | None:
-    """`{name}` filled from the line itself — no cast lookup, so a turn's
-    wire text depends on that turn alone and never shifts when the cast
-    does. A v1 framing has the name baked in already and no placeholder
-    to fill, which makes this a no-op on it."""
-    if template is None:
-        return None
-    return template.replace("{name}", name)
-
-
-def _join(text: str, template: str | None) -> str:
-    """Text and framing into one turn. A `{body}` placeholder takes the
-    text (via `str.replace`, never `str.format`, so other braces stay
-    literal); otherwise the framing leads and a blank line separates
-    them — or stands alone when the direction carried no text of its own."""
+def _join(text: str, template: str | None, *, name: str = "") -> str:
+    """Text and framing into one turn, `{{name}}` filled from the line
+    itself — no cast lookup, so a turn's wire text depends on that turn
+    alone and never shifts when the cast does. A `{{body}}` takes the
+    text; otherwise the framing leads and a blank line separates them —
+    or stands alone when the direction carried no text of its own. A v1
+    framing has the name baked in already and no name to fill."""
     if not template:
         return text
-    if "{body}" in template:
+    if "body" in templating.names(template):
         # An absent body takes its separator space with it, so a template
-        # ending "… {body}))" reads clean when there is nothing to say —
+        # ending "… {{body}}))" reads clean when there is nothing to say —
         # and a bare /you sends the exact wire it sent before the slot.
         if not text:
-            return template.replace(" {body}", "").replace("{body}", "")
-        return template.replace("{body}", text)
+            template = template.replace(" {{body}}", "{{body}}")
+        return templating.render(template, name=name, body=text)
+    filled = templating.render(template, name=name)
     if not text:
-        return template
-    return f"{template}\n\n{text}"
+        return filled
+    return f"{filled}\n\n{text}"

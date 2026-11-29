@@ -89,12 +89,12 @@ class UsageOps:
                 provider=str(provider),
                 model=str(model),
                 requests=int(requests),
-                prompt_tokens=int(prompt),
-                completion_tokens=int(completion),
-                cached_tokens=int(cached),
-                seconds=round(float(seconds), 1),
+                prompt_tokens=int(prompt_tokens),
+                completion_tokens=int(completion_tokens),
+                cached_tokens=int(cached_tokens),
+                seconds=round(float(duration_seconds), 1),
             )
-            for purpose, provider, model, requests, prompt, completion, cached, seconds in rows
+            for purpose, provider, model, requests, prompt_tokens, completion_tokens, cached_tokens, duration_seconds in rows
         ]
 
 

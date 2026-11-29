@@ -34,7 +34,7 @@ _CHALLENGE = 'Cookie realm="otaku"'
 # names only files the page is made of, and a refusal would end an
 # EventSource for good rather than let it retry once the reader is in.
 # `/api/app/status` is deliberately not here — it says what the background
-# worker is doing, which is the app's.
+# agents are doing, which is the app's.
 OPEN = set(ASSETS) | {"/custom.css", WATCH, LOGIN}
 
 
@@ -152,7 +152,7 @@ class Guards(Wire):
         that got here by pointing its own hostname at 127.0.0.1 — DNS
         rebinding, the one attack a loopback bind does not stop — sends
         that hostname instead. Checking it costs nothing and is the only
-        thing standing between a story library and any tab in the
+        thing standing between the reader's stories and any tab in the
         browser. A request with no Host at all is HTTP/1.0 or a script:
         allowed, because neither is a page."""
         answers_to = self.server.answers_to

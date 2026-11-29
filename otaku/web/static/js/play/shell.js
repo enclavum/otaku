@@ -10,8 +10,9 @@
 import { api, whenLost, whenReached } from "../api/index.js";
 import { guard } from "../kit/browser.js";
 import { $, $$ } from "../kit/dom.js";
-import { contextLabel, label } from "../kit/format.js";
+import { capitalized, contextLabel, label } from "../kit/format.js";
 import * as held from "./held.js";
+import { noteSupervisor } from "./state.js";
 import { offline, reached, tell, told, working } from "../kit/status.js";
 import {
   displayTools,
@@ -223,6 +224,8 @@ export async function landed(
 ) {
   const read = await facts();
   const moved = read.story_id !== drawn;
+  // what landed may have given the agents work: a review, a pass
+  watchAgents();
   showFacts(read);
   const using = showContextUse();
   if (redraw === "always" || (redraw === "if-moved" && moved)) {
@@ -239,11 +242,31 @@ export async function landed(
    background tab asks for nothing. A browser throttles this to about a
    minute once the tab is hidden, which is right for what it says. */
 const HEARTBEAT = 5000;
+/* How often it asks while the agents are likely at work — for a while
+   after a landing, whose review waits seconds before it starts, and as
+   long as any agent runs — so their line and lamp come and go when they
+   do, a short review included. */
+const BEAT_CLOSE = 1000;
+const CLOSE_FOR = 10_000;
+
+let closeUntil = 0;
+let beatTimer = 0;
+let nextBeat = null; // the beat, once `watchServer` has made it
+
+/** The agents watched closely from now on, for a while: a landing just
+    gave them work. */
+export function watchAgents() {
+  closeUntil = Date.now() + CLOSE_FOR;
+  if (!nextBeat) return;
+  clearTimeout(beatTimer);
+  beatTimer = setTimeout(nextBeat, BEAT_CLOSE);
+}
 
 /** Both directions — the page finds out that otaku stopped, and that it
-    is back. It also carries the background worker's voice: a pass that
-    starts on its own after five idle minutes says so here, as it does
-    in the terminal's status row.
+    is back. It also carries the agents' voice: the line of an agent at
+    work — a pass that starts on its own after five idle minutes, a
+    review — else the extractor's, as the terminal's status row says
+    them.
 
     `boot` is what a RETURN runs. An otaku that answers again may have been
     restarted, so the page asks for everything rather than lifting the
@@ -263,35 +286,51 @@ export function watchServer(boot) {
     reachable = false;
     disconnected();
   });
-  let beating = ""; // the worker's line, while the page is showing it
-  setInterval(async () => {
+  let beating = ""; // an agent's line, while the page is showing it
+  const tick = async () => {
+    let isAnyRunning = false;
     try {
       const beat = await api.app.status.get();
+      const agents = Object.values(beat.agents ?? {});
+      isAnyRunning = agents.some((agent) => agent.state === "running");
+      // the agent at work by name — the extractor with its line, a pass
+      // running long — else the extractor's line, held or failed, a
+      // lowercase fragment drawn here with a capital
+      const [name, atWork] = Object.entries(beat.agents ?? {}).find(([, agent]) => agent.state === "running") ?? [];
+      const doing = name === "extractor" && atWork.message ? `: ${atWork.message}` : "";
+      const line = atWork ? `${capitalized(name)} is running${doing}` : capitalized(beat.agents?.extractor?.message ?? "");
       /* Every sentence of the beat, not the last: the beat DRAINS the
-         worker's mailbox, so one shown is the rest lost forever. One
+         server's mailbox, so one shown is the rest lost forever. One
          line holds them ellipsised, and hovering reads them whole
          (`status.tell` puts the text in the title). */
       const sentence = beat.notices?.length ? beat.notices.join(" ") : "";
       if (sentence) {
         tell(sentence);
         beating = "";
-      } else if (beat.status) {
-        tell(beat.status);
-        beating = beat.status;
+      } else if (line) {
+        tell(line);
+        beating = line;
       } else if (beating && told() === beating) {
         // The pass is over. Its line goes with it — unless the reader
         // has been told something else since, which stays.
         tell("");
         beating = "";
       }
-      /* The lamp says what is RUNNING, whoever started it. This beat
-         speaks for the WORKER alone, so it must never put out a lamp it
-         did not light: a reply is minutes long, the beat seconds. */
-      if (!watcher && !isPlaying()) working(Boolean(beat.status));
+      /* The lamp says what is RUNNING, whoever started it: lit while any
+         agent is at work. This beat speaks for the AGENTS alone, so it
+         must never put out a lamp it did not light: a reply is minutes
+         long, the beat seconds. */
+      if (!watcher && !isPlaying()) working(isAnyRunning);
+      // the state line's own lamp, and a review over read again
+      noteSupervisor(beat.agents?.supervisor);
     } catch {
       // A beat that cannot be made is the disconnection above, said once.
     }
-  }, HEARTBEAT);
+    const isClose = isAnyRunning || Date.now() < closeUntil;
+    beatTimer = setTimeout(tick, isClose ? BEAT_CLOSE : HEARTBEAT);
+  };
+  nextBeat = tick;
+  beatTimer = setTimeout(tick, HEARTBEAT);
 }
 
 /* How long the page waits for a forced pass to report, in seconds. A
@@ -485,7 +524,9 @@ export function wireLayout(written) {
       guard(async () => {
         if (layoutStory === null || isPlaying() || button.getAttribute("aria-pressed") === "true") return;
         const value = button.dataset.transcriptMode;
-        const answer = await api.stories.settings.update(layoutStory, SETTING, { layout: value });
+        const answer = await api.stories.settings.update(layoutStory, SETTING, {
+          values: { layout: value },
+        });
         if (answer.refused) {
           tell(answer.notice, "otk-error");
           return;

@@ -2,6 +2,7 @@
 # Launch the local engines the live smokes (scenarios/live) need.
 #
 #   llama-server  :8080   (brew install llama.cpp)
+#   llama-server  :8081   (a second one, for the decision model)
 #   koboldcpp     :5001   (the official standalone binary on PATH)
 #   LM Studio     :1234   (started if down — headless when Settings →
 #                          Developer → Local LLM Service is enabled,
@@ -18,7 +19,14 @@
 # model with a switch, the image smoke one that takes a photo. The
 # dictation smokes take one path each: llama-server writes down through
 # that model, whose projector hears; koboldcpp through Whisper —
-# whisper.cpp's base.en, q5_1 (~60 MB), downloaded beside it.
+# whisper.cpp's base.en, q5_1 (~60 MB), downloaded beside it. The
+# decision smoke asks a small decision model — Laya, Q8_0 (~450 MB),
+# the smallest that answers its questions beyond doubt, downloaded
+# beside them — on a llama-server of its own, since a single one holds
+# one model; its port is the higher of the two, because otaku finds
+# llama.cpp on the lowest port a llama-server was launched with.
+# Ollama and oMLX answer theirs with whichever decision model each
+# already serves.
 # Ctrl+C stops everything this script started.
 
 set -euo pipefail
@@ -27,8 +35,10 @@ MODELS_DIR="${OTAKU_LIVE_MODELS_DIR:-$HOME/models/otaku-live}"
 GGUF="$MODELS_DIR/gemma-4-E4B-it-Q4_0.gguf"
 MMPROJ="$MODELS_DIR/mmproj-gemma-4-E4B-it-Q8_0.gguf"
 WHISPER="$MODELS_DIR/ggml-base.en-q5_1.bin"
+DECISION="$MODELS_DIR/Laya-Q8_0.gguf"
 REPO_URL="https://huggingface.co/ggml-org/gemma-4-E4B-it-GGUF/resolve/main"
 WHISPER_URL="https://huggingface.co/ggerganov/whisper.cpp/resolve/main"
+DECISION_URL="https://huggingface.co/ggml-org/Laya-GGUF/resolve/main"
 
 # fetch FILE URL: downloaded into place on first use
 fetch() {
@@ -43,6 +53,7 @@ mkdir -p "$MODELS_DIR"
 fetch "$GGUF" "$REPO_URL/$(basename "$GGUF")"
 fetch "$MMPROJ" "$REPO_URL/$(basename "$MMPROJ")"
 fetch "$WHISPER" "$WHISPER_URL/$(basename "$WHISPER")"
+fetch "$DECISION" "$DECISION_URL/$(basename "$DECISION")"
 
 pids=()
 started_lms=""
@@ -68,6 +79,11 @@ trap cleanup EXIT INT TERM
 echo "llama-server on :8080 (log: /tmp/otaku-live-llamacpp.log)"
 llama-server -m "$GGUF" --mmproj "$MMPROJ" -c 8192 --jinja --host 127.0.0.1 --port 8080 \
     >/tmp/otaku-live-llamacpp.log 2>&1 &
+pids+=($!)
+
+echo "llama-server on :8081, the decision model (log: /tmp/otaku-live-llamacpp-decision.log)"
+llama-server -m "$DECISION" --host 127.0.0.1 --port 8081 \
+    >/tmp/otaku-live-llamacpp-decision.log 2>&1 &
 pids+=($!)
 
 echo "koboldcpp on :5001 (log: /tmp/otaku-live-koboldcpp.log)"

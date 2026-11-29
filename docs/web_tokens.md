@@ -209,6 +209,7 @@ so a list of mixed scripts does not ripple. Raise both together.
 | `--otk-reader-w` | the right pane, identical in every lens |
 | `--otk-measure` | a reading line, wherever prose is set |
 | `--otk-premise-w` | the premise measure |
+| `--otk-sv-mark` | the square that marks a value changed since the state before |
 
 ## Shell and the panel ladder
 
@@ -273,7 +274,7 @@ in classes, so a stylesheet can name it the same way the scripts do.
 |---|---|---|
 | `aria-selected="true"` | `.otk-row`, `.otk-tab`, `.otk-index__item`, `.otk-prefix`, `.otk-jstory` | the current one; on a card, the story whose journals are shown |
 | `aria-checked="true"` / `"false"` | `.otk-choice`, `.otk-switch`, `.otk-toggle`, `.otk-tick` | the one in force; a switch on or off; a card picked for a story |
-| `aria-pressed="true"` | `.otk-mode`, `.otk-ruler__cell`, `.otk-seg__btn` | the layout in force; the depth a tool's text goes in at; how Characters shows its cards |
+| `aria-pressed="true"` | `.otk-mode`, `.otk-seg__btn` | the layout in force; how Characters shows its cards |
 | `aria-disabled="true"` | `.otk-btn`, `.otk-mode`, `.otk-lightbox__arrow`, `.otk-pick__row` | out of reach for now; in Add a character, a card the story has already ("already in"), or one with no text yet ("empty card") |
 | `data-nopic` | `.otk-pick__preview` | Add a character: the card picked has no picture, its portrait's frame left empty |
 | `inert` | the composer's box, its verbs but the microphone, `.otk-attach`, `.otk-prefixes`, `[data-prefixes]` | out of reach while dictation listens; the box and the verbs read as disabled |
@@ -308,9 +309,23 @@ in classes, so a stylesheet can name it the same way the scripts do.
 | `data-join="inline"` / `"paragraph"` | a turn in the transcript; `.otk-tail` | how it joins the turn before it: as it stands, or after a blank line — what the canvas layout draws by; on the typing place, `"paragraph"` alone, where the line typed will open one |
 | `data-blank` | `.otk-tail` | the canvas's typing place holds nothing yet, so it shows the caret where the line goes |
 | `data-refused` | the composer's box | on the canvas, where the box stands disabled, it holds the refusal of the line typed in the story, in place of its placeholder |
-| `data-on="false"` | `.otk-feature`, `.otk-ruler__row` | the setting is off: its row on the Tools tab, and the depth ruler belonging to it |
-| `data-dragging` | `.otk-ruler__row` | the depth mark is being dragged |
+| `data-on="false"` | `.otk-toolrow`, `.otk-toolpage` (an `.otk-feature`), `.otk-toolladder__chip` | the setting is off, on the Tools and Agents tabs: its index row's lamp an empty square, its page's sections stepping back, its chip on the ladder dotted — keeping its place |
+| `aria-current="true"` | `.otk-toolruler__cell` | where the setting's text is sent, on its page's ruler; a place it may not take is `.otk-toolruler__cell--no`, a dash |
+| `data-dragging` | `.otk-toolruler` | the mark is being dragged along the ruler, snapping to the places the setting may take |
+| `aria-selected="true"` | `.otk-toolladder__chip` | the setting the page reads, on the ladder (`.otk-toolladder`: the request top to bottom, the system message to the last of the reader's messages, each setting on its rung) |
 | `data-pinned="true"` / `"false"` | `.otk-row__id` in the messages list, `.otk-detail__pin` in its reader | the message is pinned: its number shows as a filled pin, as does the reader's pin; absent on a row that may not be pinned |
+| `data-sv-state="shown"` / `"none"` | `.otk-svwrap` | the state as the story stood at the lowest message on screen, drawn — or none stands there yet, the line hidden. The line is asked for while the story has a supervisor, or, with it off, a state on its chain |
+| `data-sv-drop="true"` / `"closing"` / `"false"` | `.otk-svwrap` | the full state is unfolded / folding back into the line's rule / folded. It opens from the rule both ways — over the short line and down over the transcript to the composer — its height set from the page. A pull hangs from each moving edge; the line's text, a pull or a face opens it, a face scrolled to that character; Esc or a click on the story folds it |
+| `data-changed="true"` | a tracked value's wrapper (`[data-sv-key]`) in the full state | it differs from the state before: a square by its name (`.otk-sv-mark`) |
+| `data-set="you"` | the same wrapper | the author edited it in this state: "edited" shows (`.otk-sv__by`, its word `.otk-sv__edited`); while its unit is open for editing its revert (`.otk-sv__verb--revert`) stands in the word's place, taking the edit back |
+| `data-sv-edit` / `data-editing` | the scene, one world tracker, one character | a unit that edits as one: its edit verb opens all its values; a click outside it keeps what was typed, Esc or cancel gives it up |
+| `data-arrived="true"` | `.otk-svface` | not on the stage of the state before: a square at its corner |
+| `.otk-svface--none` / `.otk-sv__face--none` | a face | no card picture: the dashed frame |
+| `data-supervisor="reading"` | `<body>` | a review is running: the state's lamp (`.otk-sv__lamp`) blinks accent |
+| `data-kind="writing"` / `"dictation"` / `"settings"` | `.otk-panel__body--models` | the model picker: the kind of model the pressed role (`.otk-inuse__role[aria-pressed="true"]`) asks — writing, the extractor's and the supervisor's all `"writing"` — or Settings, where every provider's url and key (`.otk-psets`) stand in the models' place |
+| `data-searching="true"` | `.otk-models` | a search is typed: every provider's models of the kind, each provider's under its heading (`.otk-hits__head`), and under them who has not answered yet (`.otk-still`) |
+| `data-detail-open` / `data-page="models"` | `.otk-panel__body--models` | on a narrow window, the model's detail stands as a page over the lists, its way back (`.otk-detail__back`) at its top; on a phone, a provider's models stand as a page after the providers |
+| `.otk-dot--load` | `.otk-dot` | a provider still being asked, blinking |
 | `.is-offline` | `.otk-app` | the server stopped answering |
 | `.is-loaded` / `.is-dim` | `.otk-row` | a model resident in memory, or not |
 | `.is-recording` | `.otk-mic-btn` | listening, until the next click, Enter or Esc; its capsule (`.otk-mic-btn__capsule`) filled in |

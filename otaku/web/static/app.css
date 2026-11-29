@@ -161,6 +161,7 @@
   --otk-panel-read:  1100px;   /* context: one reading column               */
   --otk-dialog-w:    440px;    /* every dialog                             */
   --otk-docket-w:    488px;    /* a slip: usage, settings                   */
+  --otk-sv-mark:       6px;    /* state: the square that marks a change     */
   --otk-docket-h:    390px;    /* a slip torn to a set length: balance      */
 
   /* -- depth -------------------------------------------------------------- */
@@ -1191,11 +1192,14 @@ textarea.otk-editable { margin: 0; padding: 0; border: 0; }
 .otk-revert:not([hidden]) { animation: otk-revert-fade var(--otk-revert-fade) ease-in var(--otk-revert-hold) forwards; }
 .otk-revert:hover, .otk-revert:focus-visible { animation-play-state: paused; }
 .otk-revert__icon { display: block; transform: translate(-1px, -1px) scaleX(-1); fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
-.otk-hints { margin: 0; display: flex; flex-wrap: wrap; justify-content: center; gap: 8px 16px; font-family: var(--otk-font-mono); font-size: var(--otk-size-tag); letter-spacing: var(--otk-track-foot); text-transform: uppercase; color: var(--otk-faint); }
+/* one line, cut where it outruns the page: centred while it fits, held to
+   its start when it does not, so the first hints stay */
+.otk-hints { margin: 0; display: flex; flex-wrap: nowrap; justify-content: safe center; overflow: hidden; gap: 8px 16px; font-family: var(--otk-font-mono); font-size: var(--otk-size-tag); letter-spacing: var(--otk-track-foot); text-transform: uppercase; color: var(--otk-faint); }
 .otk-hints > * { white-space: nowrap; }
-/* A touch screen has no keys to hint at, and on a phone the row costs lines
-   the story needs; the menu still opens on a typed `/`. */
-@media (pointer: coarse) { .otk-hints { display: none; } }
+/* A touch screen has no keys to hint at, and the phone layout — the menu
+   moved to the top, from 720px down — has no lines to spare for the row;
+   the menu still opens on a typed `/`. */
+@media (pointer: coarse), (max-width: 720px) { .otk-hints { display: none; } }
 /* A hint that is a button reads as one of the row, not as a control in it:
    the UA stylesheet resets casing and tracking on a form control, so they
    are taken back from the line. */
@@ -1346,7 +1350,7 @@ dialog::backdrop { background: var(--otk-scrim); backdrop-filter: blur(var(--otk
 
 .otk-panel__body { flex: 1; min-height: 0; display: grid; }
 .otk-panel__body--split   { grid-template-columns: 1.1fr 1fr; }
-.otk-panel__body--models  { grid-template-columns: 2.15fr 1fr; }
+.otk-panel__body--models  { position: relative; grid-template-columns: 280px minmax(0, 1fr) var(--otk-reader-w); grid-template-rows: auto minmax(0, 1fr); }
 .otk-panel__body--dossier { display: flex; overflow-x: auto; }
 
 /* a column that both scrolls and pins something under itself */
@@ -1524,124 +1528,86 @@ dialog::backdrop { background: var(--otk-scrim); backdrop-filter: blur(var(--otk
 .otk-ask--past .otk-ask__n { color: var(--otk-faint); }
 .otk-ask--past .otk-ask__pick { color: var(--otk-muted); cursor: default; }
 
-/* the Tools pane: one capped column that scrolls, like the premise */
-.otk-panel__body--tools { display: block; overflow-y: auto; scrollbar-gutter: stable; padding: 26px 40px 20px; }
-.otk-tools { width: 100%; max-width: 940px; margin-inline: auto; }
-.otk-tools__head { display: flex; flex-direction: column; border-bottom: var(--otk-hair) solid var(--otk-line); }
-/* one feature: a switch, what it does, and the one control it governs */
-.otk-features { display: flex; flex-direction: column; }
-/* the tools, a rule, then the reminders: the group break is a firmer line than the rows' own */
-.otk-features__rule { border: 0; border-top: var(--otk-hair) solid var(--otk-line); margin: 8px 0; width: 100%; }
-.otk-features__rule + .otk-feature { border-top: 0; }
-.otk-feature { display: flex; flex-direction: column; gap: 12px; padding: 18px 0; border-top: var(--otk-hair) solid var(--otk-line-soft); }
-.otk-feature:first-child { border-top: 0; }
-.otk-feature__head { display: flex; align-items: flex-start; gap: 14px; }
-.otk-feature__text { display: flex; flex-direction: column; gap: 11px; min-width: 0; }
-.otk-feature__name { font-family: var(--otk-font-display); font-size: var(--otk-size-note); font-weight: 600; color: var(--otk-ink); }
-.otk-feature__note { margin: 0; font-family: var(--otk-font-prose); font-size: var(--otk-size-note); font-style: italic; line-height: 1.5; color: var(--otk-faint); }
-.otk-feature__control { flex: none; margin-left: auto; display: flex; align-items: center; gap: 10px; }
-.otk-feature__knobs { display: inline-flex; align-items: center; gap: 10px; }
-/* the name's line: the name, and a second switch the row may carry after it */
-.otk-feature__title { display: flex; align-items: center; gap: 24px; }
+/* =============================================================================
+   TOOLS AND AGENTS — the same columns as Scenes and Cast: the settings with a
+   lamp each, the one picked read in full, and on Tools the request drawn as a
+   ladder, each setting on the rung where it is sent.
+   ========================================================================== */
+.otk-toolrow__lamp { display: inline-block; width: 7px; height: 7px; margin-right: 9px; border-radius: 50%; background: var(--otk-ok); vertical-align: 0.1em; }
+.otk-toolrow[data-on="false"] .otk-toolrow__lamp { background: none; border: var(--otk-hair) solid var(--otk-line); border-radius: 0; }
+.otk-toolrow[data-on="false"] .otk-index__title { color: var(--otk-muted); }
+
+/* the page: one setting, in full — an .otk-feature, its switch the feature's */
+.otk-toolread { gap: 0; }
+.otk-toolpage { display: flex; flex-direction: column; gap: 6px; }
+.otk-toolpage__title { display: flex; align-items: center; gap: 18px; }
+.otk-toolpage__title .otk-reading__title { margin: 8px 0; }
+.otk-toolpage__switch { margin-left: auto; display: inline-flex; align-items: center; gap: 9px; }
+.otk-toolpage__state { font-family: var(--otk-font-mono); font-size: var(--otk-size-label); letter-spacing: 0.1em; text-transform: uppercase; color: var(--otk-muted); }
+/* a caption keeps its own line breaks: an agent's opening line, a list of when it runs */
+.otk-feature__note { margin: 0; max-width: var(--otk-measure); font-family: var(--otk-font-prose); font-size: var(--otk-size-read); line-height: 1.6; color: var(--otk-body); white-space: pre-line; }
+.otk-toolpage[data-on="false"] .otk-feature__note { color: var(--otk-muted); }
+.otk-toolpage__sec { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; margin-top: 22px; padding-top: 14px; border-top: var(--otk-hair) solid var(--otk-line-soft); max-width: var(--otk-measure); }
+/* a text the page holds — a reminder, a list of items — takes the measure, and
+   holds the same box whatever is written in it */
+.otk-toolpage__sec > .otk-edit { align-self: stretch; max-width: none; }
+.otk-toolpage__sec .otk-editable { min-height: 93px; max-height: 150px; overflow-y: auto; }
+/* a text not written yet stands as its text will, upright: only its ink says it is absent */
+.otk-toolpage__sec .otk-absent { font-style: normal; }
+/* off: what the switch governs steps back */
+.otk-toolpage[data-on="false"] .otk-toolpage__sec { opacity: 0.45; pointer-events: none; }
+/* the notes' second switch: whether the reader sees what the tool writes */
 .otk-feature__shown { display: inline-flex; align-items: center; gap: 14px; }
-/* the second switch's knob takes the notes block's own rule colour, so
-   the switch and what it shows read as one thing */
 .otk-feature__shown .otk-switch--h[aria-checked="true"] .otk-switch__knob,
 .otk-feature__shown .otk-switch:hover .otk-switch__knob { background: var(--otk-faint); }
-/* off, the label steps back with it */
 .otk-feature__shown .otk-switch[aria-checked="false"] + .otk-feature__shown-label { color: var(--otk-faint); }
-/* the row's own face for the name, as the feature's name wears it */
 .otk-feature__shown-label { font-family: var(--otk-font-display); font-size: var(--otk-size-ui); font-weight: 500; color: var(--otk-ink); }
-.otk-feature__body { padding-left: 48px; }
-/* both reminders hold the same box whatever is written in them, so the
-   two rows are the same height and the verbs sit on one line; the box
-   takes the column's measure, as the premise's does */
-.otk-feature__body .otk-edit { max-width: none; }
-.otk-feature__body .otk-editable { min-height: 93px; max-height: 150px; overflow-y: auto; }
-/* the verbs close the row, so the row's own padding comes off under them */
-.otk-feature:has(.otk-feature__body) { padding-bottom: 10px; }
-/* off: what the switch governs steps back. The switch is the unambiguous
-   statement of which way it is set, so dimming here is a second signal. */
-.otk-feature[data-on="false"] .otk-feature__name,
-.otk-feature[data-on="false"] .otk-feature__note { color: var(--otk-faint); }
-.otk-feature[data-on="false"] .otk-feature__control,
-.otk-feature[data-on="false"] .otk-feature__shown,
-.otk-feature[data-on="false"] .otk-feature__body { opacity: 0.45; pointer-events: none; }
-/* the depth: a figure in a right-hand column, not a button to look at — a
-   hairline sets it off, a small head names it, and every row's value lines
-   up down the page at one width. Off, it keeps its figure in faint ink. */
-.otk-depth {
-  flex: none; width: 96px; align-self: stretch;
-  display: flex; flex-direction: column; align-items: flex-end; justify-content: center; gap: 3px;
-  margin-left: 4px; padding: 0 0 0 16px; border: 0; border-left: var(--otk-hair) solid var(--otk-line-soft);
-  background: none; cursor: pointer; text-align: right;
-}
-.otk-depth__head { font-family: var(--otk-font-mono); font-size: 10px; letter-spacing: 0.1em; text-transform: uppercase; color: var(--otk-faint); }
-.otk-depth__value { font-family: var(--otk-font-mono); font-size: var(--otk-size-mono); color: var(--otk-body); white-space: nowrap; border-bottom: var(--otk-hair) dotted var(--otk-line); }
-.otk-depth:hover .otk-depth__value { color: var(--otk-ink); border-bottom-color: var(--otk-ink); }
-.otk-feature[data-on="false"] .otk-depth__value { color: var(--otk-faint); }
-/* a phone has no room for three columns: the switch and the words share the
-   first line, the controls take a line of their own under them, indented to
-   the words; a reminder's text runs the full width */
-@media (max-width: 600px) {
-  .otk-feature__head { flex-wrap: wrap; }
-  .otk-feature__text { flex: 1 1 0; }
-  .otk-feature__title { flex-wrap: wrap; gap: 10px 24px; }
-  .otk-feature__control { flex: 0 0 100%; margin-left: 0; padding-left: 48px; }
-  /* a button keeps its words on one line, and the depth takes a line of
-     its own under the buttons, as it does where it stands alone */
-  .otk-feature__knobs { flex-wrap: wrap; row-gap: 10px; }
-  .otk-feature__knobs .otk-btn { white-space: nowrap; }
-  .otk-feature__knobs > .otk-depth { flex: 0 0 100%; margin-left: 0; padding-left: 0; border-left: 0; align-items: flex-start; text-align: left; }
-  /* the depth's hairline parts it from a knob before it; first on its line,
-     there is nothing to part it from */
-  .otk-feature__knobs > .otk-depth:first-child { margin-left: 0; padding-left: 0; border-left: 0; align-items: flex-start; text-align: left; }
-  .otk-feature__body { padding-left: 0; }
-}
 
-/* The depth ruler, in the Injection depths dialog: one row per setting, one
-   column per place — the system message, then the reader's messages counted
-   from the end, and the newest last, where nothing may go. The page sets
-   `--otk-ruler-slots` (the columns after the system one) from the list the
-   backend offers, so the grid and the track line follow it. A place a row
-   may not take shows a dash. */
-.otk-ruler { display: flex; flex-direction: column; gap: 6px; }
-.otk-ruler__row { display: grid; grid-template-columns: 150px minmax(0, 1fr); gap: 12px; align-items: center; }
-.otk-ruler__name { display: flex; align-items: baseline; gap: 8px; font-family: var(--otk-font-display); font-size: var(--otk-size-ui); font-weight: 600; color: var(--otk-ink); }
-.otk-ruler__off { display: none; font-family: var(--otk-font-mono); font-size: var(--otk-size-foot); font-weight: 400; letter-spacing: 0.08em; text-transform: uppercase; color: var(--otk-faint); }
-.otk-ruler__track { --otk-ruler-gap: 10px; position: relative; height: 28px; display: grid; grid-template-columns: 1fr var(--otk-ruler-gap) repeat(var(--otk-ruler-slots), 1fr); align-items: center; }
-.otk-ruler__track > :nth-child(2) { grid-column-start: 3; }
-/* the track line runs from the middle of the first column to the middle of
-   the last: half a column in from either edge, the gap set aside */
-.otk-ruler__row:not(.otk-ruler__row--head) .otk-ruler__track::before { content: ""; position: absolute; left: calc((100% - var(--otk-ruler-gap)) / (2 * (var(--otk-ruler-slots) + 1))); right: calc((100% - var(--otk-ruler-gap)) / (2 * (var(--otk-ruler-slots) + 1))); top: 50%; border-top: var(--otk-hair) solid var(--otk-line); }
-.otk-ruler__row.otk-ruler__row--nosys:not(.otk-ruler__row--head) .otk-ruler__track::before { left: calc((100% - var(--otk-ruler-gap)) * 3 / (2 * (var(--otk-ruler-slots) + 1)) + var(--otk-ruler-gap)); }
-.otk-ruler__row--head .otk-ruler__track { height: auto; font-family: var(--otk-font-mono); font-size: var(--otk-size-label); letter-spacing: 0.06em; text-transform: uppercase; color: var(--otk-muted); text-align: center; }
-.otk-ruler__last { color: var(--otk-faint); }
-.otk-ruler__cell { position: relative; justify-self: center; display: flex; align-items: center; justify-content: center; width: 24px; height: 24px; }
-.otk-ruler__cell--no { font-family: var(--otk-font-mono); font-size: var(--otk-size-mono-sm); color: var(--otk-line); }
-.otk-ruler__mark { width: 6px; height: 6px; border-radius: 50%; background: var(--otk-line); }
-button.otk-ruler__cell:not(:disabled):hover .otk-ruler__mark { background: var(--otk-muted); }
-.otk-ruler__cell[aria-pressed="true"] .otk-ruler__mark { width: 14px; height: 14px; background: var(--otk-accent); }
-/* a phone has no room for a name beside ten columns: each setting's name
-   stands over its track, the scale over the first, and the tracks take the
-   dialog's whole width */
-@media (max-width: 600px) {
-  .otk-ruler { gap: 12px; }
-  .otk-ruler__row { grid-template-columns: 1fr; gap: 2px; }
-  .otk-ruler__row--head > :first-child { display: none; }
+/* the page's ruler: where this setting goes, and the control that moves it —
+   click a place or drag the mark; a place it may not take is a dash */
+.otk-toolruler { touch-action: none; user-select: none; display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); width: 100%; max-width: 560px; border-top: var(--otk-hair) solid var(--otk-line); }
+.otk-toolruler__cell { cursor: pointer; position: relative; display: flex; flex-direction: column; align-items: center; gap: 6px; padding-top: 8px; }
+.otk-toolruler__cell::before { content: ""; position: absolute; top: -5px; width: var(--otk-hair); height: 9px; background: var(--otk-line); }
+.otk-toolruler__mark { width: 8px; height: 8px; border: var(--otk-hair) solid var(--otk-line); }
+.otk-toolruler__cell[aria-current="true"] .otk-toolruler__mark { width: 12px; height: 12px; background: var(--otk-accent); border-color: var(--otk-accent); }
+.otk-toolruler__label { font-family: var(--otk-font-mono); font-size: var(--otk-size-label); color: var(--otk-faint); }
+.otk-toolruler__cell[aria-current="true"] .otk-toolruler__label { color: var(--otk-ink); }
+button.otk-toolruler__cell:hover .otk-toolruler__mark { border-color: var(--otk-ink); }
+.otk-toolruler__cell[aria-current="true"] { cursor: grab; }
+.otk-toolruler[data-dragging] .otk-toolruler__cell { cursor: grabbing; }
+.otk-toolruler[data-dragging] .otk-toolruler__cell[aria-current="true"] .otk-toolruler__mark { box-shadow: 0 0 0 4px var(--otk-accent-tint); }
+.otk-toolruler__cell--no { cursor: default; }
+.otk-toolruler__cell--no .otk-toolruler__mark { width: 8px; height: var(--otk-hair); margin: 4px 0 3px; border: 0; background: var(--otk-line); }
+.otk-toolruler__cell--no .otk-toolruler__label { color: var(--otk-line); }
+
+/* the margin: the request top to bottom. A setting is a chip on its rung, one
+   to a line; off ones are dotted; the one picked carries the selection mark. */
+.otk-toolladder { gap: 12px; }
+.otk-toolladder__rungs { display: flex; flex-direction: column; }
+.otk-toolladder__rung { display: grid; grid-template-columns: 78px 18px minmax(0, 1fr); align-items: center; min-height: 32px; }
+.otk-toolladder__where { font-family: var(--otk-font-mono); font-size: var(--otk-size-label); letter-spacing: 0.06em; text-transform: uppercase; color: var(--otk-muted); text-align: right; padding-right: 8px; }
+.otk-toolladder__rung--empty .otk-toolladder__where { color: var(--otk-faint); }
+.otk-toolladder__line { align-self: stretch; position: relative; }
+.otk-toolladder__line::before { content: ""; position: absolute; left: 50%; top: 0; bottom: 0; width: var(--otk-hair); background: var(--otk-line); }
+.otk-toolladder__line::after { content: ""; position: absolute; left: calc(50% - 3.5px); top: calc(50% - 3.5px); width: 7px; height: 7px; background: var(--otk-paper); border: var(--otk-hair) solid var(--otk-line); }
+.otk-toolladder__rung:not(.otk-toolladder__rung--empty) .otk-toolladder__line::after { background: var(--otk-ink); border-color: var(--otk-ink); }
+.otk-toolladder__tools { min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 5px; padding: 4px 0 4px 8px; }
+/* the thicker left edge of a chip that is on takes from its padding, so the
+   text stands where an off chip's does */
+.otk-toolladder__chip { padding: 3px 9px 3px calc(9px - var(--otk-mark) + var(--otk-hair)); border: var(--otk-hair) solid var(--otk-line); border-left: var(--otk-mark) solid var(--otk-line); background: var(--otk-paper); font-family: var(--otk-font-display); font-size: var(--otk-size-small); font-weight: 600; color: var(--otk-ink); white-space: nowrap; }
+/* the name in bold, unseen and of no height, holds every chip at the width it
+   has on, so a chip switched on or off does not change size */
+.otk-toolladder__chip { display: inline-grid; }
+.otk-toolladder__chip::after { content: attr(data-text); height: 0; overflow: hidden; visibility: hidden; font-weight: 600; }
+.otk-toolladder__chip:hover { border-color: var(--otk-ink); }
+.otk-toolladder__chip[data-on="false"] { padding-left: 9px; border: var(--otk-hair) dotted var(--otk-line); color: var(--otk-faint); font-weight: 500; }
+.otk-toolladder__chip[aria-selected="true"] { border-color: var(--otk-accent); border-left-color: var(--otk-accent); background: var(--otk-accent-tint); }
+/* a panel's margin folds away on a narrow window; this one is the tab's map,
+   and the Agents tab's is the agent's model and standing, so they stack under
+   the page at their full height instead */
+@media (max-width: 1100px), (pointer: coarse) and (max-height: 540px) {
+  .otk-margin.otk-toolladder, .otk-margin[data-agent-facts] { display: flex; flex: 0 0 auto; overflow: visible; border-left: 0; border-top: var(--otk-hair) solid var(--otk-line); }
 }
-/* the marker is dragged along its track, snapping to the places it may take */
-.otk-ruler__row:not(.otk-ruler__row--head) .otk-ruler__track { touch-action: none; cursor: pointer; user-select: none; }
-.otk-ruler__cell[aria-pressed="true"] { cursor: grab; }
-.otk-ruler__row[data-dragging] .otk-ruler__track, .otk-ruler__row[data-dragging] .otk-ruler__cell { cursor: grabbing; }
-.otk-ruler__row[data-dragging] .otk-ruler__cell[aria-pressed="true"] .otk-ruler__mark { box-shadow: 0 0 0 4px var(--otk-accent-tint); }
-/* an off setting: dashed track, hollow marker, the word "off" — and not
-   moved from here, so nothing on its row invites a hand */
-.otk-ruler__row[data-on="false"] .otk-ruler__track, .otk-ruler__row[data-on="false"] .otk-ruler__cell { cursor: default; }
-.otk-ruler__row[data-on="false"] .otk-ruler__name { color: var(--otk-faint); }
-.otk-ruler__row[data-on="false"] .otk-ruler__off { display: inline; }
-.otk-ruler__row[data-on="false"] .otk-ruler__track::before { border-top-style: dashed; }
-.otk-ruler__row[data-on="false"] .otk-ruler__cell[aria-pressed="true"] .otk-ruler__mark { background: var(--otk-paper); border: 1.5px solid var(--otk-faint); }
 .otk-field--tall { min-height: 378px; resize: vertical; line-height: 1.55; }
 
 /* the reading column, and the apparatus margin beside it */
@@ -1694,6 +1660,8 @@ button.otk-ruler__cell:not(:disabled):hover .otk-ruler__mark { background: var(-
    fact a whole line off its key. */
 .otk-margin__value { margin: 0; font-family: var(--otk-font-prose); font-size: var(--otk-size-lead); line-height: 1.5; color: var(--otk-body); }
 .otk-margin__value--mono { font-family: var(--otk-font-mono); font-size: var(--otk-size-mono); }
+.otk-margin__link { margin-left: auto; font-family: var(--otk-font-mono); font-size: var(--otk-size-label); letter-spacing: 0.06em; text-transform: uppercase; color: var(--otk-muted); border-bottom: var(--otk-hair) dotted var(--otk-line); }
+.otk-margin__link:hover { color: var(--otk-ink); border-bottom-color: currentColor; }
 .otk-margin__key { font-family: var(--otk-font-mono); font-size: var(--otk-size-label); letter-spacing: 0.1em; text-transform: uppercase; color: var(--otk-faint); }
 .otk-margin__block { padding-top: 10px; border-top: var(--otk-hair) solid var(--otk-line-soft); }
 /* A derived value stands off its key where a plain fact sits tight under it:
@@ -2222,7 +2190,7 @@ button.otk-ruler__cell:not(:disabled):hover .otk-ruler__mark { background: var(-
 .otk-empty__hint { font-family: var(--otk-font-mono); font-size: var(--otk-size-mono-sm); letter-spacing: 0.04em; color: var(--otk-faint); }
 
 /* =============================================================================
-   ALL CHARACTERS — the codex's cards. Gallery or list on the left, the
+   ALL CHARACTERS — the library's cards. Gallery or list on the left, the
    stories' unlinked characters in a foldable column on the right, the open
    card as a sheet centred over both.
    ========================================================================== */
@@ -2508,7 +2476,7 @@ button.otk-ruler__cell:not(:disabled):hover .otk-ruler__mark { background: var(-
 /* and whether that picture rides to the model, in the margin */
 .otk-margin__switch { margin: 10px 0 0; display: flex; align-items: center; gap: 10px; font-family: var(--otk-font-prose); font-size: var(--otk-size-note); color: var(--otk-body); }
 
-/* the Cast tab: a character linked to a codex card, the way to its card
+/* the Cast tab: a character linked to a library card, the way to its card
    after the name */
 .otk-card-open { position: relative; top: -1px; display: inline-flex; margin-left: 10px; vertical-align: baseline; color: var(--otk-faint); }
 .otk-card-open:hover, .otk-card-open:focus-visible { color: var(--otk-ink); }
@@ -2522,7 +2490,7 @@ button.otk-ruler__cell:not(:disabled):hover .otk-ruler__mark { background: var(-
 .otk-picsend__thumb { position: relative; overflow: hidden; width: 30px; height: 40px; flex: none; border: var(--otk-hair) solid var(--otk-line-soft); background: repeating-linear-gradient(135deg, var(--otk-band) 0 5px, var(--otk-well) 5px 10px); }
 .otk-picsend__text { flex: 1; font-family: var(--otk-font-prose); font-size: var(--otk-size-note); color: var(--otk-body); }
 
-/* the card picker, and the codex card a dialog brings in, where a file
+/* the card picker, and the library card a dialog brings in, where a file
    would be dropped */
 .otk-pick { display: flex; flex-direction: column; max-height: 300px; overflow-y: auto; border-top: var(--otk-hair) solid var(--otk-line-soft); border-bottom: var(--otk-hair) solid var(--otk-line-soft); }
 /* a row keeps its height — the list scrolls rather than squeeze them —
@@ -2602,6 +2570,279 @@ button.otk-ruler__cell:not(:disabled):hover .otk-ruler__mark { background: var(-
   .otk-sheet__entries { padding: 16px; }
 }
 
+
+/* =============================================================================
+   STATE — what the supervisor keeps after every turn: the scene (place, its
+   look, day, time), the world's trackers, and who is in the scene with each
+   one's trackers. Short: one line in the page under its running head — where,
+   when and who. Full: the same sheet unfolded from that line over the
+   transcript, where every edit happens.
+   ========================================================================== */
+
+/* -- short: where, when and who. The text and the pull unfold the full state;
+      a face unfolds it at that character. Display only. -- */
+.otk-svhead { flex: none; display: flex; align-items: center; gap: 20px; margin: 0 var(--otk-page-pad); padding: 4px 0 12px; border-bottom: var(--otk-hair) solid var(--otk-line-soft); }
+.otk-svhead__text { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 7px; }
+.otk-svhead__place { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--otk-font-display); font-size: var(--otk-size-read); font-weight: 600; letter-spacing: -0.01em; color: var(--otk-ink); }
+.otk-svhead__when { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 10px; min-width: 0; font-family: var(--otk-font-prose); font-size: var(--otk-size-note); color: var(--otk-muted); }
+.otk-svhead__when > * { white-space: nowrap; }
+.otk-svhead__text:hover .otk-svhead__place { text-decoration: underline dotted var(--otk-line); text-underline-offset: 4px; }
+/* a phone keeps the faces beside the place and the time, the text the wider
+   share; with no running head above it, the line stands off the bar */
+@media (max-width: 720px) {
+  .otk-svhead { padding-top: 12px; }
+  .otk-svhead__text { min-width: 50%; }
+}
+.otk-sv__lamp { width: 7px; height: 7px; border-radius: 50%; background: var(--otk-ok); flex: none; }
+body[data-supervisor="reading"] .otk-sv__lamp { background: var(--otk-accent); animation: otk-blink 1.1s steps(1, end) infinite; }
+
+/* -- faces: square, as nothing but dots is rounded, and a dot is a lamp. The
+      card's picture; a character with no card gets the dashed frame. -- */
+.otk-svfaces { display: flex; flex: none; gap: 6px; min-height: 30px; }
+.otk-svface { display: flex; flex-direction: column; width: 30px; }
+.otk-svface__name { display: none; }
+.otk-sv__face, .otk-svface__pic { display: block; position: relative; aspect-ratio: 1; border: var(--otk-hair) solid var(--otk-line-soft); background: repeating-linear-gradient(135deg, var(--otk-band) 0 5px, var(--otk-well) 5px 10px); }
+.otk-sv__face--none, .otk-svface--none .otk-svface__pic { border-style: dashed; border-color: var(--otk-line); }
+.otk-svface:hover .otk-svface__pic { border-color: var(--otk-ink); }
+/* on a phone, beside the text: many faces wrap in their own share */
+@media (max-width: 720px) {
+  .otk-svfaces { flex: 0 1 auto; min-width: 0; flex-wrap: wrap; justify-content: flex-end; }
+}
+.otk-svface[data-arrived="true"] .otk-svface__pic::after { content: ""; position: absolute; right: -4px; bottom: -4px; width: var(--otk-sv-mark); height: var(--otk-sv-mark); background: var(--otk-accent); box-shadow: 0 0 0 2px var(--otk-paper); }
+
+/* -- full: a section outranks what is under it — display face over an ink
+      rule, as .otk-section does in a docket. -- */
+.otk-sv { min-width: 0; }
+.otk-sv__body { display: flex; flex-direction: column; gap: 16px; }
+.otk-sv__sec { display: flex; flex-direction: column; gap: 12px; padding-top: 4px; }
+.otk-sv__sechead { display: flex; align-items: baseline; gap: 9px; min-height: 20px; padding-bottom: 7px; border-bottom: var(--otk-hair) solid var(--otk-ink); }
+.otk-sv__sechead > .otk-label { font-family: var(--otk-font-display); font-size: var(--otk-size-read); font-weight: 700; letter-spacing: -0.01em; text-transform: none; color: var(--otk-ink); }
+.otk-sv__count { margin-left: auto; font-family: var(--otk-font-mono); font-size: var(--otk-size-small); color: var(--otk-faint); font-variant-numeric: tabular-nums; }
+
+/* a tracked value: its name on a fixed 20px line, the value under it */
+.otk-sv__item { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.otk-sv__line { display: flex; align-items: baseline; gap: 8px; height: 20px; min-width: 0; font-family: var(--otk-font-mono); font-size: var(--otk-size-label); letter-spacing: 0.1em; text-transform: uppercase; color: var(--otk-faint); }
+.otk-sv__key { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.otk-sv__value { font-family: var(--otk-font-prose); font-size: var(--otk-size-note); line-height: 1.45; color: var(--otk-body); text-wrap: pretty; }
+.otk-sv__place { font-family: var(--otk-font-display); font-size: var(--otk-size-head); font-weight: 700; letter-spacing: -0.015em; line-height: 1.25; color: var(--otk-ink); text-wrap: pretty; }
+.otk-sv__pair { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 14px; }
+
+/* changed on the last pass: a square by the name — never colour alone.
+   Cleared by the next pass. */
+[data-changed="true"] .otk-sv-mark::before { content: ""; display: inline-block; width: var(--otk-sv-mark); height: var(--otk-sv-mark); margin-right: 7px; background: var(--otk-accent); vertical-align: 0.08em; }
+/* edited by the author: said at rest; open for editing, the way back
+   stands in its place */
+.otk-sv__by { display: none; color: var(--otk-muted); }
+[data-set="you"] .otk-sv__by { display: inline; }
+.otk-sv__by > .otk-sv__verb--revert,
+[data-editing] .otk-sv__by > .otk-sv__edited { display: none; }
+[data-editing] .otk-sv__by > .otk-sv__verb--revert { display: inline; }
+
+/* verbs: typed and right-anchored. At rest only "edit" (on hover); open, save
+   and cancel. */
+.otk-sv__verbs { margin-left: auto; flex: none; display: flex; align-items: baseline; gap: 14px; font-family: var(--otk-font-mono); font-size: var(--otk-size-label); letter-spacing: 0.06em; text-transform: uppercase; }
+/* a verb is a button, which keeps neither the case nor the tracking of the
+   row it stands in unless told to */
+.otk-sv__verb { color: var(--otk-faint); letter-spacing: inherit; text-transform: inherit; }
+.otk-sv__verb:hover { color: var(--otk-ink); }
+.otk-sv__verb--save { color: var(--otk-accent-ink); }
+.otk-sv__verb--edit { visibility: hidden; }
+[data-sv-edit]:hover .otk-sv__verb--edit, [data-sv-edit]:focus-within .otk-sv__verb--edit { visibility: visible; }
+.otk-sv__verb--save, .otk-sv__verb--cancel { display: none; }
+[data-editing] .otk-sv__verb--edit { display: none; }
+[data-editing] .otk-sv__verb--save, [data-editing] .otk-sv__verb--cancel { display: inline; }
+@media (hover: none) { .otk-sv__verb--edit { visibility: visible; } }
+
+/* editing: one verb opens every value in its unit. Open values take the
+   lighter ground as a spread shadow, so not one word shifts — no rule, no
+   underline; the ground is the only sign. */
+.otk-sv .otk-editable[contenteditable="false"] { cursor: default; }
+.otk-sv .otk-editable, .otk-sv .otk-editable:focus { border-bottom-color: transparent; }
+.otk-sv [data-editing] .otk-editable,
+.otk-sv [data-editing] .otk-editable:focus { margin: 0; padding: 0; outline: none; background: var(--otk-edit-bg); box-shadow: 0 0 0 5px var(--otk-edit-bg); }
+.otk-sv__value:empty::before { content: attr(data-empty); font-style: italic; color: var(--otk-faint); }
+
+/* who is in the scene: a face, the name, the trackers. The supervisor brings
+   people in; the reader can only take someone out, and the line left behind
+   offers the way back. */
+.otk-sv__cast { display: flex; flex-direction: column; }
+.otk-sv__char { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 14px; row-gap: 6px; align-items: start; padding: 11px 0 12px; border-top: var(--otk-hair) dotted var(--otk-line); }
+.otk-sv__cast > .otk-sv__char:first-child { padding-top: 0; border-top: 0; }
+.otk-sv__face { grid-column: 1; grid-row: 1 / span 2; width: 52px; }
+.otk-sv__charhead, .otk-sv__facts { grid-column: 2; }
+.otk-sv__charhead { display: flex; align-items: baseline; gap: 9px; min-height: 22px; min-width: 0; }
+.otk-sv__name { font-family: var(--otk-font-display); font-size: var(--otk-size-note); font-weight: 600; color: var(--otk-ink); }
+/* a character's trackers: the name and the value each as wide as it reads in
+   full where both fit; where they do not, the room is shared evenly — the one
+   needing less than half keeps its width — the name cut, the value wrapped.
+   Both columns grow from nothing, equally, each stopping at its content (the
+   grid's own sizing), and are never stretched past it */
+.otk-sv__facts { margin: 0; display: grid; grid-template-columns: auto auto; justify-content: start; gap: 5px 12px; align-items: baseline; }
+.otk-sv__fact { display: contents; }
+.otk-sv__facts dt { font-family: var(--otk-font-mono); font-size: var(--otk-size-label); letter-spacing: 0.1em; text-transform: uppercase; color: var(--otk-faint); }
+.otk-sv__facts dd { margin: 0; min-width: 0; }
+.otk-sv__facts .otk-sv__by { font-family: var(--otk-font-mono); font-size: var(--otk-size-tag); letter-spacing: var(--otk-track-foot); text-transform: uppercase; }
+.otk-sv__facts [data-set="you"] .otk-sv__by { display: block; }
+
+/* -- full, unfolding: the sheet opens out of the line's rule both ways, over
+      the line itself and down over the transcript to the composer -- */
+.otk-svwrap { position: relative; z-index: 4; flex: none; }
+.otk-svwrap .otk-svhead { position: relative; }
+
+/* the pull: a tab hanging from the rule. Closed it hangs from the short line and
+   points down; open it hangs from the foot of the full state and points up. */
+.otk-svpull { position: absolute; left: 50%; bottom: -8px; translate: -50% 0; z-index: 1; display: flex; align-items: center; justify-content: center; width: 44px; height: 16px; background: var(--otk-paper); border: var(--otk-hair) solid var(--otk-line); color: var(--otk-faint); }
+/* a single chevron, the one the tool call uses for show and hide */
+.otk-svpull__mark { display: block; width: 11px; height: 11px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.otk-svpull:hover, .otk-svhead__text:hover ~ .otk-svpull { color: var(--otk-ink); border-color: var(--otk-ink); }
+.otk-svpull--up .otk-svpull__mark { transform: rotate(180deg); }
+/* open, a pull on each edge: the foot's points up, the top's points down —
+   each the way its edge moves when the sheet folds back into the rule */
+.otk-svpull--top { top: -8px; bottom: auto; }
+.otk-svwrap[data-sv-drop="true"] .otk-svhead > .otk-svpull { display: none; }
+
+/* the full state: the page's paper laid over the line and the story under it,
+   so the scene is never shown twice; the story stays where it is underneath */
+.otk-svdrop { display: none; position: absolute; left: 0; right: 0; top: 0; z-index: 2; background: var(--otk-paper); border-bottom: var(--otk-hair) solid var(--otk-line); box-shadow: var(--otk-shadow-slip); }
+/* it opens out of the line's rule both ways — the foot (rule, shadow, pull)
+   travels down while the top edge rises over the line — and folds back into
+   the rule. The app sets data-sv-drop="closing" while it folds, then "false". */
+.otk-svwrap[data-sv-drop="true"] .otk-svdrop { display: block; }
+.otk-svwrap[data-sv-drop="closing"] .otk-svdrop { display: block; pointer-events: none; }
+.otk-svwrap[data-sv-drop="closing"] .otk-svhead > .otk-svpull { display: none; }
+.otk-svdrop[data-moving] .otk-svdrop__scroll { overflow: hidden; }
+/* the pulls ride both edges from the first frame */
+.otk-svwrap[data-sv-drop="true"] .otk-svdrop__scroll > * { animation: otk-svdrop-rise 260ms 60ms ease-out backwards; }
+@keyframes otk-svdrop-rise { from { opacity: 0; transform: translateY(-6px); } }
+.otk-svdrop__scroll { container-type: inline-size; max-height: var(--otk-svdrop-max, calc(100dvh - 300px)); overflow-y: auto; scrollbar-gutter: stable; padding: 0 calc(var(--otk-page-pad) - var(--otk-scrollbar-w)) 0 var(--otk-page-pad); }
+/* the foot's air lives on the content, so the sheet can close to nothing */
+.otk-svdrop__scroll > .otk-sv { padding-bottom: 30px; }
+/* as tall as what it holds, and at most down to the composer, leaving below
+   it the same space the running head leaves above; the app sets
+   --otk-svdrop-max from the page */
+/* the title, in every slip's voice, and air above the first section heads */
+.otk-svdrop__head { display: flex; align-items: baseline; gap: 14px; padding: 20px 0 16px; }
+/* the way to what the supervisor tracks: a typed link at the head's right */
+.otk-svdrop__head .otk-margin__link { margin-left: auto; }
+.otk-svdrop .otk-sv__sec--scene, .otk-svdrop .otk-sv__sec--cast { padding-top: 6px; }
+
+/* the page's measure has room for two columns: where and the world on the
+   left, who is here on the right */
+@container (min-width: 600px) {
+  .otk-svdrop .otk-sv__body { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-rows: auto 1fr; column-gap: 40px; row-gap: 18px; align-items: start; }
+  .otk-svdrop .otk-sv__sec--scene { grid-column: 1; grid-row: 1; }
+  .otk-svdrop .otk-sv__sec--world { grid-column: 1; grid-row: 2; }
+  .otk-svdrop .otk-sv__sec--cast  { grid-column: 2; grid-row: 1 / span 2; }
+}
+
+/* =============================================================================
+   MODELS — the picker: the roles across the top, each naming the model it is
+   set to; the providers, the models of the pressed role's kind from the one
+   picked — or a search across every provider — and the model's detail. The
+   last role, Settings, puts every provider's url and key where the models
+   were. Its narrow layouts are its own: the detail a page over the lists, and
+   on a phone a provider's models a page after the providers.
+   ========================================================================== */
+
+/* -- the roles as slim underlined tabs, like Premise · Messages · Scenes ·
+      Cast. Each names its role, its model and the model's provider; the band
+      and the rules above and below set them apart from the lists they switch. -- */
+.otk-panel__body--models > .otk-inuse { grid-column: 1 / -1; display: flex; align-items: flex-end; gap: 34px; padding: 0 26px; overflow-x: auto; scrollbar-width: none; background: var(--otk-band); border-top: var(--otk-hair) solid var(--otk-line); border-bottom: var(--otk-hair) solid var(--otk-line); }
+.otk-inuse__role { display: flex; align-items: baseline; gap: 9px; flex: none; padding: 11px 0 10px; margin-bottom: -1px; white-space: nowrap; border-bottom: var(--otk-mark) solid transparent; text-align: left; }
+.otk-inuse__role[aria-pressed="true"] { border-bottom-color: var(--otk-accent); }
+.otk-inuse__who { font-family: var(--otk-font-display); font-size: 16px; font-weight: 600; letter-spacing: -0.01em; text-transform: capitalize; color: var(--otk-muted); }
+.otk-inuse__model { font-family: var(--otk-font-mono); font-size: var(--otk-size-mono-sm); color: var(--otk-faint); }
+.otk-inuse__prov { font-family: var(--otk-font-mono); font-size: var(--otk-size-small); color: var(--otk-faint); }
+.otk-inuse__role[aria-pressed="true"] .otk-inuse__who, .otk-inuse__role:hover .otk-inuse__who { color: var(--otk-ink); }
+.otk-inuse__role[aria-pressed="true"] .otk-inuse__model { color: var(--otk-muted); }
+.otk-inuse__role--settings { margin-left: auto; }
+
+/* -- providers: a list that can run to dozens -- */
+.otk-provs { background: var(--otk-band); }
+.otk-prov { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 52px; padding: 6px 18px; border-left: var(--otk-mark) solid transparent; border-bottom: var(--otk-hair) solid var(--otk-line-soft); text-align: left; }
+.otk-prov[aria-selected="true"] { border-left-color: var(--otk-accent); background: var(--otk-paper); }
+.otk-prov__text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.otk-prov__name { font-family: var(--otk-font-display); font-size: 15px; font-weight: 700; color: var(--otk-ink); }
+.otk-prov__sub { font-family: var(--otk-font-mono); font-size: var(--otk-size-label); color: var(--otk-faint); }
+.otk-prov__count { order: 2; min-width: 20px; text-align: right; font-family: var(--otk-font-mono); font-size: var(--otk-size-small); color: var(--otk-faint); font-variant-numeric: tabular-nums; }
+.otk-dot--load { background: var(--otk-accent); animation: otk-blink 1.1s steps(1, end) infinite; }
+.otk-prov:has(.otk-dot--off) .otk-prov__name { color: var(--otk-muted); }
+
+/* -- the models column: browse one provider, or search all -- */
+.otk-models .otk-row { padding-left: 18px; }
+/* a count column fits its content: "128K" and "en + 98" both stay on one line */
+.otk-models .otk-row__num--count { white-space: nowrap; }
+.otk-hits__head { display: flex; align-items: center; gap: 10px; padding: 18px 18px 7px; border-bottom: var(--otk-hair) solid var(--otk-ink); }
+.otk-hits__head:first-child { padding-top: 8px; }
+.otk-hits__name { font-family: var(--otk-font-display); font-size: 15px; font-weight: 800; color: var(--otk-ink); }
+.otk-hits__count { margin-left: auto; font-family: var(--otk-font-mono); font-size: var(--otk-size-small); color: var(--otk-faint); }
+.otk-still { display: flex; align-items: center; gap: 9px; padding: 11px 18px; border-top: var(--otk-hair) dashed var(--otk-line); font-family: var(--otk-font-mono); font-size: var(--otk-size-small); color: var(--otk-muted); }
+
+/* the detail's way back, there only where the detail is a page */
+.otk-detail__back { display: none; align-self: flex-start; margin-bottom: 12px; font-family: var(--otk-font-mono); font-size: var(--otk-size-mono-sm); color: var(--otk-accent-ink); }
+
+/* -- Settings: the same provider list on the left; every provider's settings
+      as one scrolling list where the models were, each a name over an ink rule
+      and its values edited in place -- */
+.otk-panel__body--models[data-kind="settings"] > .otk-models,
+.otk-panel__body--models[data-kind="settings"] .otk-prov__count { display: none; }
+.otk-panel__body--models[data-kind="settings"] > [data-settings]:not([hidden]) { display: flex; grid-column: 2 / -1; position: static; padding: 0; }
+.otk-psets { flex: 1 1 auto; min-height: 0; overflow-y: auto; scrollbar-gutter: stable; padding: 6px 30px 40vh; scroll-behavior: smooth; }
+.otk-psets .otk-pset { display: flex; flex-direction: column; max-width: 600px; padding: 26px 0 6px; }
+.otk-psets .otk-pset__head { display: flex; align-items: baseline; gap: 12px; padding-bottom: 10px; border-bottom: var(--otk-hair) solid var(--otk-ink); }
+.otk-psets .otk-pset__name { font-family: var(--otk-font-display); font-size: 18px; font-weight: 700; color: var(--otk-ink); }
+.otk-psets .otk-pset__status { margin-left: auto; display: inline-flex; align-items: center; gap: 7px; font-family: var(--otk-font-mono); font-size: 13px; color: var(--otk-muted); }
+.otk-psets .otk-pset__row { display: grid; grid-template-columns: 90px minmax(0, 1fr); align-items: center; gap: 12px; padding: 4px 0; border-bottom: var(--otk-hair) solid var(--otk-line-soft); cursor: text; }
+.otk-psets .otk-pset__key { font-family: var(--otk-font-mono); font-size: 13px; color: var(--otk-muted); }
+/* the value is the field: plain text until clicked, the same box in both
+   states, so nothing moves */
+.otk-psets .otk-pset__val { width: 100%; min-width: 0; margin: 0; padding: 6px 8px; font-family: var(--otk-font-mono); font-size: 14px; color: var(--otk-body); background: transparent; border: 0; border-radius: 0; outline: none; text-overflow: ellipsis; }
+.otk-psets .otk-pset__val:focus { color: var(--otk-ink); }
+/* a cloud provider's url is its own: read, not changed */
+.otk-psets .otk-pset__val:disabled { color: var(--otk-faint); cursor: default; }
+.otk-psets .otk-pset__val--secret { letter-spacing: 0.12em; }
+.otk-psets .otk-pset__val::placeholder { font-family: var(--otk-font-prose); font-style: italic; font-size: 15px; letter-spacing: 0; color: var(--otk-faint); }
+.otk-psets .otk-pset__btns { display: flex; justify-content: flex-end; gap: 8px; padding-top: 14px; }
+
+/* a narrower window drops the detail column — a page over the lists, with a
+   way back — and the role tabs give way before Settings does: the provider
+   goes first, then the model shortens */
+@media (max-width: 1100px), (pointer: coarse) and (max-height: 540px) {
+  .otk-panel__body--models { grid-template-columns: 240px minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); overflow: hidden; }
+  .otk-panel__body--models > .otk-col { min-height: 0; overflow: hidden; }
+  .otk-panel__body--models .otk-col__scroll, .otk-panel__body--models .otk-detail__scroll { flex: 1 1 auto; overflow-y: auto; }
+  .otk-panel__body--models > .otk-detail { display: none; }
+  .otk-panel__body--models[data-detail-open] > .otk-detail:not([hidden]) { display: flex; position: absolute; inset: 0; z-index: 3; background: var(--otk-paper); overflow-y: auto; }
+  .otk-detail__back { display: inline-flex; min-height: 44px; align-items: center; }
+  .otk-panel__body--models > .otk-inuse { gap: 24px; overflow: hidden; }
+  .otk-inuse__role { display: grid; grid-template-columns: max-content minmax(0, max-content); grid-auto-flow: column; grid-auto-columns: max-content; column-gap: 9px; align-items: baseline; flex: 0 1 auto; min-width: auto; }
+  .otk-inuse__model { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .otk-inuse__prov { display: none; }
+}
+/* a phone stacks it: roles, then providers, then a provider's models as a
+   second page; Settings stands alone */
+@media (max-width: 720px), (pointer: coarse) and (max-height: 540px) {
+  .otk-panel__body--models { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto minmax(0, 1fr); }
+  .otk-inuse__model { display: none; }
+  /* the roles' words alone scroll sideways, as the tabs do, where they outrun
+     the screen: Settings is the last */
+  .otk-panel__body--models > .otk-inuse { overflow-x: auto; }
+  .otk-panel__body--models > .otk-inuse::-webkit-scrollbar { display: none; }
+  /* a model's tags go on a line of their own under its name, which keeps its
+     line with the figures and shortens only where it is long */
+  .otk-panel__body--models .otk-row__title { min-width: 0; }
+  .otk-panel__body--models .otk-row:has(> .otk-tag) { flex-wrap: wrap; row-gap: 3px; }
+  .otk-panel__body--models .otk-row:has(> .otk-tag)::after { content: ""; order: 1; flex-basis: 100%; }
+  .otk-panel__body--models .otk-row > .otk-tag { order: 2; margin-top: 0; }
+  .otk-panel__body--models .otk-row > .otk-row__lamp + .otk-row__title + .otk-tag { margin-left: calc(var(--otk-col-lamp) + 14px); }
+  .otk-panel__body--models[data-page="models"] > .otk-provs,
+  .otk-panel__body--models:not([data-page="models"]) > .otk-models:not([data-searching="true"]) { display: none; }
+  .otk-panel__body--models[data-kind="settings"] > .otk-provs { display: none; }
+  .otk-panel__body--models[data-kind="settings"] > [data-settings]:not([hidden]) { grid-column: 1; }
+  .otk-psets { padding: 4px 16px 40vh; }
+  .otk-psets .otk-pset__row { grid-template-columns: 70px minmax(0, 1fr); gap: 10px; }
+}
+
 /* =============================================================================
    ERRORS — one treatment for every window: its foot line takes the error.
    Nothing moves: the foot keeps its height, the reason replaces its usual
@@ -2646,15 +2887,14 @@ button.otk-ruler__cell:not(:disabled):hover .otk-ruler__mark { background: var(-
   .otk-panel__body { min-height: 0; overflow-y: auto; }
   /* a list-and-detail pane stacks with the desk's own mechanics turned on
      end: the list takes what it needs up to half the body and scrolls
-     beyond, its filter pinned under it; the detail takes the rest, its
-     verbs pinned at the foot. Laid out flat instead, a thousand hosted
-     models would put the picked one's "use for this story" a thousand rows
-     down. */
-  .otk-panel__body--split, .otk-panel__body--models { display: flex; flex-direction: column; overflow: hidden; }
-  .otk-panel__body--split > .otk-col, .otk-panel__body--models > .otk-col { flex: 0 1 auto; max-height: 50%; min-height: 0; overflow: hidden; border-right: 0; border-bottom: var(--otk-hair) solid var(--otk-line-soft); }
-  .otk-panel__body--split > .otk-detail, .otk-panel__body--models > .otk-detail { flex: 1 1 0; min-height: 0; overflow: hidden; }
-  .otk-panel__body--split .otk-col__scroll, .otk-panel__body--models .otk-col__scroll,
-  .otk-panel__body--split .otk-detail__scroll, .otk-panel__body--models .otk-detail__scroll { flex: 1 1 auto; overflow-y: auto; }
+     beyond; the detail takes the rest, its verbs pinned at the foot. Laid
+     out flat instead, a long list would put the picked row's verbs its
+     length down. The model picker lays itself out (MODELS). */
+  .otk-panel__body--split { display: flex; flex-direction: column; overflow: hidden; }
+  .otk-panel__body--split > .otk-col { flex: 0 1 auto; max-height: 50%; min-height: 0; overflow: hidden; border-right: 0; border-bottom: var(--otk-hair) solid var(--otk-line-soft); }
+  .otk-panel__body--split > .otk-detail { flex: 1 1 0; min-height: 0; overflow: hidden; }
+  .otk-panel__body--split .otk-col__scroll,
+  .otk-panel__body--split .otk-detail__scroll { flex: 1 1 auto; overflow-y: auto; }
   .otk-panel__body--dossier { flex-direction: column; overflow-x: visible; }
   /* the index rail dissolves into the column, its band carried by its
      head and list, so that the pass's block at its foot — the state, Import
@@ -2706,6 +2946,10 @@ button.otk-ruler__cell:not(:disabled):hover .otk-ruler__mark { background: var(-
   /* the story's name and count above the transcript cost a phone a line of
      story; the story browser still says both */
   .otk-runhead { display: none; }
+  /* the page lies flush under the bar, so the full state's top pull hangs
+     over the bar instead of being cut at the page's edge; the transcript
+     scrolls within itself, so nothing else leaves the page */
+  .otk-page { overflow: visible; }
 }
 @media print {
   .otk-spine, .otk-rail, .otk-composer, dialog { display: none !important; }

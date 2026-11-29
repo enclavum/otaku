@@ -38,8 +38,8 @@ under the graph state the edges ASCII cannot draw cleanly.
 
     backend: a frontend reaches it through the interface alone — `backend.api`
              and the resources' and schemas' modules (cli adds `backend.launch`);
-             inside, a resource folder per resource in the groups `app`, `codex`,
-             `story`; the services `errors` ◄ `app` ◄ `codex` ◄ `story`, then the
+             inside, a resource folder per resource in the groups `app`, `library`,
+             `story`; the services `errors` ◄ `app` ◄ `library` ◄ `story`, then the
              schemas, the resources, `api` ◄ `launch` — `docs/code_structure.md`,
              "The backend"
     sealing: store · logging ─► encryption — the DATA plane (one session cipher

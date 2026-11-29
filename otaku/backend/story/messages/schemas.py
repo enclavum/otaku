@@ -163,13 +163,13 @@ class AssistantReasoning(Schema):
 
 
 class AssistantToolCall(Schema):
-    """A piece of a tool call's inside, as it streams: the tool's name
-    and the text, never a fence; `closed` on the piece the closing
+    """A piece of a tool call's inside, as it streams: the tool's tag
+    (`Tool.tag`) and the text, never a fence; `closed` on the piece the closing
     fence ended; the tool's `label` and who acts on its call — "" and
     None for a tool this build does not have — and what a status row
     says while the call is made (`status`)."""
 
-    name: str
+    tag: str
     text: str
     closed: bool
     label: str

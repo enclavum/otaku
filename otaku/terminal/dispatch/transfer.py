@@ -17,7 +17,7 @@ from otaku.terminal.tty.render import last_turns
 def import_(chat: Chat, raw: str) -> None:
     """Resolve and read the file on THIS side (`@` stripped), then the
     import (`api.imports`); wait on the extraction pass showing the
-    worker's line, then echo the landing under the break rule — as deep
+    extractor agent's line, then echo the landing under the break rule — as deep
     in the scene as any other way in."""
     text = raw.strip().removeprefix("@")
     if not text:

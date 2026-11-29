@@ -214,7 +214,7 @@ class TestExtract:
     def test_a_tool_turn_is_invisible_to_the_pass(self, app: App) -> None:
         # A tool otaku ran left its result as a turn of its own — not the
         # scene: the analyst never sees it, and the numbering skips it.
-        app.api.stories.settings.update(app.ensure_story(), "allow_system_info", enabled=True)
+        app.api.stories.settings.update(app.ensure_story(), "system_info", enabled=True)
         call = "```otk-system-info\n```"
 
         def script(body: dict[str, Any]) -> str:
@@ -650,7 +650,7 @@ class TestFailedPass:
             def run(self, **kwargs: Any) -> None:
                 raise RuntimeError("boom")
 
-        monkeypatch.setattr("otaku.agents.Extractor", Exploding)
+        monkeypatch.setattr("otaku.agents.extractor.agent.ExtractorRun", Exploding)
         app.play("I enter the hall.")
         capsys.readouterr()
         app.play("/extract")
@@ -1090,6 +1090,7 @@ class TestCastDuringAPass:
         assert twin not in [c.id for c in app.store.characters.list(story_id)]
 
 
+@pytest.mark.usefixtures("shallow_warm_ups")
 class TestWarmUp:
     """The post-close prompt warm-up exists for a LOCAL server's prefix
     cache. A cloud provider has no per-session cache the request could
@@ -1124,7 +1125,10 @@ class TestWarmUp:
         app = launch(root, server, spec="llamacpp/test-model")
         try:
             app.api.stories.settings.update(
-                app.ensure_story(), "use_story_reminder", enabled=True, reminder_text="Rain."
+                app.ensure_story(),
+                "story_reminder",
+                enabled=True,
+                values={"reminder_text": "Rain."},
             )
             remembered(app)
             assert _warm_requests(app.server, within=5.0) == 1
@@ -1236,17 +1240,17 @@ class TestWarmUp:
 
 
 class TestCardLinks:
-    """A story's character linked to a codex card, or unlinked — nothing
+    """A story's character linked to a library card, or unlinked — nothing
     else on either changes — and the link a merge keeps."""
 
     def test_a_character_is_linked_and_unlinked(self, app: App) -> None:
         story = app.ensure_story()
         character = app.store.characters.add(story, "Mira", description="mine")
-        card = app.api.cards.create(name="Mira of the codex", description="the codex's").value
+        card = app.api.cards.create(name="Mira of the library", description="the library's").value
         linked = app.api.stories.characters.update(story, character, card_id=card.id).value
         assert (linked.card_id, linked.card_name, linked.description) == (
             card.id,
-            "Mira of the codex",
+            "Mira of the library",
             "mine",
         )
         assert app.api.cards.get(card.id).stories[0].character_id == character

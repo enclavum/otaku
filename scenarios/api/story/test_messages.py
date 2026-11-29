@@ -46,7 +46,7 @@ from otaku.backend.story.stories.schemas import Story
 from otaku.context.assembler import JoinType, estimate_tokens
 from otaku.settings import models as models_file
 from otaku.store.schema import Message
-from otaku.terminal.commands import SHORTCUTS
+from otaku.terminal.commands import FULL_SCREEN, SHORTCUTS
 from otaku.terminal.prompt.lines import Carry, LineAssembler
 from otaku.terminal.prompt.session import build_prompt
 from otaku.terminal.tty import render
@@ -68,7 +68,9 @@ class TestCorrection:
 
     def test_a_canvas_rows_paragraph_break_stays_through_an_edit(self, app: App) -> None:
         app.play("I enter the hall.")
-        app.api.stories.settings.update(app.ensure_story(), "layout", layout=Layout.CANVAS)
+        app.api.stories.settings.update(
+            app.ensure_story(), "layout", values={"layout": Layout.CANVAS}
+        )
         app.play("\n\nIt rained.")
         line = next(m for m in app.messages if "rained" in m.body)
         assert line.body == "\n\nIt rained."
@@ -942,14 +944,14 @@ class TestToolCalls:
         calls = [event for event in events if isinstance(event, AssistantToolCall)]
         assert (prose, "".join(call.text for call in calls)) == ("The hall glows.", "a plan")
         assert all("```" not in e.text for e in events if isinstance(e, AssistantText))
-        assert {call.name for call in calls} == {"note"}
+        assert {call.tag for call in calls} == {"note"}
         assert app.messages[-1].body == "```otk-note\na plan\n```\nThe hall glows."
 
     def test_nothing_of_a_tool_rides_the_request(self, app: App) -> None:
         # otaku owns the convention: no `tools` field, and the stops are
         # the reader's own, the tool on or off.
         app.play('/set parameter stop "The End"')
-        app.api.stories.settings.update(app.ensure_story(), "allow_questions", enabled=True)
+        app.api.stories.settings.update(app.ensure_story(), "questions", enabled=True)
         app.play("I enter the hall.")
         request = app.server.requests[-1]
         assert request["stop"] == ["The End"] and "tools" not in request
@@ -958,7 +960,7 @@ class TestToolCalls:
         # The stream is cut at the closing fence: what the model went on
         # to say never streams and is not kept — and the request is in
         # /usage with the time it took, as a cut request is.
-        app.api.stories.settings.update(app.ensure_story(), "allow_questions", enabled=True)
+        app.api.stories.settings.update(app.ensure_story(), "questions", enabled=True)
         app.server.script = lambda body: self.ASKED + "\n\nShe goes in anyway."
         app.server.chunk_delay = 0.03  # long enough to be a time the usage rounds to
         events = list(
@@ -973,14 +975,14 @@ class TestToolCalls:
         assert chat.requests == 1 and chat.seconds > 0
 
     def test_the_cut_call_is_closed_where_the_model_opened_another(self, app: App) -> None:
-        app.api.stories.settings.update(app.ensure_story(), "allow_questions", enabled=True)
+        app.api.stories.settings.update(app.ensure_story(), "questions", enabled=True)
         app.server.script = lambda body: "```otk-question\nGo in?\n1. Yes\n```otk-note\nlater\n```"
         app.server.chunk_size = 1000  # one delta for the whole reply: the cut is the parser's
         app.play("I enter the hall.")
         assert app.messages[-1].body == "```otk-question\nGo in?\n1. Yes\n```"
 
     def test_a_call_left_open_by_a_cut_reply_stays_open(self, app: App) -> None:
-        app.api.stories.settings.update(app.ensure_story(), "allow_questions", enabled=True)
+        app.api.stories.settings.update(app.ensure_story(), "questions", enabled=True)
         app.server.script = lambda body: "```otk-question\nGo in?"
         app.server.finish = "length"
         app.play("I enter the hall.")
@@ -999,7 +1001,7 @@ class TestToolCalls:
             {"kind": "prose", "text": "The door creaks."},
             {
                 "kind": "tool_call",
-                "tool": "question",
+                "tag": "question",
                 "label": "Questions",
                 "actor": "user",
                 "text": "Go in?\n1. Yes\n2. No",
@@ -1009,7 +1011,7 @@ class TestToolCalls:
         ]
 
     def test_a_call_of_a_tool_that_is_on_goes_back_on_the_wire_as_written(self, app: App) -> None:
-        app.api.stories.settings.update(app.ensure_story(), "allow_assistant_notes", enabled=True)
+        app.api.stories.settings.update(app.ensure_story(), "notes", enabled=True)
         app.server.script = lambda body: "The hall glows.\n\n```otk-note\na plan\n```"
         app.play("I enter the hall.")
         app.play("I look around.")
@@ -1045,7 +1047,7 @@ class TestCallsOnScreen:
     ASKED = "The door creaks.\n```otk-question\nGo in?\n1. Yes\n2. No\n```"
 
     def test_a_question_streams_as_the_question_alone(self, app: App, capsys) -> None:
-        app.api.stories.settings.update(app.ensure_story(), "allow_questions", enabled=True)
+        app.api.stories.settings.update(app.ensure_story(), "questions", enabled=True)
         app.server.script = lambda body: self.ASKED
         app.play("I enter the hall.")
         out = capsys.readouterr().out
@@ -1053,13 +1055,13 @@ class TestCallsOnScreen:
         assert "1. Yes" not in out and "```" not in out  # the answers are the prompt's menu
 
     def test_a_note_is_dim_while_displayed_and_gone_otherwise(self, app: App, capsys) -> None:
-        app.api.stories.settings.update(app.ensure_story(), "allow_assistant_notes", enabled=True)
+        app.api.stories.settings.update(app.ensure_story(), "notes", enabled=True)
         app.server.script = lambda body: self.NOTED
         app.play("I enter the hall.")
         out = capsys.readouterr().out
         assert "The door creaks.\n\n\x1b[2m│ Keep the key in play.\x1b[22m\n\nIt opens." in out
         app.api.stories.settings.update(
-            app.ensure_story(), "allow_assistant_notes", display_notes=False
+            app.ensure_story(), "notes", values={"display_notes": False}
         )
         app.play("Again.")
         out = capsys.readouterr().out
@@ -1067,8 +1069,8 @@ class TestCallsOnScreen:
         assert "Keep the key" not in out and "The door creaks.\n\nIt opens." in out
 
     def test_the_stream_draws_what_the_echo_draws(self, app: App, capsys) -> None:
-        app.api.stories.settings.update(app.ensure_story(), "allow_assistant_notes", enabled=True)
-        app.api.stories.settings.update(app.ensure_story(), "allow_questions", enabled=True)
+        app.api.stories.settings.update(app.ensure_story(), "notes", enabled=True)
+        app.api.stories.settings.update(app.ensure_story(), "questions", enabled=True)
         app.server.chunk_size = 2  # every fence split, every newline its own piece
         for body in (self.NOTED, self.ASKED):
             app.server.script = lambda _line, body=body: body
@@ -1155,7 +1157,7 @@ class TestAnswerMenu:
         assert typed(app, ENTER, "x", ENTER) == "x"
 
     def ask(self, app: App) -> None:
-        app.api.stories.settings.update(app.ensure_story(), "allow_questions", enabled=True)
+        app.api.stories.settings.update(app.ensure_story(), "questions", enabled=True)
         app.server.script = lambda body: self.ASKED
         app.play("I enter the hall.")
 
@@ -1382,14 +1384,6 @@ class TestTheCanvasOverTheChatWire:
         finally:
             app.close()
 
-    def test_the_warm_up_rebuilds_the_prefix_the_turn_sends(self, app: App) -> None:
-        _layout(app, Layout.CANVAS)
-        _emulating(app)
-        app.play("One.")
-        turn = [i.owner for i in story_request.assemble(app.backend, app.story_id, None).injections]
-        job = [i.owner for i in story_request.build_job(app.backend, app.story_id).injections]
-        assert turn == job == ["emulate_text_completion"]
-
     def test_a_reply_goes_on_in_the_paragraph_it_follows(self, app: App) -> None:
         _layout(app, Layout.CANVAS)
         app.server.script = lambda body: " the bus. It was late."
@@ -1508,7 +1502,7 @@ class TestToolsOtakuRuns:
         paths.prompts_file.write_text('tool_framing = "<<{tool}: {body}>>"\n', encoding="utf-8")
         app = launch(root, server)
         try:
-            app.api.stories.settings.update(app.ensure_story(), "allow_system_info", enabled=True)
+            app.api.stories.settings.update(app.ensure_story(), "system_info", enabled=True)
             app.server.script = _after_the_tool("It is late.", first=self.CALL)
             events = list(
                 app.api.stories.messages.create(
@@ -1539,7 +1533,7 @@ class TestToolsOtakuRuns:
             app.close()
 
     def test_the_loop_stops_after_three_rounds_the_last_result_not_asked_about(self, app) -> None:
-        app.api.stories.settings.update(app.ensure_story(), "allow_system_info", enabled=True)
+        app.api.stories.settings.update(app.ensure_story(), "system_info", enabled=True)
         app.server.script = lambda body: self.CALL
         app.play("What time is it?")
         rows = app.messages
@@ -1548,7 +1542,7 @@ class TestToolsOtakuRuns:
         assert len(asked) == 4
 
     def test_undo_and_regenerate_take_a_reply_with_its_tool_chain_as_one_unit(self, app) -> None:
-        app.api.stories.settings.update(app.ensure_story(), "allow_system_info", enabled=True)
+        app.api.stories.settings.update(app.ensure_story(), "system_info", enabled=True)
         app.server.script = _after_the_tool("It is late.", first=self.CALL)
         app.play("What time is it?")
         assert [m.role for m in app.messages] == ["user", "assistant", "tool", "assistant"]
@@ -1561,13 +1555,12 @@ class TestToolsOtakuRuns:
         assert app.messages == []
 
     def test_a_tool_turn_counts_as_none_of_the_readers_messages(self, app: App) -> None:
-        app.api.stories.settings.update(app.ensure_story(), "allow_system_info", enabled=True)
+        app.api.stories.settings.update(app.ensure_story(), "system_info", enabled=True)
         app.api.stories.settings.update(
             app.ensure_story(),
-            "use_story_reminder",
+            "story_reminder",
             enabled=True,
-            position=InjectionPosition(1),
-            reminder_text="Rain.",
+            values={"position": InjectionPosition(1), "reminder_text": "Rain."},
         )
         app.server.script = _after_the_tool("It is late.", first=self.CALL)
         app.play("What time is it?")
@@ -1579,7 +1572,7 @@ class TestToolsOtakuRuns:
         assert "Rain." not in second[-1]
 
     def test_web_search_without_a_key_answers_the_sentence(self, app: App) -> None:
-        app.api.stories.settings.update(app.ensure_story(), "allow_web_search", enabled=True)
+        app.api.stories.settings.update(app.ensure_story(), "web_search", enabled=True)
         call = "```otk-web-search\ntide tables\n```"
         app.server.script = _after_the_tool("Nothing to find.", first=call, marker="Web search")
         app.play("Look it up.")
@@ -1687,7 +1680,7 @@ def _story(app: App) -> Story:
 
 def _layout(app: App, layout: Layout) -> None:
     """The chat's story read in `layout`, as either frontend sets it."""
-    app.api.stories.settings.update(app.ensure_story(), "layout", layout=layout)
+    app.api.stories.settings.update(app.ensure_story(), "layout", values={"layout": layout})
 
 
 def _emulating(app: App) -> None:
@@ -1779,6 +1772,7 @@ class Prompting:
                 story=lambda: chat.story_id,
                 can_attach=lambda: chat.can_attach,
                 shortcuts=SHORTCUTS,
+                full_screen=FULL_SCREEN,
                 status_line=chat.status_line,
             )
             answers.top_row = top_row

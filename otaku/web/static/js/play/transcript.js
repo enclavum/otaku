@@ -958,7 +958,15 @@ const isOneText = () => transcript.dataset.transcript === "canvas";
     and in the chat; the manuscript sets them apart. */
 const drawnAlike = () => isOneText() || transcript.dataset.transcript === "chat";
 
-function drawTurn(turn, position, { posed = false } = {}) {
+function drawTurn(turn, position, options) {
+  // the message it draws, once stored: where the state line reads the
+  // story's state at (`state.js`)
+  const drawn = drawnTurn(turn, position, options);
+  if (turn.id != null) drawn.dataset.message = turn.id;
+  return drawn;
+}
+
+function drawnTurn(turn, position, { posed = false } = {}) {
   // How the turn joins the one before it — the backend's join rule
   // (`join_type`), drawn by the canvas: inline after one space, or a
   // paragraph.
@@ -1127,15 +1135,15 @@ function storedCall(segments, posed) {
      LAST one, wherever the model's asides left it, which the live
      panel draws; each, questions and notes, while the reader is shown
      its tool (`displayTools`). A tool with no drawing leaves no trace. */
-  const pending = posed ? segments.findLastIndex((segment) => segment.tool === "question") : -1;
+  const pending = posed ? segments.findLastIndex((segment) => segment.tag === "question") : -1;
   return (segment, i) => {
-    if (segment.tool === "question") {
+    if (segment.tag === "question") {
       return !shownTools.has("question") || i === pending ? null : pastAsk(segment);
     }
     // a call otaku runs — the search's query — is the model's, not the
     // story's: nothing drawn; its result follows as a turn of its own
     if (segment.actor === "system") return null;
-    if (!shownTools.has(segment.tool)) return null;
+    if (!shownTools.has(segment.tag)) return null;
     return notesBlock(segment.text);
   };
 }
@@ -1881,19 +1889,19 @@ const DRAW = {
     // the backend's sentence for the call, as the terminal's status row says it
     sayDoing(turn, happened.status, { call: true });
     let call = turn.pieces.at(-1);
-    if (call?.kind !== "tool_call" || call.tool !== happened.tool || call.closed) {
+    if (call?.kind !== "tool_call" || call.tag !== happened.tag || call.closed) {
       // a question never takes a notes box: it is the live panel's
       const box =
-        happened.tool !== "question" && shownTools.has(happened.tool)
+        happened.tag !== "question" && shownTools.has(happened.tag)
           ? notesBlock("")
           : null;
-      call = { kind: "tool_call", tool: happened.tool, text: "", closed: false, box };
+      call = { kind: "tool_call", tag: happened.tag, text: "", closed: false, box };
       turn.pieces.push(call);
     }
     call.text += happened.text;
     call.closed = happened.closed;
     if (call.box) hint(call.box, call.text.trim());
-    if (happened.tool === "question" && shownTools.has("question")) streamAsk(turn, call);
+    if (happened.tag === "question" && shownTools.has("question")) streamAsk(turn, call);
     streamed(turn);
   },
   assistant_message(turn, happened) {
@@ -2042,6 +2050,9 @@ function endTurn(turn) {
         : null);
     if (landed) {
       turn.block.replaceWith(replyReader(landed, { posed: Boolean(turn.call) }));
+      // the stored row's id, as a turn drawn from the store carries it
+      // (`drawTurn`): the state panel reads the reply's state by it
+      if (turn.reply?.id != null) turn.article.dataset.message = turn.reply.id;
       dropCap(turn.article);
     } else turn.block.remove();
     // a reply that never arrived leaves no empty block behind

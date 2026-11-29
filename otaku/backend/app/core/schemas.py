@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
+
+from otaku.agents.runner import AgentStatus
 from otaku.backend.base import Schema
 from otaku.providers import ModelCapabilities
 from otaku.settings.state import ModelRole
@@ -11,15 +14,23 @@ class AppInfo(Schema):
     """otaku as it runs: its version, what the launch had to say, the
     model in use (None for none), the model each role asks — a role
     with none absent: extraction with neither its own nor a model in
-    use, dictation without one saved — and whether what is typed or said leaves
-    this machine: the model in use, idle extraction's or dictation's on
-    a hosted catalog."""
+    use, dictation and decisions without one saved — and whether what is
+    typed or said leaves this machine: the model in use, idle
+    extraction's, dictation's or the one decisions ask on a hosted
+    catalog."""
 
     version: str
     launch_facts: LaunchFacts
     model: ModelInUse | None
     models: dict[ModelRole, ListedModel]
     on_cloud: bool
+
+
+class AppStatus(Schema):
+    """What the app is doing in the background: each agent as it stands,
+    by its name (`extractor`, `supervisor`, `warm-up`) — one snapshot."""
+
+    agents: Mapping[str, AgentStatus]
 
 
 class LaunchFacts(Schema):

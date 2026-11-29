@@ -29,7 +29,9 @@ from otaku.backend.story.lore.resources import (
 from otaku.backend.story.messages import services as domain_messages
 from otaku.backend.story.messages.resources import MessagesResource
 from otaku.backend.story.messages.schemas import PlayEvent, as_events
+from otaku.backend.story.settings import services as domain_settings
 from otaku.backend.story.settings.resources import StorySettingsResource
+from otaku.backend.story.state.resources import ReviewResource, StoryStateResource
 from otaku.backend.story.stories import services as domain_stories
 from otaku.backend.story.stories.schemas import Question, Story, StorySummary
 from otaku.backend.story.stories.services import (
@@ -59,6 +61,8 @@ class StoriesResource(Resource):
         self.cards = StoryCardsResource(app)
         self.export = ExportResource(app)
         self.context = ContextResource(app)
+        self.state = StoryStateResource(app)
+        self.review = ReviewResource(app)
 
     def list(self, *, query: str = "") -> list[StorySummary]:
         """Every story, most recently played first — or the ones `query`
@@ -83,13 +87,13 @@ class StoriesResource(Resource):
     ) -> Changed[Story]:
         """A brand-new story, made AT ONCE — it is in the browser and
         carries its title before its first turn, not after. `title` and
-        `premise` are optional, the premise taken verbatim. Given codex
+        `premise` are optional, the premise taken verbatim. Given library
         cards (`card_ids`, in pick order), it starts with them: a card row
         and a character each, linked to its card, then the greeting of
         the first card that has one — `card_pictures` the cards whose
         portrait rides their row, `persona` what their `{{user}}` binds
         to; an untitled one is named for them. Raises Refused for a card the
-        codex does not hold, one picked twice, and two of one name —
+        library does not hold, one picked twice, and two of one name —
         nothing made."""
         story_id, said = domain_stories.create_story(
             self._app,
@@ -253,8 +257,9 @@ def _story(app: App, record: StoryRecord) -> Story:
         layout=layout,
         mode=layout.mode,
         next_join=domain_messages.next_join(record.newest, layout),
-        completion_type=facts.completion_type(layout),
-        can_attach=facts.can_attach(layout),
+        completion_type=layout.completion_type(facts.can_complete_text),
+        can_attach=domain_settings.can_attach(facts, layout),
+        is_on_cloud=domain_settings.is_on_cloud(app, record.story.id, facts),
         question=Question(asked.text, asked.question, asked.options) if asked else None,
         shown_tools=record.shown_tools,
         can_revert=record.can_revert,
