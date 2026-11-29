@@ -12,7 +12,7 @@ from pathlib import Path
 
 from otaku import envvars
 
-__version__ = "0.11.0"
+__version__ = "0.12.0"
 
 # otaku's home folder in the reader's own, and a git checkout's, beside its code.
 _DEFAULT_HOME_FOLDER = "~/.otaku"

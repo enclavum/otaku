@@ -1888,7 +1888,7 @@ class TestWarmUpAtATurnsEnd:
         set_config_provider(root, server, name="llamacpp")
         app = launch(root, server, spec="llamacpp/test-model")
         try:
-            story = remembered(app)  # a scene closed right up to the last message
+            story = remembered_settled(app)  # a scene closed right up to the last message
             wait_until(lambda: len(warm_ups_finished(app, story)) == 1)  # the pass's own
             app.play("We continue.")
             wait_until(lambda: len(warm_ups_finished(app, story)) == 2)
@@ -1912,7 +1912,7 @@ class TestWarmUpAtATurnsEnd:
         set_config_provider(root, server, name="llamacpp")
         app = launch(root, server, spec="llamacpp/test-model")
         try:
-            story = remembered(app)
+            story = remembered_settled(app)
             wait_until(lambda: len(warm_ups_finished(app, story)) == 1)  # the pass's own
             app.play("We continue.")
             wait_until(lambda: len(warm_ups_finished(app, story)) == 2)
@@ -1934,7 +1934,7 @@ class TestWarmUpAtATurnsEnd:
         app = launch(root, server, spec="llamacpp/test-model")
         try:
             supervised(app)
-            story = remembered(app)
+            story = remembered_settled(app)
             wait_until(lambda: len(warm_ups_finished(app, story)) == 1)
             app.play("We continue.")
             wait_until(lambda: len(warm_ups_finished(app, story)) == 2)
@@ -1952,7 +1952,7 @@ class TestWarmUpAtATurnsEnd:
         set_config_provider(root, server, name="llamacpp")
         app = launch(root, server, spec="llamacpp/test-model")
         try:
-            story = remembered(app)
+            story = remembered_settled(app)
             wait_until(lambda: len(warm_ups_finished(app, story)) == 1)  # the pass's own
             app.api.stories.settings.update(story, "supervisor", enabled=False)
             reviews = len(supervisor_calls(server))
@@ -2070,6 +2070,7 @@ class TestWarmUpAfterAPass:
         try:
             for i in range(3):
                 app.play(f"Turn number {i}.")
+            wait_until(lambda: review_ended(app))  # its warm-up the only one after the pass
             server.script = garbled_analysis
             app.play("/extract")  # the pass fails on what it cannot read
             story = app.story_id
@@ -2361,9 +2362,10 @@ def summarized(server: scripted.ModelServer, tmp_path: Path) -> tuple[App, int]:
     set_config(root, head_messages=1, min_tail_messages=2)
     set_config_provider(root, server, name="llamacpp")
     app = launch(root, server, spec="llamacpp/test-model")
+    # off from the start: a review running after the pass would warm it again
+    app.api.stories.settings.update(app.ensure_story(), "supervisor", enabled=False)
     story = remembered(app)
     wait_until(lambda: len(warm_ups_finished(app, story)) == 1)  # the pass's own
-    app.api.stories.settings.update(story, "supervisor", enabled=False)
     app.play("We continue.")
     wait_until(lambda: len(warm_ups_finished(app, story)) == 2)
     return app, story
@@ -2566,13 +2568,37 @@ def ids(app: App) -> list[int]:
 def wait_for_state(
     app: App, message_id: int, *, until: Callable[[Any], bool] = lambda found: True
 ) -> Any:
+    """The state stored at `message_id`, once `until` holds of it and the
+    story's review has ended: a review stores its state a moment before its
+    job ends, and a review asked for in between is refused."""
     deadline = time.monotonic() + PATIENCE
     while True:
         found = app.store.states.get(message_id)
-        if found is not None and until(found):
+        if found is not None and until(found) and review_ended(app):
             return found
         assert time.monotonic() < deadline, "no state was stored"
         time.sleep(0.05)
+
+
+def review_ended(app: App) -> bool:
+    """Whether the held story's newest review has ended — none this launch
+    counts as ended; a review waiting its delay reads as running."""
+    try:
+        return app.api.stories.review.get(app.story_id).status != "running"
+    except NotFound:
+        return True
+
+
+def remembered_settled(app: App) -> int:
+    """`remembered`'s story — three turns, then a forced pass closing a
+    scene — the last turn's review ended before the pass is asked for: one
+    running after the pass's warm-up would leave the engine holding the old
+    request, and a second warm-up would follow."""
+    for i in range(3):
+        app.play(f"Turn number {i}.")
+    wait_until(lambda: review_ended(app))
+    app.play("/extract")
+    return app.story_id
 
 
 def agents_log(app: App) -> list[str]:

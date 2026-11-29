@@ -70,7 +70,8 @@ jobs:
       # The container as compose runs it (-t): the web interface.
       - name: The page answers from a running container
         run: |
-          docker run -dt --name otaku-ci -p 9600:9600 otaku-ci
+          # no update check: its fetch of the real `update/stable` counts as a client's
+          docker run -dt -e OTAKU_DISABLE_UPDATE_CHECK=1 --name otaku-ci -p 9600:9600 otaku-ci
           for attempt in $(seq 1 30); do
             if curl -fsS -o /dev/null http://127.0.0.1:9600/api/app/status; then
               exit 0
