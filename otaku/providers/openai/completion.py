@@ -98,13 +98,13 @@ class RequestSink(Protocol):
     """Where requests and their answers are recorded — the injected
     seam the app's request log satisfies, a mirror of
     `logging.RequestLog` method for method. `record_request` returns
-    the id the answer is later filed under; `record_answer` files what
+    the id the answer is later filed under; `record_response` files what
     the stream came to: the status, its `Stats`, the answer's text and
     reasoning."""
 
     def record_request(self, provider: str, purpose: str, body: dict[str, object]) -> str: ...
 
-    def record_answer(
+    def record_response(
         self,
         provider: str,
         purpose: str,
@@ -544,7 +544,7 @@ class OpenAICompletion:
                 lines.close()
             stats.total_seconds = time.monotonic() - start
             if self._request_sink is not None and request_id:
-                self._request_sink.record_answer(
+                self._request_sink.record_response(
                     name,
                     purpose,
                     request_id,

@@ -6,12 +6,13 @@ layout derives (`store.story`).
 Always the CURRENT shape: a fresh database is created from it directly,
 and `store.migrations` brings old databases to it. The semantics ride in
 from the old module unchanged with the DDL text: cards the library, which
-no story owns, stories/messages source, states/scenes/characters/journals
-derivatives, sibling trees via parent_id, the two-level rollup pattern,
-per-field sealing (`attachments` and `pictures` plain on purpose: the
-app's facts about files the folder beside the database holds sealed;
-`digests` too, the folder's own judgement on an unkeyed digest),
-audit-only timestamps. A story's settings are one sealed JSON on its row
+no story owns, stories/messages source,
+states/illustrations/scenes/characters/journals derivatives, sibling
+trees via parent_id, the two-level rollup pattern, per-field sealing
+(`attachments`, `pictures` and an illustration's four columns plain on
+purpose: the app's facts about files the folder beside the database
+holds sealed; `digests` too, the folder's own judgement on an unkeyed
+digest), audit-only timestamps. A story's settings are one sealed JSON on its row
 (`StorySettingDB`); the `settings` table holds the ones stories SHARE. A
 setting is that table's when it is a text that may need sealing — a
 config file is never sealed — and a config file's otherwise.
@@ -24,7 +25,7 @@ from typing import Any
 from otaku.store.pictures import Attachment, CardPicture, CardPictureKind
 from otaku.store.story import StoryMode, StorySettingDB
 
-SCHEMA_VERSION = "16"
+SCHEMA_VERSION = "17"
 
 SCHEMA_DDL = """
 -- ---------- the library: what every story may draw on ----------
@@ -104,6 +105,28 @@ CREATE TABLE states (
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL,
     FOREIGN KEY (story_id, message_id) REFERENCES messages(story_id, id) ON DELETE CASCADE
+);
+
+CREATE TABLE illustrations (
+    id              INTEGER PRIMARY KEY AUTOINCREMENT,
+    story_id        INTEGER NOT NULL REFERENCES stories(id) ON DELETE CASCADE,
+    message_id      INTEGER,                -- the message it pictures, or
+    character_id    INTEGER,                -- the character it portrays, or
+    place_name      BLOB,                   -- the place it shows, sealed
+    prompt_response BLOB NOT NULL,          -- what the prompt job returned for it, as JSON, sealed
+    drawing_request BLOB NOT NULL,          -- what was sent to the engine, its pictures by file name, as JSON, sealed
+    file            TEXT NOT NULL,          -- the picture's name in the files folder
+    width           INTEGER NOT NULL,
+    height          INTEGER NOT NULL,
+    size            INTEGER NOT NULL,
+    selected        BOOLEAN NOT NULL DEFAULT 0 CHECK (selected IN (0,1)),  -- the one selected from its peers
+    provider        TEXT,                   -- the engine that drew it
+    model           TEXT,                   -- the workflow, or the engine's model
+    created_at      TEXT NOT NULL,
+    updated_at      TEXT NOT NULL,
+    CHECK ((message_id IS NOT NULL) + (character_id IS NOT NULL) + (place_name IS NOT NULL) = 1),
+    FOREIGN KEY (story_id, message_id)   REFERENCES messages(story_id, id)   ON DELETE CASCADE,
+    FOREIGN KEY (story_id, character_id) REFERENCES characters(story_id, id) ON DELETE CASCADE
 );
 
 CREATE TABLE scenes (
@@ -189,6 +212,9 @@ CREATE INDEX idx_messages_story    ON messages (story_id);
 CREATE INDEX idx_messages_parent   ON messages (parent_id);
 CREATE INDEX idx_messages_speaker  ON messages (speaker_id);
 CREATE INDEX idx_states_story      ON states (story_id);
+CREATE INDEX idx_illustrations_story ON illustrations (story_id);
+CREATE UNIQUE INDEX idx_illustrations_selected_scene ON illustrations (message_id) WHERE selected = 1;
+CREATE UNIQUE INDEX idx_illustrations_selected_portrait ON illustrations (character_id) WHERE selected = 1;
 CREATE INDEX idx_scenes_story      ON scenes (story_id);
 CREATE INDEX idx_scenes_end        ON scenes (end_message_id);
 CREATE INDEX idx_characters_story  ON characters (story_id);
@@ -286,6 +312,30 @@ class State:
     update: Mapping[str, Any] | None
     record: Mapping[str, Any]
     overrides: Mapping[str, Any] = field(default_factory=dict)
+    provider: str | None = None  # who made the row (see the DDL)
+    model: str | None = None
+    updated_at: str = ""  # audit column, surfaced for display alone
+
+
+@dataclass(frozen=True)
+class Illustration:
+    """One illustration, of one subject — a message (`message_id`), a
+    character's portrait (`character_id`) or a place (`place_name`), the
+    other two None: what the prompt job returned for it
+    (`prompt_response`) and what was sent to the engine to draw it
+    (`drawing_request`) — each a JSON object as stored, what either holds
+    the illustrator's to say, never the store's, but the pictures the
+    request names — the picture, and whether it is the one its subject
+    shows (`selected`)."""
+
+    id: int
+    message_id: int | None
+    character_id: int | None
+    place_name: str | None
+    prompt_response: Mapping[str, Any]
+    drawing_request: Mapping[str, Any]
+    picture: Attachment
+    selected: bool
     provider: str | None = None  # who made the row (see the DDL)
     model: str | None = None
     updated_at: str = ""  # audit column, surfaced for display alone

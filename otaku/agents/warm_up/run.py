@@ -15,7 +15,7 @@ import threading
 from collections.abc import Callable, Sequence
 
 from otaku.agents.base.run import AgentLog
-from otaku.agents.warmup.job import WarmUpJob, WarmUpResult, WarmUpStatus
+from otaku.agents.warm_up.job import WarmUpJob, WarmUpResult, WarmUpStatus
 from otaku.logging import LogLevel
 from otaku.providers import Locality, OpenAIClient, ProviderError, Stats, WireMessage
 from otaku.store import Store

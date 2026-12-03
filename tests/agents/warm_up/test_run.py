@@ -16,8 +16,8 @@ from dataclasses import dataclass, field
 from types import SimpleNamespace
 from typing import Any
 
-from otaku.agents.warmup.job import WarmUpJob, WarmUpStatus
-from otaku.agents.warmup.run import WarmUpRun
+from otaku.agents.warm_up.job import WarmUpJob, WarmUpStatus
+from otaku.agents.warm_up.run import WarmUpRun
 from otaku.context.prompt import AssembledPrompt, PromptPiece, PromptPieceMetadata, Provenance
 from otaku.providers import Locality, ProviderError, Stats
 

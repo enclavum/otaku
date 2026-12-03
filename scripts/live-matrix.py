@@ -44,7 +44,7 @@ class Log:
         self.requests.append(body)
         return f"r{len(self.requests)}"
 
-    def record_answer(self, provider, purpose, request_id, **kw):
+    def record_response(self, provider, purpose, request_id, **kw):
         self.answers.append((request_id, kw["status"]))
 
 

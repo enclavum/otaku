@@ -12,7 +12,7 @@ from dataclasses import dataclass, replace
 
 from otaku.backend.app.core.services import App
 from otaku.backend.errors import NO_SUCH_MESSAGE, NO_SUCH_STORY, Invalid, NotFound
-from otaku.backend.story.agents import AgentOrchestrator
+from otaku.backend.story.agents.orchestrator import AgentOrchestrator
 from otaku.backend.story.chain import forget_search_index, reply_start_index
 from otaku.backend.story.play import CallPiece as CallPiece
 from otaku.backend.story.play import Declined as Declined

@@ -3,8 +3,11 @@ unless another is handed in — a file a day: `RequestLog`
 (every request sent to a model and the answer that came back, paired by
 id — the timings and token counts on a plaintext envelope, the bodies
 sealed with the session's cipher, so the log protects what the database
-protects), `SystemLog` (the app's own unattended work) and `AgentsLog`
-(the background agents' jobs) — both content-free: ids and counts,
+protects), `IntegrationsLog` (every request an integration sends a
+service, as sent, and the response that came back, paired and sealed
+alike — the status and the seconds on the envelope), `SystemLog` (the
+app's own unattended work) and `AgentsLog` (the background agents'
+jobs) — both content-free: ids and counts,
 never story text — and `ErrorLog` (contained crashes' tracebacks, never
 their locals: the file sits in plain text beside a possibly-encrypted
 database). All best-effort: a failed write warns on stderr once — the one
@@ -41,7 +44,15 @@ from otaku.formatting import decode_text, printable
 if TYPE_CHECKING:  # a signature's type alone: reading a log loads no provider
     from otaku.providers import Stats
 
-__all__ = ["AgentsLog", "DailyLog", "ErrorLog", "LogLevel", "RequestLog", "SystemLog"]
+__all__ = [
+    "AgentsLog",
+    "DailyLog",
+    "ErrorLog",
+    "IntegrationsLog",
+    "LogLevel",
+    "RequestLog",
+    "SystemLog",
+]
 
 
 class LogLevel(enum.Enum):
@@ -246,15 +257,83 @@ class AgentsLog(DailyLog):
         return len(columns) == 3 and columns[1].rstrip() == self._agent
 
 
-class RequestLog(DailyLog):
-    name = "requests"
+class _SealedLog(DailyLog):
+    """A log of JSON lines, each a plaintext envelope and a body sealed
+    with the session's cipher — readable inline JSON under the plain
+    cipher — what the request log and the integrations log share."""
+
     _suffix = ".jsonl"
 
     def __init__(self, directory: Path, cipher: Cipher, *, keep_days: int | None = None) -> None:
-        """The envelope is plaintext; the body is sealed with `cipher`
-        (readable inline JSON under the plain cipher)."""
+        """The envelope is plaintext; the body is sealed with `cipher`."""
         super().__init__(directory, keep_days=keep_days)
         self._cipher = cipher
+
+    def _append_entry(self, envelope: _Json, body: _Json) -> None:
+        """One line: the plaintext envelope stamped, the body riding it
+        sealed — inline JSON under the plain cipher."""
+        entry: _Json = {"ts": _timestamp(), **envelope}
+        if isinstance(self._cipher, PlainCipher):
+            entry["body"] = body
+        else:
+            sealed = self._cipher.seal(json.dumps(body, ensure_ascii=False).encode("utf-8"))
+            entry["body_sealed"] = base64.b64encode(sealed).decode()
+        self._append(json.dumps(entry, ensure_ascii=False))
+
+    def _open(self, raw: _Json) -> _Json | None:
+        """A parsed line's body, opened with the session cipher — None
+        when it cannot be read back (wrong key, corrupt line)."""
+        body = raw.get("body")
+        if isinstance(body, dict):
+            return body
+        sealed = raw.get("body_sealed")
+        if not isinstance(sealed, str):
+            return None
+        try:
+            opened = json.loads(self._cipher.unseal(base64.b64decode(sealed)).decode("utf-8"))
+        except Exception:
+            return None
+        return opened if isinstance(opened, dict) else None
+
+    def _pair_requests(self, reply_kind: str) -> Iterator[tuple[_Json, _Json | None]]:
+        """Each request with what came back for it (the line of
+        `reply_kind`) where one was recorded, newest first — read from the
+        end, a reply comes before its request."""
+        replies: dict[str, _Json] = {}
+        for line in self._newest_lines():
+            raw = self._parsed(line)
+            if raw is None:
+                continue
+            request_id = str(raw.get("request_id", ""))
+            if raw.get("kind") == reply_kind:
+                replies.setdefault(request_id, raw)
+            else:
+                yield raw, replies.pop(request_id, None) if request_id else None
+
+    @staticmethod
+    def _parsed(line: str) -> _Json | None:
+        """One line of the log as JSON — None for a corrupt one."""
+        try:
+            raw = json.loads(line)
+        except json.JSONDecodeError:
+            return None
+        return raw if isinstance(raw, dict) else None
+
+    @staticmethod
+    def _tag(raw: _Json) -> str:
+        """A request's id as its rows show it, pairing a reply to it."""
+        return f"  #{raw['request_id']}" if raw.get("request_id") else ""
+
+    @staticmethod
+    def _number(raw: _Json, name: str) -> float | None:
+        """An envelope number — None where it is missing, or a hand edit
+        or corruption put something else there."""
+        value = raw.get(name)
+        return float(value) if isinstance(value, int | float) else None
+
+
+class RequestLog(_SealedLog):
+    name = "requests"
 
     def record_request(self, provider: str, purpose: str, body: _Json) -> str:
         """Append one request, BEFORE it is sent — a crash mid-stream
@@ -266,7 +345,7 @@ class RequestLog(DailyLog):
         self._append_entry(envelope, self.elide_pictures(body))
         return request_id
 
-    def record_answer(
+    def record_response(
         self,
         provider: str,
         purpose: str,
@@ -383,17 +462,8 @@ class RequestLog(DailyLog):
 
     def _requests(self) -> Iterator[tuple[_Json, _Json | None]]:
         """Each request with its answer where one was recorded, newest
-        first — read from the end, an answer comes before its request."""
-        answers: dict[str, _Json] = {}
-        for line in self._newest_lines():
-            raw = self._parsed(line)
-            if raw is None:
-                continue
-            request_id = str(raw.get("request_id", ""))
-            if raw.get("kind") == "answer":
-                answers.setdefault(request_id, raw)
-            else:
-                yield raw, answers.pop(request_id, None) if request_id else None
+        first."""
+        return self._pair_requests("answer")
 
     def _request_lines(self, raw: _Json) -> list[str]:
         """One request: under a rule, its header row, the non-message
@@ -475,52 +545,101 @@ class RequestLog(DailyLog):
             out.append(f"  {unanswered} request(s) without a recorded answer")
         return out
 
-    def _append_entry(self, envelope: _Json, body: _Json) -> None:
-        """One line: the plaintext envelope stamped, the body riding it
-        sealed — inline JSON under the plain cipher."""
-        entry: _Json = {"ts": _timestamp(), **envelope}
-        if isinstance(self._cipher, PlainCipher):
-            entry["body"] = body
-        else:
-            sealed = self._cipher.seal(json.dumps(body, ensure_ascii=False).encode("utf-8"))
-            entry["body_sealed"] = base64.b64encode(sealed).decode()
-        self._append(json.dumps(entry, ensure_ascii=False))
 
-    def _open(self, raw: _Json) -> _Json | None:
-        """A parsed line's body, opened with the session cipher — None
-        when it cannot be read back (wrong key, corrupt line)."""
-        body = raw.get("body")
-        if isinstance(body, dict):
-            return body
-        sealed = raw.get("body_sealed")
-        if not isinstance(sealed, str):
-            return None
-        try:
-            opened = json.loads(self._cipher.unseal(base64.b64decode(sealed)).decode("utf-8"))
-        except Exception:
-            return None
-        return opened if isinstance(opened, dict) else None
+class IntegrationsLog(_SealedLog):
+    """Every request an integration sends a service, written before it
+    goes — its method, url and body as sent, never its headers, which
+    carry a key — and the response that came back, paired by id: under
+    the integration (`web_search`, `drawing`) and, for a drawing, its
+    engine (`drawing_engine`: `comfyui`); the status and the seconds on
+    the response's envelope."""
+
+    name = "integrations"
+
+    def record_request(self, integration: str, request: _Json, *, drawing_engine: str = "") -> str:
+        """Append one request, BEFORE it is sent. Returns the request id
+        the response is later filed under. Best-effort; never fails the
+        request."""
+        request_id = secrets.token_hex(4)
+        envelope: _Json = {**self._source(integration, drawing_engine), "request_id": request_id}
+        self._append_entry(envelope, request)
+        return request_id
+
+    def record_response(
+        self,
+        integration: str,
+        request_id: str,
+        *,
+        status: str,
+        seconds: float,
+        response: _Json,
+        drawing_engine: str = "",
+    ) -> None:
+        """Append what came back for a request: the status — "ok" or
+        "failed: <why>" — and the seconds on the envelope, the response
+        sealed like the request: its HTTP status and its JSON, or a file's
+        type and size. Best-effort; never raises."""
+        envelope: _Json = {
+            **self._source(integration, drawing_engine),
+            "kind": "response",
+            "request_id": request_id,
+            "status": status,
+            "seconds": round(seconds, 2),
+        }
+        self._append_entry(envelope, response)
+
+    def render(self, count: int | None) -> list[str]:
+        """The newest `count` requests (every one for None), oldest first,
+        each with its response where one was recorded."""
+        shown = list(islice(self._pair_requests("response"), count))[::-1]
+        lines: list[str] = []
+        for request, response in shown:
+            lines += self._request_lines(request)
+            if response is not None:
+                lines += self._response_lines(response)
+        return lines
+
+    def follow(self) -> Iterator[str]:
+        """New requests and responses as they are written, each as
+        `render` shows it."""
+        for line in super().follow():
+            raw = self._parsed(line)
+            if raw is not None:
+                is_response = raw.get("kind") == "response"
+                yield from self._response_lines(raw) if is_response else self._request_lines(raw)
 
     @staticmethod
-    def _parsed(line: str) -> _Json | None:
-        """One line of the log as JSON — None for a corrupt one."""
-        try:
-            raw = json.loads(line)
-        except json.JSONDecodeError:
-            return None
-        return raw if isinstance(raw, dict) else None
+    def _source(integration: str, drawing_engine: str) -> _Json:
+        """Who a line is of: the integration, and a drawing's engine."""
+        return {
+            "integration": integration,
+            **({"drawing_engine": drawing_engine} if drawing_engine else {}),
+        }
 
-    @staticmethod
-    def _tag(raw: _Json) -> str:
-        """A request's id as its rows show it, pairing an answer to it."""
-        return f"  #{raw['request_id']}" if raw.get("request_id") else ""
+    def _request_lines(self, raw: _Json) -> list[str]:
+        """One request: under a rule, its header row, then the request as
+        sent, as one JSON row."""
+        source = "/".join(
+            str(raw[key]) for key in ("integration", "drawing_engine") if raw.get(key)
+        )
+        out = [_RULE, "", f"{raw.get('ts', '?')}  {source or '?'}{self._tag(raw)}"]
+        body = self._open(raw)
+        if body is None:
+            return [*out, _UNREADABLE, ""]
+        return [*out, f"  {printable(json.dumps(body, ensure_ascii=False))}", ""]
 
-    @staticmethod
-    def _number(raw: _Json, name: str) -> float | None:
-        """An envelope number — None where it is missing, or a hand edit
-        or corruption put something else there."""
-        value = raw.get(name)
-        return float(value) if isinstance(value, int | float) else None
+    def _response_lines(self, raw: _Json) -> list[str]:
+        """One response: its status and seconds on its header row, then the
+        response as one JSON row."""
+        seconds = self._number(raw, "seconds")
+        account = [str(raw.get("status") or "?")]
+        if seconds is not None:
+            account.append(f"total {seconds:.1f}s")
+        head = f"--- {raw.get('ts', '?')}  response{self._tag(raw)}  {' · '.join(account)}"
+        body = self._open(raw)
+        if body is None:
+            return [head, _UNREADABLE, ""]
+        return [head, f"  {printable(json.dumps(body, ensure_ascii=False))}", ""]
 
 
 def logs_dir(home: Path | None = None) -> Path:

@@ -11,8 +11,8 @@ low-priority job, never put back."""
 
 from otaku.agents.base.agent import Agent, AgentPolicy
 from otaku.agents.base.run import AgentRunContext
-from otaku.agents.warmup.job import WarmUpJob, WarmUpResult, WarmUpStatus
-from otaku.agents.warmup.run import WarmUpRun
+from otaku.agents.warm_up.job import WarmUpJob, WarmUpResult, WarmUpStatus
+from otaku.agents.warm_up.run import WarmUpRun
 from otaku.providers import ProviderError
 
 

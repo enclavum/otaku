@@ -34,7 +34,7 @@ from otaku.backend import launch as backend_launch
 from otaku.backend.api import Api, ModelRef, ModelRole
 from otaku.backend.app.paths import Paths
 from otaku.backend.app.pictures import services as backend_files
-from otaku.backend.story import agents as story_agents
+from otaku.backend.story.agents import orchestrator as story_agents
 from otaku.backend.story.messages.schemas import RawFile
 from otaku.encryption import Cipher, EncryptionError, PlainCipher
 from otaku.formatting import toml_string
@@ -45,7 +45,7 @@ from otaku.settings.migrations import surgery
 from otaku.store import DatabaseError, Store, is_encrypted
 from otaku.store import migrations as store_migrations
 from otaku.store.database import Database, check_value
-from otaku.store.files import FileStore, Owner
+from otaku.store.files import FileStore, FileType
 from otaku.store.migrations import v2 as store_v2
 from otaku.store.migrations import v3 as store_v3
 from otaku.store.migrations import v4 as store_v4
@@ -70,6 +70,8 @@ FILES_OTHER_KEY = b"o" * 32
 CAT = b"\xff\xd8 not a real jpeg, but the store never looks"
 THUMB = b"thumb bytes"
 CAT_PHOTO = Path(__file__).parent / "fixtures" / "cat.jpg"
+# A drawing engine's request as the integrations log keeps it.
+DRAWN = {"method": "POST", "url": "http://127.0.0.1:8188/prompt", "json": {"prompt": {}}}
 
 
 def load_config(paths: Paths):
@@ -464,6 +466,54 @@ class TestRequestLog:
         home.mkdir()
         assert backend_launch.request_log(home).render(None) == []
         assert list(home.iterdir()) == []
+
+
+class TestIntegrationsLog:
+    """The integrations log pairs every request an integration sends with
+    the response to it — under the integration and, for a drawing, its
+    engine — its bodies sealed in an encrypted home, and reads them back
+    paired, the newest last."""
+
+    def test_a_response_is_filed_under_its_request(self, tmp_path) -> None:
+        log = otaku_logging.IntegrationsLog(_state(tmp_path).logs_dir, PlainCipher())
+        request_id = log.record_request("drawing", DRAWN, drawing_engine="comfyui")
+        log.record_response(
+            "drawing",
+            request_id,
+            status="ok",
+            seconds=0.25,
+            response={"status_code": 200, "json": {"prompt_id": "p1"}},
+            drawing_engine="comfyui",
+        )
+        request, response = _integrations_log(tmp_path)
+        assert (request["integration"], request["drawing_engine"]) == ("drawing", "comfyui")
+        assert request["body"] == DRAWN
+        assert response["kind"] == "response" and response["request_id"] == request_id
+        assert (response["status"], response["seconds"]) == ("ok", 0.25)
+        assert response["body"] == {"status_code": 200, "json": {"prompt_id": "p1"}}
+
+    def test_an_encrypted_homes_bodies_are_sealed_and_read_back(self, tmp_path) -> None:
+        log = otaku_logging.IntegrationsLog(_state(tmp_path).logs_dir, Cipher(FILES_KEY))
+        request_id = log.record_request("web_search", {"json": {"query": "the secret river"}})
+        log.record_response("web_search", request_id, status="ok", seconds=0.1, response={})
+        assert all("body" not in entry for entry in _integrations_log(tmp_path))
+        written = "".join(
+            path.read_text(encoding="utf-8") for path in _state(tmp_path).logs_dir.iterdir()
+        )
+        assert "secret river" not in written
+        shown = "\n".join(log.render(None))
+        assert "the secret river" in shown and "web_search" in shown
+
+    def test_the_newest_requests_read_back_with_their_responses(self, tmp_path) -> None:
+        log = otaku_logging.IntegrationsLog(_state(tmp_path).logs_dir, PlainCipher())
+        for query in ("first", "second"):
+            request_id = log.record_request("web_search", {"json": {"query": query}})
+            log.record_response(
+                "web_search", request_id, status="ok", seconds=0.1, response={"n": query}
+            )
+        shown = "\n".join(log.render(1))
+        assert "second" in shown and "first" not in shown
+        assert shown.index('"query": "second"') < shown.index('"n": "second"')
 
 
 class TestDatabaseGuard:
@@ -1010,6 +1060,27 @@ class TestSchemaMigration:
         finally:
             store.close()
 
+    def test_step_17_leaves_a_story_played_before_it_with_no_illustration(self, tmp_path) -> None:
+        # A version-16 database had no illustrations: the step makes their
+        # table and no row — a story played before has no picture until one
+        # is drawn.
+        paths = _state(tmp_path)
+        store = _open(paths)
+        try:
+            story = store.stories.add("A")
+            said = _say(store, story, "The keeper waits at the gate.")
+        finally:
+            store.close()
+        _taken_back(paths, 16)
+        store = _open(paths)
+        try:
+            assert store.illustrations.list(story) == []
+            drawn = _illustrate(store, story, message_id=said)
+            selected = store.illustrations.get_selected(story, message_id=said)
+            assert selected is not None and selected.id == drawn
+        finally:
+            store.close()
+
 
 class TestFilesFolder:
     """The folder beside the database: a turn's pictures on disk, sealed
@@ -1021,7 +1092,7 @@ class TestFilesFolder:
         paths = _state(tmp_path)
         store = Store.open(paths.database_file, Cipher(FILES_KEY), backups_dir=paths.backups_dir)
         try:
-            name = store.files.add_picture(Owner.STORY, 24, CAT, "image/jpeg", thumb=THUMB)
+            name = store.files.add_picture(FileType.STORY, 24, CAT, "image/jpeg", thumb=THUMB)
             # Readable in a listing: the kind, the story, the day, a short
             # digest of the bytes, the picture's own extension — and the
             # thumbnail beside it.
@@ -1039,7 +1110,7 @@ class TestFilesFolder:
         paths = _state(tmp_path)
         store = _open(paths)
         try:
-            name = store.files.add_picture(Owner.STORY, 1, CAT, "image/jpeg")
+            name = store.files.add_picture(FileType.STORY, 1, CAT, "image/jpeg")
             assert (paths.database_dir / "files" / name).read_bytes() == CAT
             assert store.files.get_thumb(name) is None  # none was given
         finally:
@@ -1049,7 +1120,7 @@ class TestFilesFolder:
         paths = _state(tmp_path)
         store = Store.open(paths.database_file, Cipher(FILES_KEY), backups_dir=paths.backups_dir)
         try:
-            name = store.files.add_picture(Owner.STORY, 1, CAT, "image/jpeg")
+            name = store.files.add_picture(FileType.STORY, 1, CAT, "image/jpeg")
         finally:
             store.close()
         other = FileStore(paths.database_dir / "files", Cipher(FILES_OTHER_KEY))
@@ -1059,11 +1130,11 @@ class TestFilesFolder:
         paths = _state(tmp_path)
         store = _open(paths)
         try:
-            first = store.files.add_picture(Owner.STORY, 1, CAT, "image/jpeg")
-            assert store.files.add_picture(Owner.STORY, 1, CAT, "image/jpeg") == first
+            first = store.files.add_picture(FileType.STORY, 1, CAT, "image/jpeg")
+            assert store.files.add_picture(FileType.STORY, 1, CAT, "image/jpeg") == first
             assert len(_files(paths)) == 1
             # Another story's copy is its own file, under its own number.
-            assert store.files.add_picture(Owner.STORY, 2, CAT, "image/jpeg") != first
+            assert store.files.add_picture(FileType.STORY, 2, CAT, "image/jpeg") != first
             assert len(_files(paths)) == 2
         finally:
             store.close()
@@ -1110,10 +1181,10 @@ class TestFilesFolder:
         paths = _state(tmp_path)
         store = _open(paths)
         try:
-            name = store.files.add_picture(Owner.CARD, 12, CAT, "image/jpeg")
+            name = store.files.add_picture(FileType.CARD, 12, CAT, "image/jpeg")
             assert re.fullmatch(r"crd-0012-\d{8}-[0-9a-f]{8}\.jpg", name)
             # the same bytes for a story are a file of their own
-            assert store.files.add_picture(Owner.STORY, 12, CAT, "image/jpeg") != name
+            assert store.files.add_picture(FileType.STORY, 12, CAT, "image/jpeg") != name
         finally:
             store.close()
 
@@ -1122,7 +1193,7 @@ class TestFilesFolder:
         store = _open(paths)
         try:
             card = store.cards.add("Mira")
-            name = store.files.add_picture(Owner.CARD, card, CAT, "image/jpeg", thumb=THUMB)
+            name = store.files.add_picture(FileType.CARD, card, CAT, "image/jpeg", thumb=THUMB)
             store.cards.set_pictures(
                 card, [CardPicture(file=name, width=2, height=2, size=len(CAT))]
             )
@@ -1141,12 +1212,12 @@ class TestFilesFolder:
         try:
             card = store.cards.add("Mira")
             # a PNG card file: the extension a picture's would take, marked
-            name = store.files.add_file(Owner.CARD, card, CAT, "png")
+            name = store.files.add_file(FileType.CARD, card, CAT, "png")
             assert re.fullmatch(rf"crd-{card:04d}-\d{{8}}-[0-9a-f]{{8}}-orig\.png", name)
             assert store.files.get_file(name) == CAT
             assert store.files.get_picture(name) is None
             # the same bytes as a picture of the card are a file of their own
-            picture = store.files.add_picture(Owner.CARD, card, CAT, "image/png")
+            picture = store.files.add_picture(FileType.CARD, card, CAT, "image/png")
             assert picture != name
             store.cards.set_original_file(card, name)
             assert store.sweep_files() == 1  # the picture no row names
@@ -1164,7 +1235,7 @@ class TestFilesFolder:
         store = _open(paths)
         try:
             card = store.cards.add("Mira")
-            name = store.files.add_picture(Owner.CARD, card, CAT, "image/jpeg")
+            name = store.files.add_picture(FileType.CARD, card, CAT, "image/jpeg")
             portrait = CardPicture(file=name, width=2, height=2, size=len(CAT))
             store.cards.set_pictures(card, [portrait])
             story = store.stories.add("Cats")
@@ -1249,7 +1320,7 @@ class TestFilesFolder:
         store = _open(paths)
         try:
             read = backend_files.read_picture(RawFile(CAT_PHOTO.read_bytes(), "cat.jpg"))
-            picture = backend_files.save(store.files, read, 1, Attachment)
+            picture = backend_files.save(store.files, FileType.STORY, read, 1, Attachment)
             assert picture.file.startswith("pic-0001-") and picture.file.endswith(".jpg")
             assert max(picture.width, picture.height) <= backend_files.WIRE_EDGE
             stored = store.files.get_picture(picture.file)
@@ -1257,6 +1328,189 @@ class TestFilesFolder:
             assert store.files.get_thumb(picture.file) is not None
             names = {path.name for path in _files(paths)}
             assert names == {picture.file, picture.file.removesuffix(".jpg") + "-thumb.jpg"}
+        finally:
+            store.close()
+
+    def test_a_drawing_is_named_by_its_story(self, tmp_path) -> None:
+        paths = _state(tmp_path)
+        store = _open(paths)
+        try:
+            name = store.files.add_picture(FileType.DRAWING, 7, CAT, "image/jpeg")
+            assert re.fullmatch(r"drw-0007-\d{8}-[0-9a-f]{8}\.jpg", name)
+            # the same bytes as a turn's picture are a file of their own
+            assert store.files.add_picture(FileType.STORY, 7, CAT, "image/jpeg") != name
+        finally:
+            store.close()
+
+    def test_the_sweep_keeps_a_drawing_and_what_it_sent_while_an_illustration_names_them(
+        self, tmp_path
+    ) -> None:
+        paths = _state(tmp_path)
+        store = _open(paths)
+        try:
+            story = store.stories.add("A")
+            said = _say(store, story, "Look.")
+            card = store.cards.add("Mira")
+            portrait = store.files.add_picture(FileType.CARD, card, CAT, "image/jpeg")
+            store.cards.set_pictures(
+                card, [CardPicture(file=portrait, width=2, height=2, size=len(CAT))]
+            )
+            _illustrate(store, story, message_id=said, references=[portrait])
+            store.cards.delete(card)
+            # a redraw may send the card's portrait again: it stays
+            assert store.sweep_files() == 0
+            store.stories.delete(story)
+            assert store.sweep_files() == 2  # the drawing and the portrait
+            assert _files(paths) == []
+        finally:
+            store.close()
+
+
+class TestIllustrations:
+    """A story's illustrations (`store.illustrations`), each of one subject
+    — a message, a character's portrait, a place by its name: one of a
+    subject's selected — a new one as it lands, another once the reader
+    steps to it, a neighbour once the selected one goes (the one before,
+    else after) — what each was drawn from kept whole, the place's name
+    and both texts sealed in an encrypted library; a portrait goes with
+    its character; a fork copies those of the messages it copies, and the
+    story's portraits and places, sharing their files."""
+
+    def test_a_new_one_is_its_subjects_selected_one_the_one_before_no_longer(
+        self, tmp_path
+    ) -> None:
+        store = _open(_state(tmp_path))
+        try:
+            story = store.stories.add("A")
+            said = _say(store, story, "Look.")
+            first = _illustrate(store, story, message_id=said)
+            second = _illustrate(store, story, message_id=said, prompt="again")
+            assert _selected(store, story) == {first: False, second: True}
+            found = store.illustrations.get(second)
+            assert found is not None and found.prompt_response == {"prompt": "again"}
+        finally:
+            store.close()
+
+    def test_stepping_to_another_selects_it(self, tmp_path) -> None:
+        store = _open(_state(tmp_path))
+        try:
+            story = store.stories.add("A")
+            said = _say(store, story, "Look.")
+            first = _illustrate(store, story, message_id=said)
+            second = _illustrate(store, story, message_id=said)
+            assert store.illustrations.set_selected(first)
+            assert _selected(store, story) == {first: True, second: False}
+            assert not store.illustrations.set_selected(999)
+        finally:
+            store.close()
+
+    def test_the_selected_one_deleted_its_neighbour_before_else_after_is_selected(
+        self, tmp_path
+    ) -> None:
+        store = _open(_state(tmp_path))
+        try:
+            story = store.stories.add("A")
+            said = _say(store, story, "Look.")
+            first, second, third = (_illustrate(store, story, message_id=said) for _ in range(3))
+            store.illustrations.set_selected(second)
+            assert store.illustrations.delete(second)
+            assert _selected(store, story) == {first: True, third: False}
+            assert store.illustrations.delete(first)
+            assert _selected(store, story) == {third: True}
+            assert not store.illustrations.delete(first)
+        finally:
+            store.close()
+
+    def test_each_is_of_exactly_one_subject(self, tmp_path) -> None:
+        store = _open(_state(tmp_path))
+        try:
+            story = store.stories.add("A")
+            said = _say(store, story, "Look.")
+            with pytest.raises(ValueError):
+                _illustrate(store, story)
+            with pytest.raises(ValueError):
+                _illustrate(store, story, message_id=said, place_name="The Weir")
+        finally:
+            store.close()
+
+    def test_a_places_pictures_are_kept_by_its_name_one_selected(self, tmp_path) -> None:
+        store = _open(_state(tmp_path))
+        try:
+            story = store.stories.add("A")
+            weir = _illustrate(store, story, place_name="The Weir")
+            again = _illustrate(store, story, place_name="The Weir")
+            mill = _illustrate(store, story, place_name="The Mill")
+            assert _selected(store, story) == {weir: False, again: True, mill: True}
+            selected = store.illustrations.get_selected(story, place_name="The Weir")
+            assert selected is not None and selected.id == again
+        finally:
+            store.close()
+
+    def test_an_encrypted_library_seals_the_place_and_both_texts(self, tmp_path) -> None:
+        paths = _state(tmp_path)
+        store = _sealed(paths)
+        try:
+            story = store.stories.add("A")
+            _illustrate(store, story, place_name="The Secret Weir", prompt="a hidden mill")
+            (found,) = store.illustrations.list(story)
+            assert found.place_name == "The Secret Weir"
+            assert found.prompt_response == {"prompt": "a hidden mill"}
+        finally:
+            store.close()
+        raw = paths.database_file.read_bytes()
+        assert b"Secret Weir" not in raw and b"hidden mill" not in raw
+
+    def test_a_portrait_goes_with_its_character(self, tmp_path) -> None:
+        store = _open(_state(tmp_path))
+        try:
+            story = store.stories.add("A")
+            mara = store.characters.add(story, "Mara")
+            _illustrate(store, story, character_id=mara)
+            store.characters.delete(mara)
+            assert store.illustrations.list(story) == []
+        finally:
+            store.close()
+
+    def test_a_merged_character_hands_its_portraits_over(self, tmp_path) -> None:
+        store = _open(_state(tmp_path))
+        try:
+            story = store.stories.add("A")
+            mara = store.characters.add(story, "Mara")
+            stranger = store.characters.add(story, "The stranger")
+            kept = _illustrate(store, story, character_id=mara)
+            handed = _illustrate(store, story, character_id=stranger)
+            store.characters.merge(story, stranger, mara)
+            assert {i.id: i.character_id for i in store.illustrations.list(story)} == {
+                kept: mara,
+                handed: mara,
+            }
+            # the target's own stays the one selected
+            selected = store.illustrations.get_selected(story, character_id=mara)
+            assert selected is not None and selected.id == kept
+        finally:
+            store.close()
+
+    def test_a_fork_copies_those_of_its_messages_and_the_storys_own_sharing_files(
+        self, tmp_path
+    ) -> None:
+        store = _open(_state(tmp_path))
+        try:
+            story = store.stories.add("A")
+            first = _say(store, story, "Look.")
+            second = _say(store, story, "Look again.")
+            _illustrate(store, story, message_id=first, prompt="first")
+            _illustrate(store, story, message_id=second, prompt="second")
+            _illustrate(store, story, place_name="The Weir", prompt="weir")
+            copy = store.stories.fork(story, from_message_id=first)
+            copied = store.illustrations.list(copy)
+            assert sorted(i.prompt_response["prompt"] for i in copied) == ["first", "weir"]
+            originals = {i.prompt_response["prompt"]: i for i in store.illustrations.list(story)}
+            for each in copied:
+                original = originals[each.prompt_response["prompt"]]
+                assert each.picture.file == original.picture.file and each.selected
+            # the copy's message picture stands at the copy's own message
+            (pictured,) = (i for i in copied if i.message_id is not None)
+            assert pictured.message_id in store.stories.get_messages_ids(copy)
         finally:
             store.close()
 
@@ -1281,9 +1535,18 @@ class TestConfigMigration:
         paths.config_key_file.write_bytes(secrets.token_bytes(32))
         load_config(paths)
         # every configurable integration's section with no key: web
-        # search's, one key and no engine named
+        # search's, one key and no engine named; drawing's, a subsection
+        # per engine, each as it is founded
         assert tomllib.loads(paths.integrations_file.read_text(encoding="utf-8")) == {
             "web_search": {"api_key": ""},
+            "drawing": {
+                "comfyui": {
+                    "url": "http://127.0.0.1:8188",
+                    "api_key": "",
+                    "workflow": "klein",
+                    "model": "",
+                }
+            },
         }
 
     def test_a_missing_integration_section_is_founded_and_a_plain_key_sealed(
@@ -1626,7 +1889,7 @@ class TestConfigMigration:
         paths.prompts_file.parent.mkdir(parents=True, exist_ok=True)
         paths.prompts_file.write_text(
             "supervisor_full_prompt = '''ASK {{current_state}} {{*new_messages}}'''\n"
-            "supervisor_tail_prompt = '''ASK {{current_state}} {{new_messages}}\n"
+            "supervisor_short_prompt = '''ASK {{current_state}} {{new_messages}}\n"
             "{{> supervisor_rules}}'''\n",
             encoding="utf-8",
         )
@@ -1634,9 +1897,9 @@ class TestConfigMigration:
         try:
             notices = app.api.app.get().launch_facts.notices
             full = [notice for notice in notices if "supervisor_full_prompt" in notice]
-            tail = [notice for notice in notices if "supervisor_tail_prompt" in notice]
+            short = [notice for notice in notices if "supervisor_short_prompt" in notice]
             assert len(full) == 1 and "{{> supervisor_rules}}" in full[0]
-            assert len(tail) == 1 and "{{*new_messages}}" in tail[0]
+            assert len(short) == 1 and "{{*new_messages}}" in short[0]
             # passed over: the review (of the last messages, on this
             # engine) asks as the built-in does, its line a turn of its own
             app.play("I push the door.")
@@ -1644,6 +1907,32 @@ class TestConfigMigration:
             review = server.requests[-1]["messages"]
             assert not any(scripted.content_text(m).startswith("ASK") for m in review)
             assert any(scripted.content_text(m).endswith("I push the door.") for m in review)
+        finally:
+            app.close()
+
+    def test_a_supervisor_prompt_edited_under_its_old_key_is_read_under_its_new_one(
+        self, server: ModelServer, tmp_path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """0.12.0 named the prompt of a review of the last messages as its
+        way of reading is: a reader's edit under the old key carries over."""
+        monkeypatch.setattr(story_agents, "_SUPERVISOR_DELAY", 0.05)
+        paths = Paths.resolve(tmp_path / "state")
+        paths.prompts_file.parent.mkdir(parents=True, exist_ok=True)
+        paths.prompts_file.write_text(
+            "supervisor_tail_prompt = '''MINE {{current_state}}\n{{*new_messages}}\n"
+            "{{> supervisor_rules}}'''\n",
+            encoding="utf-8",
+        )
+        app = launch(tmp_path / "state", server)
+        try:
+            assert not app.api.app.get().launch_facts.notices
+            moved = tomllib.loads(paths.prompts_file.read_text(encoding="utf-8"))
+            assert list(moved) == ["supervisor_short_prompt"]
+            # the review of the last messages, on this engine, asks with it
+            app.play("I push the door.")
+            _wait(lambda: len(server.requests) == 2)
+            review = server.requests[-1]["messages"]
+            assert any(scripted.content_text(m).startswith("MINE") for m in review)
         finally:
             app.close()
 
@@ -2127,11 +2416,18 @@ def _v1_database(root) -> Paths:
         v1_ddl = v1_ddl[:start] + shipped + v1_ddl[end:]
     # Version 1 had no `settings` table at all: step 6 creates it — nor
     # the library's `cards` and the index over the cast's link to it, which
-    # step 10 creates, nor `states` and its index, which step 16 does.
-    for table in ("settings", "cards", "states"):
+    # step 10 creates, nor `states` and its index, which step 16 does, nor
+    # `illustrations` and its indexes, which step 17 does.
+    for table in ("settings", "cards", "states", "illustrations"):
         start = v1_ddl.index(f"CREATE TABLE {table}")
         v1_ddl = v1_ddl[:start] + v1_ddl[v1_ddl.index(");", start) + 2 :]
-    for created in ("CREATE UNIQUE INDEX idx_characters_card", "CREATE INDEX idx_states_story"):
+    for created in (
+        "CREATE UNIQUE INDEX idx_characters_card",
+        "CREATE INDEX idx_states_story",
+        "CREATE INDEX idx_illustrations_story",
+        "CREATE UNIQUE INDEX idx_illustrations_selected_scene",
+        "CREATE UNIQUE INDEX idx_illustrations_selected_portrait",
+    ):
         index = v1_ddl.index(created)
         v1_ddl = v1_ddl[:index] + v1_ddl[v1_ddl.index(";", index) + 2 :]
     conn = sqlite3.connect(paths.database_file)
@@ -2328,6 +2624,46 @@ def _free_pages(database: Path) -> int:
         conn.close()
 
 
+def _illustrate(
+    store: Store,
+    story_id: int,
+    *,
+    message_id: int | None = None,
+    character_id: int | None = None,
+    place_name: str | None = None,
+    prompt: str = "a picture",
+    references: list[str] | None = None,
+) -> int:
+    """An illustration of the subject named, its picture a file of the
+    story's drawings; its id."""
+    name = store.files.add_picture(FileType.DRAWING, story_id, CAT + prompt.encode(), "image/jpeg")
+    return store.illustrations.add(
+        story_id,
+        message_id=message_id,
+        character_id=character_id,
+        place_name=place_name,
+        prompt_response={"prompt": prompt},
+        drawing_request={"positive_prompt": prompt, "references": references or []},
+        picture=Attachment(file=name, width=2, height=2, size=len(CAT)),
+        provider="comfyui",
+    )
+
+
+def _selected(store: Store, story_id: int) -> dict[int, bool]:
+    """Each of the story's illustrations by id, and whether it is selected."""
+    return {each.id: each.selected for each in store.illustrations.list(story_id)}
+
+
+def _integrations_log(tmp_path) -> list[dict]:
+    """Today's integrations log under the scenario's home, each line parsed."""
+    logs = _state(tmp_path).logs_dir
+    return [
+        json.loads(line)
+        for path in sorted(logs.glob("integrations-*.jsonl"))
+        for line in path.read_text(encoding="utf-8").splitlines()
+    ]
+
+
 def _open(paths: Paths) -> Store:
     return Store.open(paths.database_file, PlainCipher(), backups_dir=paths.backups_dir)
 
@@ -2351,7 +2687,7 @@ def _files(paths: Paths) -> list:
 def _attach(store: Store, story_id: int, data: bytes) -> Attachment:
     """A picture into the folder under the story's number, and the row
     that names it."""
-    name = store.files.add_picture(Owner.STORY, story_id, data, "image/jpeg")
+    name = store.files.add_picture(FileType.STORY, story_id, data, "image/jpeg")
     return Attachment(file=name, width=2, height=2, size=len(data))
 
 
@@ -2411,9 +2747,11 @@ def _taken_back(paths: Paths, version: int) -> None:
     """A database this build wrote, put back to what `version` shipped:
     each later step's tables as the step found them — the record format is
     positional, so the rows read as that version's — the fork points step
-    12 works out and the columns steps 14 and 15 add emptied, the table
-    step 16 creates dropped, and the stamp set: what the ladder takes up."""
+    12 works out and the columns steps 14 and 15 add emptied, the tables
+    steps 16 and 17 create dropped, and the stamp set: what the ladder
+    takes up."""
     undo = {
+        17: (),  # rewrote none: the table it created is dropped below
         16: (),  # rewrote none: the table it created is dropped below
         15: (("cards", store_v15._V14_CARDS),),
         14: (("messages", store_v14._V13_MESSAGES),),
@@ -2430,6 +2768,8 @@ def _taken_back(paths: Paths, version: int) -> None:
         conn.execute("UPDATE cards SET original_file = NULL")
     if version < 16:
         conn.execute("DROP TABLE states")  # its index goes with it
+    if version < 17:
+        conn.execute("DROP TABLE illustrations")  # its indexes go with it
     conn.execute("PRAGMA writable_schema = ON")
     for step in range(int(SCHEMA_VERSION), version, -1):
         for table, ddl in undo[step]:

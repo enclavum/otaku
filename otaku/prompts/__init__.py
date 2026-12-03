@@ -145,8 +145,8 @@ class Prompts:
     # the state as last tracked, those since, and the rules — the split marks
     # `{{*preceding_messages}}` and `{{*new_messages}}` where those messages
     # go, as turns of their own, the text around them injected.
-    supervisor_tail_prompt: str = template(
-        "supervisor_tail_prompt",
+    supervisor_short_prompt: str = template(
+        "supervisor_short_prompt",
         "current_state",
         "new_messages",
         optional=("premise", "preceding_messages", "cast"),
@@ -164,6 +164,29 @@ class Prompts:
         "clarifications",
         "response_json",
         optional=("world_trackers", "character_trackers", "tracked", "cast"),
+    )
+    # What the illustrator is asked to picture (`agents.illustrator`), after
+    # the whole story as it stands at the message pictured, its last: the
+    # names to call characters by (`cast`), and the rules — what to describe
+    # of the moment, the answer's shape with what each key is for
+    # (`response_json`).
+    illustrator_full_prompt: str = template(
+        "illustrator_full_prompt", "response_json", optional=("cast",)
+    )
+    # What the illustrator is asked in a request of its own, the story's
+    # last messages alone: the premise (`premise`), the names (`cast`), the
+    # last messages, the one pictured last, and the rules, as the full
+    # prompt's (`response_json`) — the split mark `{{*last_messages}}` where
+    # the messages go, as turns of their own, the text around them injected.
+    illustrator_short_prompt: str = template(
+        "illustrator_short_prompt", "last_messages", "response_json", optional=("premise", "cast")
+    )
+    # What a drawing engine is sent for a message's picture: the picture as
+    # the illustrator described it, the story's own addition after it
+    # (`prompt`), and the pictures sent along, in order (`references`, each
+    # its `number` and `label`).
+    drawing_message_prompt: str = template(
+        "drawing_message_prompt", "prompt", optional=("references",)
     )
     # The state the supervisor tracked, framed for the narrator before the
     # reader's newest line: `{{state}}` what of its record the narrator is told,

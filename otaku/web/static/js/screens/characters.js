@@ -1207,6 +1207,22 @@ async function importDialog(popup) {
     );
     // a paste is read once it lands, an edit once the typing stops
     links.addEventListener("paste", () => setTimeout(readLinks), { signal });
+    // A picture on the clipboard, pasted anywhere in the dialog, is added as
+    // if dropped (the composer's rule, `composer.js`); a paste with none
+    // stays the links box's text paste.
+    dialog.addEventListener(
+      "paste",
+      (event) => {
+        const pictures = [...(event.clipboardData?.items ?? [])]
+          .filter((item) => item.kind === "file" && item.type.startsWith("image/"))
+          .map((item) => item.getAsFile())
+          .filter(Boolean);
+        if (!pictures.length) return;
+        event.preventDefault();
+        addFiles(pictures);
+      },
+      { signal },
+    );
     const veto = (event) => {
       event.preventDefault();
       event.stopImmediatePropagation();

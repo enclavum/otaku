@@ -4,7 +4,8 @@ it — each frontend's own `run` is its whole life, and this file only
 opens the app for it and answers for what escapes. `otaku update`
 self-updates (`update.py` is its machinery); `otaku logs …` shows a
 day-rotated log as one, its newest entries, or follows it (the sealed
-request bodies unlocked through `backend.launch`). A command imports
+bodies of the request and integrations logs unlocked through
+`backend.launch`). A command imports
 what it uses, where it uses it: the
 backend, a frontend and the updater load only for the commands that run
 them, so `otaku logs agents` loads none.
@@ -178,7 +179,7 @@ _follow = click.option(
 
 @main.group(
     cls=_DeclaredOrderGroup,
-    short_help="Show the logs: requests, agents, system, and error",
+    short_help="Show the logs: requests, integrations, agents, system, and error",
 )
 def logs() -> None:
     """Show otaku's logs, kept in {logs_dir}."""
@@ -188,12 +189,26 @@ def logs() -> None:
 @_lines(1)
 @_follow
 def logs_requests(count: int, following: bool) -> None:
-    """Print the newest requests to the models, each with its answer."""
+    """Print the requests to the models."""
     from otaku.backend import launch
 
     with _launch_refusals():
         request_log = launch.request_log(ask_secret=getpass.getpass)
     _show_log(request_log, count, following)
+
+
+@logs.command(
+    "integrations", short_help="Show the requests to the integrations and their responses"
+)
+@_lines(1)
+@_follow
+def logs_integrations(count: int, following: bool) -> None:
+    """Print the requests otaku sent to its integrations."""
+    from otaku.backend import launch
+
+    with _launch_refusals():
+        integrations_log = launch.integrations_log(ask_secret=getpass.getpass)
+    _show_log(integrations_log, count, following)
 
 
 @logs.command("agents", short_help="Show the background agents' work")

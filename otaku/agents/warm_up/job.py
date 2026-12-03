@@ -6,24 +6,21 @@ import enum
 from collections.abc import Hashable
 from dataclasses import dataclass
 
-from otaku.agents.base.job import AgentJobResult
+from otaku.agents.base.job import AgentJob, AgentJobResult
 from otaku.context.prompt import AssembledPrompt
 
 
-@dataclass(frozen=True)
-class WarmUpJob:
+@dataclass(frozen=True, kw_only=True)
+class WarmUpJob(AgentJob):
     """One warm-up to run: the turns' model — the provider and the model
     the next request goes to — the thinking level the turns are sent at,
     the story, and its next request as the turn assembles it, cut to the
     window the turns last ran at (`context_window`; None where the engine
     states none)."""
 
-    provider: str
-    model: str
     # The chat template renders it into the prompt: sent at another, the
     # warm-up would warm a prefix the turn does not send.
     thinking_level: str | None
-    story_id: int
     prompt: AssembledPrompt
     context_window: int | None
 

@@ -4,10 +4,11 @@
 error, whether it failed or was stopped, and the level the agents log
 gives its end — ERROR where it failed, INFO otherwise. `AgentJobFuture`
 is a job's future: its `cancel` is the runner's (it stops a running job
-too), a done callback that raises is ignored, and every future ends
-with a result. `status_of` reads a job as it stands: running until it
-ends — a pending one included — then cancelled, failed or done, with
-the report the reader composes from its result.
+too), it says whether its job runs prioritized, a done callback that
+raises is ignored, and every future ends with a result. `status_of`
+reads a job as it stands: running until it ends — a pending one
+included — then cancelled, failed or done, with the report the reader
+composes from its result.
 """
 
 from concurrent.futures import Future
@@ -15,6 +16,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from otaku.agents.base.job import (
+    AgentJob,
     AgentJobFuture,
     AgentJobResult,
     AgentJobState,
@@ -24,8 +26,8 @@ from otaku.agents.base.job import (
 from otaku.logging import LogLevel
 
 
-@dataclass(frozen=True)
-class Job:
+@dataclass(frozen=True, kw_only=True)
+class Job(AgentJob):
     story_id: int = 3
     provider: str = "omlx"
     model: str = "m"
@@ -80,11 +82,16 @@ class TestFuture:
             asked.append(of)
             return True
 
-        made = AgentJobFuture(Job(), cancel)
+        made = AgentJobFuture(Job(), cancel=cancel)
         assert made.cancel() is True
         assert asked == [made]
         # a runner that had nothing to stop says so
-        assert AgentJobFuture(Job(), lambda of: False).cancel() is False
+        assert AgentJobFuture(Job(), cancel=lambda of: False).cancel() is False
+
+    def test_a_job_runs_prioritized_only_where_its_future_says_so(self) -> None:
+        assert future().prioritized is False
+        made = AgentJobFuture(Job(), prioritized=True, cancel=lambda of: False)
+        assert made.prioritized is True
 
     def test_a_done_callback_that_raises_is_ignored(self) -> None:
         made = future()
@@ -139,7 +146,7 @@ class TestStatusOf:
 
 
 def future(job: Job | None = None) -> AgentJobFuture:
-    return AgentJobFuture(job or Job(), lambda of: False)
+    return AgentJobFuture(job or Job(), cancel=lambda of: False)
 
 
 def report(result: Result) -> str:

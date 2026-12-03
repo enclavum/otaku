@@ -17,6 +17,7 @@ from otaku.settings.migrations.surgery import (
     parse,
     redacted,
     set_key,
+    tables,
     update_providers,
 )
 from otaku.settings.providers import ProviderConfig
@@ -106,10 +107,11 @@ def move_providers_text(text: str, taken: set[str]) -> tuple[str, str] | None:
 
 
 def seal_api_keys(seal: Callable[[str], str], is_sealed: Callable[[str], bool]) -> Migration:
-    """A migration sealing every plain, non-empty api_key in the file —
-    however it got there: moved from an old config, typed in by hand, or
-    left plain by an earlier launch that could not seal. The migration
-    decides its own applicability (`is_sealed` is injected with the
+    """A migration sealing every plain, non-empty api_key in the file, a
+    child table's (`[drawing.comfyui]`) included — however it got there:
+    moved from an old config, typed in by hand, or left plain by an
+    earlier launch that could not seal. The migration decides its own
+    applicability (`is_sealed` is injected with the
     sealer — this package may not reach the encryption plane, and this
     module touches no key material of its own): a sealed or empty key is
     never handed to `seal`, and a seal that returns its input unchanged
@@ -119,9 +121,7 @@ def seal_api_keys(seal: Callable[[str], str], is_sealed: Callable[[str], bool]) 
         parsed = parse(text)
         if parsed is None:
             return text
-        for name, table in parsed.items():
-            if not isinstance(table, dict):
-                continue
+        for name, table in tables(parsed):
             key = table.get("api_key")
             if isinstance(key, str) and key and not is_sealed(key):
                 value = seal(key)

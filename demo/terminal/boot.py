@@ -524,7 +524,7 @@ def _build_demo_client():
             finally:
                 stats.total_seconds = time.monotonic() - start
                 if self._request_sink is not None and request_id:
-                    self._request_sink.record_answer(
+                    self._request_sink.record_response(
                         name,
                         purpose,
                         request_id,

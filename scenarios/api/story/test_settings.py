@@ -50,7 +50,7 @@ from scenarios.support.screens import (
 # The ask instruction the settings stories put into prompts.toml.
 EMULATION = "emulate_text_completion"
 # The agents' switches, on until the story says otherwise.
-AGENTS = ("extractor", "supervisor", "warm_up")
+AGENTS = ("extractor", "supervisor", "warm_up", "illustrator")
 # Where the Agents & Tools tab draws a row, counted from its first: the
 # three agents, the two reminders, the four tools, the emulation.
 STORY_REMINDER, QUESTIONS, NOTES, LAST = 3, 5, 8, 9

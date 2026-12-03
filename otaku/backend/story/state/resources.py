@@ -11,7 +11,7 @@ from datetime import datetime
 from typing import Any
 
 from otaku.agents.base.job import AgentJobStatus
-from otaku.agents.supervisor.job import SupervisorMode
+from otaku.agents.completion import AgentContextMode
 from otaku.backend.app.core.services import App
 from otaku.backend.base import Changed, Resource, any_thread
 from otaku.backend.errors import NotFound
@@ -76,7 +76,7 @@ class ReviewResource(Resource):
     """/stories/{story}/review — the story's newest review."""
 
     def create(
-        self, story_id: int, *, message_id: int, mode: SupervisorMode | None = None
+        self, story_id: int, *, message_id: int, mode: AgentContextMode | None = None
     ) -> Changed[Review]:
         """Run the supervisor at a message on the story's chain right now,
         its state there replaced — reading the whole story or its last

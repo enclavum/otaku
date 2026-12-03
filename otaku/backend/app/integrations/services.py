@@ -90,7 +90,9 @@ def _rebind(app: App, key: str) -> None:
     """The app's web search bound anew with `key`, its url kept."""
     standing = app._integrations
     url = standing.get(WebSearch).url
-    search = WebSearch(IntegrationConfig(WebSearch.id, url, key))
+    search = WebSearch(
+        IntegrationConfig(WebSearch.id, url, key), integration_sink=standing.integration_sink
+    )
     app._integrations = replace(standing, by_id={**standing.by_id, WebSearch.id: search})
 
 

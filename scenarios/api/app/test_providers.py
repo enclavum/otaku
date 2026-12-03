@@ -2690,7 +2690,7 @@ class Sink:
         self.requests.append(body)
         return f"r{len(self.requests)}"
 
-    def record_answer(self, provider: str, purpose: str, request_id: str, **kw: object) -> None:
+    def record_response(self, provider: str, purpose: str, request_id: str, **kw: object) -> None:
         self.statuses.append(str(kw["status"]))
         self.texts.append(str(kw["text"]))
 

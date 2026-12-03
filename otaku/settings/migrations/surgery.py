@@ -43,11 +43,12 @@ def ensure_section(name: str, block: str, after: str = "") -> Migration:
     the `[after]` section, one separating blank line between, so the
     migrated file keeps the fresh file's order. Without `after`, or when
     the file no longer has that section, the block is appended at the end
-    instead. Present, even empty: untouched."""
+    instead. Present, even empty: untouched — a dotted name, a child
+    table (`drawing.comfyui`), as present as a top-level one."""
 
     def apply(text: str) -> str:
         parsed = parse(text)
-        if parsed is None or name in parsed:
+        if parsed is None or name in parsed or _child(parsed, name) is not None:
             return text
         chunk = block if block.endswith("\n") else block + "\n"
         lines = text.splitlines()
@@ -259,7 +260,7 @@ def redacted(text: str, migrated: str) -> str:
     before, after = parse(text), parse(migrated)
     if before is None or after is None:
         return text
-    for section, table in _tables(before):
+    for section, table in tables(before):
         now = _table(after, section)
         for key in _SECRETS:
             was = table.get(key)
@@ -270,7 +271,7 @@ def redacted(text: str, migrated: str) -> str:
     return text
 
 
-def _tables(parsed: dict[str, object], prefix: str = "") -> list[tuple[str, dict[str, object]]]:
+def tables(parsed: dict[str, object], prefix: str = "") -> list[tuple[str, dict[str, object]]]:
     """Every table in a parsed file under its dotted name, nested ones
     included — an old config's `[providers.name]` sections are tables
     inside a table, and their keys are secrets all the same."""
@@ -279,7 +280,7 @@ def _tables(parsed: dict[str, object], prefix: str = "") -> list[tuple[str, dict
         if isinstance(value, dict):
             dotted = f"{prefix}{name}"
             found.append((dotted, value))
-            found.extend(_tables(value, f"{dotted}."))
+            found.extend(tables(value, f"{dotted}."))
     return found
 
 

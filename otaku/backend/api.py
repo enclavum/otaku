@@ -24,8 +24,8 @@ share. A resource's own schemas are imported from its folder's
 `schemas`.
 """
 
+from otaku.agents.completion import AgentContextMode
 from otaku.agents.runner import AgentState, AgentStatus
-from otaku.agents.supervisor.job import SupervisorMode
 from otaku.backend.app.core.resources import AppResource
 from otaku.backend.app.core.services import App
 from otaku.backend.app.history.resources import HistoryResource
@@ -100,6 +100,7 @@ __all__ = [
     "NO_SUCH_STORY",
     "UNCHANGED",
     "Actor",
+    "AgentContextMode",
     "AgentState",
     "AgentStatus",
     "Api",
@@ -126,7 +127,6 @@ __all__ = [
     "Schema",
     "StoppingError",
     "StoryMode",
-    "SupervisorMode",
     "Unavailable",
     "Unchanged",
 ]

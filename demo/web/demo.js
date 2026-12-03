@@ -149,8 +149,8 @@ const ROUTES = {
     changed(store.updateState(num(p.story), num(p.message), null)),
   "POST /api/stories/{story}/review": (p, q, b) => {
     const story = num(p.story);
-    if (b.mode != null && b.mode !== "full" && b.mode !== "tail") {
-      throw new Fault(400, `ValueError: '${b.mode}' is not a valid SupervisorMode`);
+    if (b.mode != null && b.mode !== "full" && b.mode !== "short") {
+      throw new Fault(400, `ValueError: '${b.mode}' is not a valid AgentContextMode`);
     }
     return accepted(store.startReview(story, integer(b, "message_id")), `/api/stories/${story}/review`);
   },

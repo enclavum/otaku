@@ -65,7 +65,17 @@ _ALLOWED = {
     # What a frontend draws in the terminal it was LAUNCHED from — a leaf,
     # handed what it draws.
     "console": {"envvars", "formatting"},
-    "agents": {"context", "providers", "store", "logging", "formatting", "templating"},
+    # `integrations` for the illustrator, whose drawing job asks the drawing
+    # integration.
+    "agents": {
+        "context",
+        "providers",
+        "integrations",
+        "store",
+        "logging",
+        "formatting",
+        "templating",
+    },
     "backend": {
         "agents",
         "context",
@@ -227,6 +237,10 @@ class TestTerminal:
 # folders and, beside them, the machinery they share — a module, its place
 # its mark.
 _TWINS = ("app", "library", "story")
+# A group's machinery of several modules: a package beside its folders
+# (`story.agents`: the orchestrator, and each agent's jobs built beside
+# it) — declared, since a package is otherwise a resource folder.
+_MACHINERY_PACKAGES = {("story", "agents")}
 # The layer each group's machinery is, the domain's alone to import.
 _GROUP_LAYERS = {f"{PACKAGE}.backend.{twin}" for twin in _TWINS}
 _RESOURCE_FILES = {"__init__.py", "resources.py", "schemas.py", "services.py"}
@@ -275,10 +289,11 @@ class TestMirror:
             # marked by its place and never by an underscore
             group = _SRC / "backend" / twin
             folders = {folder.name for folder in _resource_folders(twin)}
+            packages = {name for group_of, name in _MACHINERY_PACKAGES if group_of == twin}
             strays = sorted(
                 name
                 for name in _listing(group)
-                if name not in folders | _PACKAGE_ROOTS | {"__pycache__"}
+                if name not in folders | packages | _PACKAGE_ROOTS | {"__pycache__"}
                 and not (name.endswith(".py") and not name.startswith("_"))
             )
             assert strays == [], f"backend.{twin}: {strays}"
@@ -1156,16 +1171,18 @@ def _resource_folders(twin: str) -> list[Path]:
     return sorted(
         group / name
         for name in _listing(group)
-        if not name.startswith("_") and "__init__.py" in _listing(group / name)
+        if not name.startswith("_")
+        and "__init__.py" in _listing(group / name)
+        and (twin, name) not in _MACHINERY_PACKAGES
     )
 
 
 def _is_machinery(twin: str, name: str) -> bool:
     """Whether a group's member is its machinery: a module beside its
-    folders."""
-    return (
-        twin in _TWINS and name != "__init__" and f"{name}.py" in _listing(_SRC / "backend" / twin)
-    )
+    folders, or a package declared one (`_MACHINERY_PACKAGES`)."""
+    if twin not in _TWINS or name == "__init__":
+        return False
+    return (twin, name) in _MACHINERY_PACKAGES or f"{name}.py" in _listing(_SRC / "backend" / twin)
 
 
 def _backend_twins() -> set[tuple[str, str]]:
@@ -1218,7 +1235,7 @@ def _is_domain(module: str) -> bool:
     parts = module.split(".")
     if parts[:2] != [PACKAGE, "backend"] or len(parts) < 4 or parts[2] not in _TWINS:
         return False
-    return parts[-1] == "services" or (len(parts) == 4 and _is_machinery(parts[2], parts[3]))
+    return parts[-1] == "services" or _is_machinery(parts[2], parts[3])
 
 
 def _door_twins(frontend: str, module: str) -> set[str]:

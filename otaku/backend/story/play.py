@@ -24,7 +24,7 @@ from dataclasses import dataclass, field, replace
 from otaku.backend.app.core.services import App
 from otaku.backend.app.pictures.services import IntakePicture, RawFile, read_picture, save
 from otaku.backend.errors import NO_MODEL_HINT, NO_SUCH_STORY, Conflict, Invalid, NotFound
-from otaku.backend.story.agents import AgentOrchestrator
+from otaku.backend.story.agents.orchestrator import AgentOrchestrator
 from otaku.backend.story.chain import (
     append_message,
     check_head,
@@ -53,6 +53,7 @@ from otaku.context.prompt import AssembledPrompt, JoinType
 from otaku.context.tools import FENCE, Prose, ReplyParser, ToolCall, parse_reply
 from otaku.providers import OpenAIClient, ProviderError, Reasoning, Reply, Stats, Text, templates
 from otaku.settings.state import ModelRef, ModelRole
+from otaku.store.files import FileType
 from otaku.store.pictures import Attachment
 from otaku.store.schema import Character, Message
 from otaku.store.story import StoryMode
@@ -323,7 +324,8 @@ def _submit_events(
     # The pictures go into the folder before the turn records, under the
     # story's number. Nothing was written before this point.
     attachments = tuple(
-        save(app._store.files, picture, story_id, Attachment) for picture in pictures
+        save(app._store.files, FileType.STORY, picture, story_id, Attachment)
+        for picture in pictures
     )
     row = append_message(
         app,
@@ -408,7 +410,7 @@ def _reply_events(
     """Stream one completion for a story as `chain` holds it, yielding
     deltas, and record whatever arrived — on a clean end, a failure, and
     a mid-stream close alike; `chain` follows every row that lands. The
-    agents get their jobs at the turn's end (`story.agents.AgentOrchestrator`).
+    agents get their jobs at the turn's end (`story.agents.orchestrator.AgentOrchestrator`).
     `reply_kind` is the kind the REPLY is stored under — never inferred
     from the prompt's own kind, because a /you
     switch also ends on an ((OOC:)) turn yet wants an in-character

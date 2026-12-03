@@ -76,7 +76,7 @@ from otaku.formatting import parse_json_object
 from otaku.integrations import Cards, CardSourceError, IntegrationError
 from otaku.providers import OpenAIClient, PicturesRide, ProviderError, Stats, Text
 from otaku.settings.state import ModelRef, ModelRole
-from otaku.store.files import Owner, digest, digest_of
+from otaku.store.files import FileType, digest, digest_of
 from otaku.store.ops.lore import CastListing
 from otaku.store.pictures import CardPicture, CardPictureKind
 from otaku.store.schema import Card, Character
@@ -384,7 +384,7 @@ def create_card_picture(app: App, card_id: int, file: RawFile) -> str:
     Refused for a picture the intake refuses, and one the card already
     has."""
     card = get_card(app, card_id)
-    saved = save(app._store.files, read_picture(file), card_id, CardPicture)
+    saved = save(app._store.files, FileType.CARD, read_picture(file), card_id, CardPicture)
     if any(picture.file == saved.file for picture in card.pictures):
         raise Conflict(f"{card.name} has this picture already.")
     portraits, others = _split(card.pictures)
@@ -596,7 +596,8 @@ def store_card_file(
             digests=(known,),
         )
         app._store.cards.set_pictures(
-            card_id, [save(app._store.files, prepared.bare, card_id, CardPicture)]
+            card_id,
+            [save(app._store.files, FileType.CARD, prepared.bare, card_id, CardPicture)],
         )
         return card_id, True, f"Added {named} to Characters, the picture its portrait."
     profile = prepared.profile
@@ -615,15 +616,15 @@ def store_card_file(
     )
     said = [f"Added {named} to Characters.", *prepared.notes]
     app._store.cards.set_original_file(
-        card_id, app._store.files.add_file(Owner.CARD, card_id, data, _original_extension(data))
+        card_id, app._store.files.add_file(FileType.CARD, card_id, data, _original_extension(data))
     )
     pictures: list[CardPicture] = []
     if prepared.main is not None:
-        pictures.append(save(app._store.files, prepared.main, card_id, CardPicture))
+        pictures.append(save(app._store.files, FileType.CARD, prepared.main, card_id, CardPicture))
     elif prepared.main_refused:
         said.append(f"The picture isn't kept. {prepared.main_refused}")
     for asset, picture in prepared.others:
-        saved = save(app._store.files, picture, card_id, CardPicture)
+        saved = save(app._store.files, FileType.CARD, picture, card_id, CardPicture)
         if all(kept.file != saved.file for kept in pictures):
             kind = _KINDS.get(asset.type, CardPictureKind.OTHER)
             pictures.append(replace(saved, kind=kind, name=asset.name))

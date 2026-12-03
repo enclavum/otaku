@@ -63,6 +63,11 @@ class TestSealApiKeys:
             '[a]\napi_key = "sealed:plain-1"\n\n[b]\nurl = "y"\napi_key = "sealed:plain-2"\n'
         )
 
+    def test_a_child_tables_plain_key_is_sealed_too(self) -> None:
+        text = '[drawing.comfyui]\nurl = "y"\napi_key = "plain"\n'
+        migrated = seal_api_keys(lambda v: f"sealed:{v}", _is_sealed)(text)
+        assert migrated == '[drawing.comfyui]\nurl = "y"\napi_key = "sealed:plain"\n'
+
     def test_sealed_and_empty_keys_stay(self) -> None:
         text = '[a]\napi_key = "sealed:abc"\n\n[b]\napi_key = ""\n'
         assert seal_api_keys(lambda v: "BOOM", _is_sealed)(text) is text

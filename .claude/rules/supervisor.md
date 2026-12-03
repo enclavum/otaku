@@ -6,7 +6,7 @@ paths:
   - "otaku/backend/story/play.py"
   - "otaku/backend/story/request.py"
   - "otaku/backend/story/state/**/*"
-  - "otaku/backend/story/agents.py"
+  - "otaku/backend/story/agents/*.py"
   - "otaku/prompts/templates/prompt_supervisor_*.hbs"
 ---
 
@@ -51,8 +51,15 @@ and the author's answer are due at once.
 
 ## Which way a review reads
 
+A review builds its request itself, its context its own (`SupervisorRun`:
+the story's prompt cut where its state stands and its messages placed in
+the prompt at its split marks, or a request of its own of the last
+messages), and is asked as every agent's completion about the story is
+(`agents.completion`: `AgentContextMode`, `AgentStoryCompletion`); what
+follows is how it reads.
+
 Each job's way is decided by the orchestrator, never a setting
-(`AgentOrchestrator._supervisor_mode`): the story's LAST MESSAGES (`TAIL`)
+(`backend.story.agents.completion.choose_context_mode`): the story's LAST MESSAGES (`SHORT`)
 where its supervisor has a model of its own, where the turns' model is
 not served on this machine — the whole story sent again is billed
 again, a server that cannot say counted so — and on the text wire,
@@ -62,22 +69,22 @@ otherwise.
 ## The prompt
 
 Each way of reading has its template, `supervisor_full_prompt` and
-`supervisor_tail_prompt`, both including the rules
+`supervisor_short_prompt`, both including the rules
 (`supervisor_rules_partial`, `{{> supervisor_rules}}`,
 `templating.include`). The messages are never text in it: a template
-holds a SPLIT MARK where they go (`{{*new_messages}}`, the tail's
+holds a SPLIT MARK where they go (`{{*new_messages}}`, the short one's
 `{{*preceding_messages}}` too), and the prompt is cut there
-(`templating.split`) — its texts go as the reader's injected turns, the
+(`agents.completion.split_prompt`) — its texts go as the reader's injected turns, the
 messages as turns of their own. A template that writes such a name as
 a plain tag is refused (`prompts.load`).
 
 ## Full: the play's own request, never assembled again
 
-Under `SupervisorMode.FULL` the call is the request the play SENT, cut
+Under `AgentContextMode.FULL` the call is the request the play SENT, cut
 where the state stands (`AssembledPrompt.cut_at`), then the prompt, the
 messages since the state at its split mark — those the request carried
 as it carried them, the reply it never sent composed by the run as the
-tail's are — every input of the chat template the play's, its thinking
+short read's are — every input of the chat template the play's, its thinking
 level among them. The orchestrator hands the request over as it was
 sent; reading it is the supervisor's.
 Assembling the chain again gives another text (a spent cue, a numbered
@@ -94,13 +101,13 @@ message, which carries the state just made at it. Reviews forced one after anoth
 reuse the engine's cache by themselves: each request begins as the one
 before it did, up to that one's cut.
 
-## Tail: a request of its own
+## Short: a request of its own
 
-Under `SupervisorMode.TAIL` the call is a request of its own, on the
+Under `AgentContextMode.SHORT` the call is a request of its own, on the
 story's model or the turns': the prompt, with the story's premise
 (`SupervisorJob.premise`, the story's own text, never the injections
 beside it in the play's system message — instructions to the narrator),
-the few messages before the state as what it holds already (`run._TAIL_MODE_CONTEXT`, from the
+the few messages before the state as what it holds already (`supervisor.run._SHORT_READ_MESSAGES`, from the
 first player's line among them, none at the story's start) and those
 since it at their split marks, composed as a request composes them
 (`assembler.wire_text`), tool rows and card rows left out. It runs at
@@ -138,7 +145,7 @@ A key the record shows and the reply may give
 is a change, a blank keeping what stood; one only the reply holds is
 its own, replacing what stood (`schema.merge_by_scope`). A "[requested]" written back
 reads as nothing. It
-is shown the JSON unindented, a section a line (`response_json`): a
+is shown the JSON unindented, a section a line (`agents.schema.generate_schema_example`): a
 model answers in the layout it is shown. No rule bound to
 a language: no word list, nothing matched on the story's text but a
 name's case. Names in
@@ -178,7 +185,7 @@ change.
 Every top-level object of the schema is a SECTION, and the schema is the
 one place they are listed: every other list of them — the setting's
 flags (`sections`), the response's schema and its example
-(`schema.response_json`), the `tracked` mapping the templates read — is
+(`agents.schema.generate_schema_example`), the `tracked` mapping the templates read — is
 derived from it, never spelled again; `state.sections()` gives a frontend
 the ones a story switches on or off. The file is read and walked by
 `schema`, which names no section; `state` holds the state's rules over
@@ -228,7 +235,7 @@ character is named from the CAST where it can be (`state.cast`, the
 rules' `cast`): the names the story knows by the message — its cards'
 characters, the player each was brought in for, and every character its
 lore follows through a scene the chain has ended
-(`AgentOrchestrator._known_names`), so one who left keeps their name
+(`backend.story.agents.completion.list_known_names`), so one who left keeps their name
 when they come back — and whoever is in the scene. One
 whose name the story has not given yet goes by a description the model
 makes up, a name like any other to the code: tracked, and once named,
@@ -328,4 +335,4 @@ story's own whose provider is gone, said in the agents log —
 leaves the supervisor in `error` there, its message saying why, until
 its next call — drawn by neither frontend yet. Each way of reading files
 its requests and its usage under a purpose of its own
-(`supervisor-full`, `supervisor-tail`).
+(`supervisor-full`, `supervisor-short`).

@@ -30,10 +30,13 @@ from otaku.settings.migrations.surgery import Migration, update_settings_file
 # keys are the new names. 0.4.0: the two rollups say WHOSE history each
 # is — the story-so-far over scene summaries, a character's own over
 # their journal. 0.11.0: the notes' prompt is named as its tool is.
+# 0.12.0: the supervisor's prompt of the last messages is named as its
+# way of reading is.
 _RENAMED = (
     ("story_so_far_prompt", "scene_history_prompt"),
     ("history_prompt", "journal_history_prompt"),
     ("tool_assistant_notes_prompt", "tool_notes_prompt"),
+    ("supervisor_tail_prompt", "supervisor_short_prompt"),
 )
 
 

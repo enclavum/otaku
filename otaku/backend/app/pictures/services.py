@@ -34,7 +34,7 @@ from PIL import Image, ImageOps, UnidentifiedImageError
 from otaku.backend.app.core.services import App
 from otaku.backend.errors import Invalid, NotFound
 from otaku.formatting import format_megabytes
-from otaku.store.files import FileStore, Owner
+from otaku.store.files import FileStore, FileType
 from otaku.store.pictures import Attachment, CardPicture
 
 try:  # HEIC needs libheif, which pillow-heif bundles — except on Pyodide.
@@ -64,11 +64,6 @@ _HEIF_BRANDS = (b"heic", b"heix", b"hevc", b"hevx", b"heim", b"heis", b"mif1", b
 _NO_SUCH_PICTURE = "No such picture."
 # What a stored picture is saved as: one of the kinds an owner's row records.
 _Stored = TypeVar("_Stored", Attachment, CardPicture)
-# Whose number a new picture is filed under: a turn's its story's, a card's its card's.
-_OWNERS: dict[type[Attachment | CardPicture], Owner] = {
-    Attachment: Owner.STORY,
-    CardPicture: Owner.CARD,
-}
 
 
 @dataclass(frozen=True)
@@ -110,14 +105,25 @@ def get_thumbnail(app: App, name: str) -> bytes:
     return found
 
 
-def save(files: FileStore, picture: IntakePicture, number: int, made: type[_Stored]) -> _Stored:
-    """A picture into the folder and the picture stored as `made`, the
-    kind its owner's row records (`store.pictures`), `number` its owner's
-    — a turn's story's, a card's own. Apart from `read_picture` so a turn
-    can read every picture first and save none until all of them are: a
-    refusal then leaves the folder as it was."""
+def save(
+    files: FileStore,
+    file_type: FileType,
+    picture: IntakePicture,
+    number: int,
+    made: type[_Stored],
+) -> _Stored:
+    """A picture into the folder, filed as `file_type` under `number`, its
+    owner's — a turn's or an illustration's story's, a card's own — and
+    the picture stored as `made`, the kind its owner's row records
+    (`store.pictures`). Apart from `read_picture` so a turn can read every
+    picture first and save none until all of them are: a refusal then
+    leaves the folder as it was."""
     name = files.add_picture(
-        _OWNERS[made], number, picture.data, picture.media_type, thumb=picture.thumb
+        file_type,
+        number,
+        picture.data,
+        picture.media_type,
+        thumb=picture.thumb,
     )
     return made(
         file=name,

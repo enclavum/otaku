@@ -23,9 +23,10 @@ from typing import Any, TypeVar
 from otaku import __version__, encryption
 from otaku import prompts as prompts_file
 from otaku.agents.extractor.agent import Extractor
+from otaku.agents.illustrator.agent import Illustrator
 from otaku.agents.runner import AgentRunner
 from otaku.agents.supervisor.agent import Supervisor
-from otaku.agents.warmup.agent import WarmUp
+from otaku.agents.warm_up.agent import WarmUp
 from otaku.backend import _samples
 from otaku.backend.api import Api
 from otaku.backend.app import passwords
@@ -39,7 +40,7 @@ from otaku.encryption import AskSecret, Cipher, SealedError
 from otaku.encryption import EncryptionError as EncryptionError
 from otaku.formatting import pretty_path
 from otaku.integrations import Integrations, default_sections
-from otaku.logging import AgentsLog, ErrorLog, LogLevel, RequestLog, SystemLog
+from otaku.logging import AgentsLog, ErrorLog, IntegrationsLog, LogLevel, RequestLog, SystemLog
 from otaku.prompts import migrations as prompt_migrations
 from otaku.providers import ProviderConfig, Registry, autoconfigure
 from otaku.settings import Secrets, migrations, write_atomic
@@ -109,19 +110,22 @@ def open_app(root: str | Path | None = None, *, ask_secret: AskSecret | None = N
     cipher = _unlock_cipher(config, paths, ask_secret=ask_secret)
     state, state_warnings = state_file.load(paths.state_file)
     notices += state_warnings
+    # `[logs] days = 0` turns every log off but the error log, which is
+    # always written, and keeps its own days then.
+    request_log = RequestLog(paths.logs_dir, cipher, keep_days=config.log_days)
+    integrations_log = IntegrationsLog(paths.logs_dir, cipher, keep_days=config.log_days)
+    system_log = SystemLog(paths.logs_dir, keep_days=config.log_days)
+    agents_log = AgentsLog(paths.logs_dir, keep_days=config.log_days)
+    error_log = ErrorLog(paths.logs_dir, keep_days=config.log_days or _ERROR_LOG_DAYS)
     # ONE providers dict for the whole app: the registry the panel
     # updates is what every resolution reads, so a provider added or
     # edited there is visible everywhere at once. The invariant: names
     # are the stable handle — a config may swap under a running pass,
     # which resolves its client by name.
-    # `[logs] days = 0` turns the request and system logs off; the error
-    # log is always written, and keeps its own days then.
-    errors = ErrorLog(paths.logs_dir, keep_days=config.log_days or _ERROR_LOG_DAYS)
-    requests = RequestLog(paths.logs_dir, cipher, keep_days=config.log_days)
     registry = Registry(
         providers,
-        request_sink=requests,
-        error_sink=errors,
+        request_sink=request_log,
+        error_sink=error_log,
         smooth=config.smooth_streaming,
     )
     # A section named for no supported provider is not served, and the
@@ -130,7 +134,7 @@ def open_app(root: str | Path | None = None, *, ask_secret: AskSecret | None = N
         f"Ignoring provider section [{name}]: no supported provider is named so."
         for name in registry.ignored
     ]
-    integrations = Integrations.bind(integration_settings)
+    integrations = Integrations.bind(integration_settings, integration_sink=integrations_log)
     # A model remembered for a role whose provider is still configured
     # stands; a stale one is reported and dropped — the writing one leaves the
     # app modelless, every model-facing door saying so until a pick;
@@ -156,13 +160,13 @@ def open_app(root: str | Path | None = None, *, ask_secret: AskSecret | None = N
     # marks `show`: a ladder that ran, a backup that failed, a vacuum.
     # Those the user is told, before the banner, with the launch's other
     # reports.
-    system_log = SystemLog(paths.logs_dir, keep_days=config.log_days)
-    agents_log = AgentsLog(paths.logs_dir, keep_days=config.log_days)
     for note in store.notes:
         system_log.record(note.text, LogLevel[note.level])
         if note.show:
             notices.append(note.show)
-    pruned = sum(log.prune() for log in (requests, system_log, agents_log, errors))
+    pruned = sum(
+        log.prune() for log in (request_log, integrations_log, system_log, agents_log, error_log)
+    )
     if pruned:
         system_log.record(f"logs pruned: {pruned} old file(s) removed")
     # The agents' own store connection (WAL makes the concurrent write
@@ -171,13 +175,13 @@ def open_app(root: str | Path | None = None, *, ask_secret: AskSecret | None = N
     # [lore_extraction] says: `enabled` only gates the idle scheduling, so
     # a forced pass always has its one path. Which runs first is each
     # agent's priority (`AgentPolicy`); what the agents do, the story's
-    # orchestrator (`story.agents.AgentOrchestrator`).
+    # orchestrator (`story.agents.orchestrator.AgentOrchestrator`).
     agent_runner = AgentRunner(
         lambda: Store.open(paths.database_file, cipher, backups_dir=paths.backups_dir),
         registry,
         agents_log,
-        (Supervisor(), WarmUp(), Extractor()),
-        errors=errors,
+        (Illustrator(), Supervisor(), WarmUp(), Extractor()),
+        errors=error_log,
     )
     try:
         app = App.start(
@@ -226,6 +230,17 @@ def request_log(
     paths = Paths.resolve(root)
     cipher = _unlock_cipher(_read_config(paths), paths, ask_secret=ask_secret)
     return RequestLog(paths.logs_dir, cipher)
+
+
+def integrations_log(
+    root: str | Path | None = None, *, ask_secret: AskSecret | None = None
+) -> IntegrationsLog:
+    """The integrations log, unlocked as the request log is
+    (`request_log`): its bodies are sealed alike. Raises
+    ConfigError/EncryptionError."""
+    paths = Paths.resolve(root)
+    cipher = _unlock_cipher(_read_config(paths), paths, ask_secret=ask_secret)
+    return IntegrationsLog(paths.logs_dir, cipher)
 
 
 def system_log(root: str | Path | None = None) -> SystemLog:
@@ -340,6 +355,11 @@ def _load_config(
     providers, key_warnings = _resolve_api_keys(paths, providers_file.load(paths.providers_file))
     integration_settings = integrations_file.load(paths.integrations_file)
     integrations, more_warnings = _resolve_api_keys(paths, integration_settings.integrations)
+    for name, section in integrations.items():
+        if section.subsections:  # an engine's key sits in its subsection
+            subsections, sub_warnings = _resolve_api_keys(paths, dict(section.subsections))
+            integrations[name] = replace(section, subsections=subsections)
+            more_warnings += sub_warnings
     integration_settings = replace(integration_settings, integrations=integrations)
     return config, providers, integration_settings, notices + key_warnings + more_warnings
 

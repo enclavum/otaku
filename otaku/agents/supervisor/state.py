@@ -29,10 +29,11 @@ from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 from typing import Any, NamedTuple
 
+from otaku.agents.schema import has_keys
 from otaku.agents.supervisor.schema import (
-    PROPERTIES,
     SCOPE,
     SECTIONS,
+    STATE_SCHEMA,
     Record,
     Schema,
     as_integer,
@@ -41,7 +42,6 @@ from otaku.agents.supervisor.schema import (
     conform,
     inherit_scopes,
     is_empty,
-    is_object_with_keys,
     keys_in_scope,
     merge_by_scope,
     merge_patch,
@@ -114,14 +114,14 @@ def _check_names() -> None:
     missing = [
         name
         for name in (_WORLD, _CHARACTERS, QUESTION, _STAGE, _SETTING, _CONVERSATION)
-        if name not in PROPERTIES
+        if name not in STATE_SCHEMA["properties"]
     ]
     inside = {
         _STAGE: (_LEFT, _JOINED, _RENAMED),
         _SETTING: (_PLACE, _DATE, _DAYS_PASSED, _DAYS_ROLLED_OVER),
     }
     for section, keys in inside.items():
-        held = PROPERTIES.get(section, {}).get("properties", {})
+        held = STATE_SCHEMA["properties"].get(section, {}).get("properties", {})
         missing += [f"{section}.{key}" for key in keys if key not in held]
     if missing:
         raise RuntimeError(f"format/schema.json lacks what the code names: {', '.join(missing)}")
@@ -303,7 +303,7 @@ def read_update(text: str, schema: Schema) -> Record:
 
 def _stage_schema(node: Schema, present: Sequence[str]) -> Schema:
     """The stage as a call asks for it: who left, joined or was renamed —
-    the renames an open map (`is_object_with_keys`), empty until a name comes out —
+    the renames an open map (`has_keys`), empty until a name comes out —
     and on an empty stage, a first call's or one after everyone left, who
     joined alone: everyone in the scene, required (`_is_required`)."""
     if present:
@@ -572,7 +572,7 @@ def _call_schemas(record: Record, config: StoryStateConfig, scope: str) -> dict[
     present = in_scene(record)
     items = _tracker_items(config)
     called: dict[str, Schema] = {}
-    for name, node in PROPERTIES.items():
+    for name, node in STATE_SCHEMA["properties"].items():
         if name in items:
             made = _tracker_properties(name, items[name], present)
             if made:
@@ -633,7 +633,7 @@ def _mark_requested(
     marked: dict[str, Any] = {}
     for name, value in shown.items():
         node = properties.get(name, {})
-        if is_object_with_keys(node):
+        if has_keys(node):
             marked[name] = _mark_requested(node["properties"], as_object(value), (*path, name))
         else:
             marked[name] = _REQUESTED if _is_requested((*path, name), node, value) else value
@@ -662,4 +662,4 @@ def _sentence_case(items: object) -> dict[str, Any]:
 
 def _in_schema_order(values: Record) -> dict[str, Any]:
     """`values`' top-level keys in the schema's order."""
-    return {name: values[name] for name in PROPERTIES if name in values}
+    return {name: values[name] for name in STATE_SCHEMA["properties"] if name in values}

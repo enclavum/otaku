@@ -11,8 +11,9 @@ machine serves one request at a time. Each agent declares its policy
 - a pending job is due at once, or deferred until `release` — whoever
   defers it decides when, and is told when one is deferred again, put
   back after a user call (`on_put_back`, by its agent's name);
-- of the jobs due, the highest priority runs first, and an agent's own
-  in the order of their keys;
+- of the jobs due, a prioritized one runs first — submitted so, for the
+  reader asked for it — then the highest priority, and an agent's own in
+  the order of their keys;
 - the user's own calls — the reader's turn, a card from pictures,
   dictation — come first (`give_way`): while one lasts, no agent job
   starts on its engine, and a preemptible one running there stops at its
@@ -20,7 +21,7 @@ machine serves one request at a time. Each agent declares its policy
   or its agent's jobs are not resumable, and then it ends cancelled; a
   job on another engine, or a hosted one, is left alone;
 - a run's end sets its result on the job's future, and whatever follows
-  it is its done callbacks' (`backend.story.agents.AgentOrchestrator`).
+  it is its done callbacks' (`backend.story.agents.orchestrator.AgentOrchestrator`).
 
 `shutdown` stops them all, never joining the thread, so exit is
 immediate. Never on the exit path, so an agent never blocks the reader
@@ -49,8 +50,9 @@ from otaku.agents.base.agent import Agent
 from otaku.agents.base.job import AgentJob, AgentJobFuture, AgentJobResult
 from otaku.agents.base.run import AgentRunContext
 from otaku.agents.extractor.agent import Extractor
+from otaku.agents.illustrator.agent import Illustrator
 from otaku.agents.supervisor.agent import Supervisor
-from otaku.agents.warmup.agent import WarmUp
+from otaku.agents.warm_up.agent import WarmUp
 from otaku.formatting import format_duration
 from otaku.logging import AgentsLog, ErrorLog, LogLevel
 from otaku.providers import Locality, Registry
@@ -67,6 +69,7 @@ _PREEMPT_WAIT = 120.0
 _PREEMPT_TICK = 0.05
 # The agents, by the names their state is kept and answered under.
 EXTRACTOR = Extractor.name
+ILLUSTRATOR = Illustrator.name
 SUPERVISOR = Supervisor.name
 WARM_UP = WarmUp.name
 
@@ -119,18 +122,21 @@ class AgentRunner:
             self._thread = threading.Thread(target=self._loop, name="otaku-agents", daemon=True)
             self._thread.start()
 
-    def submit(self, job: AgentJob, *, deferred: bool = False) -> AgentJobFuture:
+    def submit(
+        self, job: AgentJob, *, deferred: bool = False, prioritized: bool = False
+    ) -> AgentJobFuture:
         """Hold `job` as pending under its agent and its key — due at once,
-        or, `deferred`, until `release` — and answer its future. A job
+        or, `deferred`, until `release` — and answer its future; where
+        `prioritized`, ahead of every agent's own priority. A job
         replacing a pending one keeps what its agent keeps of it
-        (`Agent.merged`), and is due at once where that one was. Never
-        preempts a job in flight. Raises TypeError for a job no agent
-        takes."""
+        (`Agent.merged`), and is due at once, and prioritized, where that
+        one was. Never preempts a job in flight. Raises TypeError for a
+        job no agent takes."""
         agent = self._agent_of(job)
         with self._cond:
             how = "dropped" if self._stopped else "replaced"
             if self._stopped:
-                future = AgentJobFuture(job, self._cancel)
+                future = AgentJobFuture(job, prioritized=prioritized, cancel=self._cancel)
                 dropped = [future]
                 deferred = False
             else:
@@ -140,11 +146,14 @@ class AgentRunner:
                 if replaced is not None:
                     job = agent.merged(replaced.future.job, job)
                     deferred = deferred and replaced.deferred
-                future = AgentJobFuture(job, self._cancel)
+                    prioritized = prioritized or replaced.future.prioritized
+                future = AgentJobFuture(job, prioritized=prioritized, cancel=self._cancel)
                 self._futures[(agent.name, job.story_id)] = future
                 self._pending[key] = _Pending(future, deferred, due=not deferred)
                 self._cond.notify_all()
         due = "deferred" if deferred else "due at once"
+        if prioritized:
+            due += ", prioritized"
         self._record(agent.name, f"submitted ({job.label}): {due}")
         self._finish_dropped(dropped, how)
         return future
@@ -322,8 +331,9 @@ class AgentRunner:
 
     def _ready(self) -> tuple[str, tuple[Hashable, ...]] | None:
         """The pending job to run now: due, on an engine no user call
-        holds, the highest priority first and an agent's own by their
-        keys. Under the lock."""
+        holds, a prioritized one first, then the highest priority — among
+        prioritized ones too — and an agent's own by their keys. Under the
+        lock."""
         due = [
             (key, pending)
             for key, pending in self._pending.items()
@@ -331,8 +341,13 @@ class AgentRunner:
         ]
         if not due:
             return None
-        key, _ = min(due, key=lambda item: (self._agents[item[0][0]].policy.priority, item[0][1]))
+        key, _ = min(due, key=lambda item: (*self._rank(item[0][0], item[1]), item[0][1]))
         return key
+
+    def _rank(self, agent: str, pending: _Pending) -> tuple[int, int]:
+        """Where a due job stands in the order: a prioritized one ahead of
+        every other, then by its agent's priority (1 the highest)."""
+        return (0 if pending.future.prioritized else 1, self._agents[agent].policy.priority)
 
     def _claim(self, key: tuple[str, tuple[Hashable, ...]]) -> tuple[Agent, AgentJobFuture]:
         """Make the pending job under `key` the one in flight, its stop
@@ -405,12 +420,14 @@ class AgentRunner:
         """Hold the preempted job in flight as pending again, as it was
         submitted — due at once, or deferred until `release` — unless a
         newer job of its key is waiting, which covers it, keeping what its
-        agent keeps of the one in flight as `submit` does. Under the lock."""
+        agent keeps of the one in flight, and its being due and
+        prioritized, as `submit` does. Under the lock."""
         key = (agent.name, flight.future.job.key)
         waiting = self._pending.get(key)
         if waiting is not None:
             # Not running yet, so its job may still change.
             waiting.future.job = agent.merged(flight.future.job, waiting.future.job)
+            waiting.future.prioritized = waiting.future.prioritized or flight.future.prioritized
             if not flight.deferred:
                 waiting.deferred, waiting.due = False, True
             return False

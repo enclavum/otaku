@@ -1,0 +1,6 @@
+{
+  "caption": "The lantern on the cellar stairs",  // the picture's title, a few words.
+  "prompt": "Mara stands halfway down the cellar stairs, holding a lantern high; Tomas waits at the bottom with his back to the wall. Water runs up the stone steps past their boots. Warm lantern light on their faces, cold blue dark below.",  // the picture in plain sentences - who is in frame, where each stands and what they do, their faces and clothes as the story has them at this moment, the place around them, the light and the mood. Call each character in frame by their name in "characters".
+  "aspect": "portrait",  // "portrait" for one or two figures close, "landscape" for a place or a group, "square" otherwise.
+  "characters": ["Mara", "Tomas"]  // the names of everyone in frame.
+}

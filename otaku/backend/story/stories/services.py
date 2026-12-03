@@ -20,7 +20,7 @@ from otaku.backend.errors import (
     Invalid,
     NotFound,
 )
-from otaku.backend.story.agents import AgentOrchestrator
+from otaku.backend.story.agents.orchestrator import AgentOrchestrator
 from otaku.backend.story.cards import services as cards
 from otaku.backend.story.chain import (
     Discard,

@@ -26,9 +26,13 @@ the page's margin (`dossier.js` `madeBy`), the terminal's preview
 (`dossier/base.py` `made_by`).
 
 A message's pictures and a library card's are files beside the database
-(`store/files.py`, named by their `Owner`), coming in through one reader
-below both frontends (`backend.app.pictures.services`), and swept
-against what both tables name (`Store.sweep_files`). A card's pictures
+(`store/files.py`, named by their `FileType`), coming in through one reader
+below both frontends (`backend.app.pictures.services`), and so are the
+story's illustrations — of a message, a character's portrait, a
+place — the story's own files; all swept against what the three tables
+name (`Store.sweep_files`), an illustration's drawing request naming the
+pictures it sent along, kept while a redraw may send them again — a
+card's portrait, a portrait the story keeps. A card's pictures
 carry their kind (`pictures.CardPicture`): its portraits first, the first
 the main one — what every story and both frontends show of it
 (`Card.portraits`) — then the expressions, backgrounds and others its

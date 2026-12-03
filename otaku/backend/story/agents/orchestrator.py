@@ -1,7 +1,9 @@
 """The story's background agents orchestrated (`AgentOrchestrator`):
-which agents act on each of a story's events, the jobs it builds for
-them, and what follows each job's end."""
+which agents act on each of a story's events, and what follows each
+job's end — the jobs themselves built by each agent's module beside it
+(`extractor`, `warm_up`, `supervisor`, `illustrator`)."""
 
+import sqlite3
 import threading
 import time
 from collections.abc import Callable, Sequence
@@ -9,28 +11,44 @@ from concurrent.futures import Future
 from dataclasses import dataclass, replace
 
 from otaku.agents.base.job import AgentJob, AgentJobFuture, AgentJobResult
-from otaku.agents.extractor.job import (
-    ExtractionSettings,
-    ExtractorJob,
-    ExtractorResult,
+from otaku.agents.completion import AgentContextMode
+from otaku.agents.extractor.job import ExtractorJob, ExtractorResult
+from otaku.agents.illustrator.job import (
+    IllustratorBaseJob,
+    IllustratorDrawJob,
+    IllustratorPromptJob,
+    IllustratorResult,
+    IllustratorStatus,
 )
-from otaku.agents.runner import EXTRACTOR, SUPERVISOR, WARM_UP
+from otaku.agents.runner import EXTRACTOR, ILLUSTRATOR, SUPERVISOR, WARM_UP
 from otaku.agents.supervisor.job import (
     SupervisorClarification,
     SupervisorJob,
-    SupervisorMode,
     SupervisorResult,
-    SupervisorSettings,
     SupervisorStatus,
 )
-from otaku.agents.warmup.job import WarmUpJob, WarmUpResult, WarmUpStatus
+from otaku.agents.warm_up.job import WarmUpJob, WarmUpResult, WarmUpStatus
 from otaku.backend.app.core.services import App
 from otaku.backend.app.models.services import CompletionType, LastPlayRequest, LastPlayRequests
-from otaku.backend.library.cards import services as library_cards
-from otaku.backend.story.request import assemble
+from otaku.backend.errors import Refused
+from otaku.backend.story.agents.completion import (
+    StoryPacked,
+    choose_context_mode,
+    pack_story,
+)
+from otaku.backend.story.agents.extractor import build_extractor_job
+from otaku.backend.story.agents.illustrator import (
+    build_draw_job,
+    build_prompt_job,
+    build_redraw_job,
+    choose_drawing_engine,
+    save_illustration,
+)
+from otaku.backend.story.agents.supervisor import build_supervisor_job
+from otaku.backend.story.agents.warm_up import build_warm_up_job
 from otaku.backend.story.settings.services import StorySettings, settings_of
-from otaku.context import assembler
 from otaku.context.prompt import AssembledPrompt, WireTurn, estimate_tokens
+from otaku.integrations import DrawingProgress
 from otaku.providers import Locality
 from otaku.settings.state import ModelRef, ModelRole
 from otaku.store.schema import Message
@@ -51,6 +69,13 @@ _WARM_UP_DEPTH = 20
 _RECENT_LINES = 20
 # How a review ended where it sent its request: the engine read it.
 _REVIEW_SENT = (SupervisorStatus.DONE, SupervisorStatus.FAILED, SupervisorStatus.CANCELLED)
+# How an illustrator's prompt job ended where it sent its request: the
+# engine read it.
+_PROMPT_SENT = (
+    IllustratorStatus.WRITTEN,
+    IllustratorStatus.FAILED,
+    IllustratorStatus.CANCELLED,
+)
 
 
 class AgentOrchestrator:
@@ -73,7 +98,7 @@ class AgentOrchestrator:
     - A turn ends (`on_turn_ended`): its request is what its engine holds
       now (`LastPlayRequests`). Clean, a regenerate's too, the supervisor where
       the story has one, reading the whole story or its last messages
-      (`_supervisor_mode`), deferred until its delay is over; clean and
+      (`completion.choose_context_mode`), deferred until its delay is over; clean and
       no review following, the warm-up where the next request differs far
       back (`_warm_up_decision`) — a review following decides at its end,
       for its call reads on the same engine; with a reply landed, the
@@ -100,7 +125,9 @@ class AgentOrchestrator:
       deferred: the supervisor's deferred reviews are released
       (`on_supervisor_due`).
 
-    Direct agent calls:
+    Direct agent calls — the reader asked, so each is submitted
+    prioritized, ahead of every agent's own priority, and so is what its
+    job is followed by of its own agent:
 
     - The reader forces an extraction pass: the extractor, at once,
       whatever its switches say (`force_extraction`).
@@ -108,6 +135,11 @@ class AgentOrchestrator:
       once (`force_review`).
     - The author answers a review's question: the review again, with the
       answers (`answer_review_question`).
+    - The reader asks for a picture of a message: the illustrator's
+      prompt job, what to draw there, at once, anything of its still at
+      work stopped (`illustrate`); for an illustration drawn again: one
+      drawing, at once, with what it was drawn with and a new seed
+      (`redraw`); and stops the illustrator (`stop_illustrator`).
 
     Agent hooks — a job's end, handed to the app's thread, never waited
     on by the agents':
@@ -123,6 +155,11 @@ class AgentOrchestrator:
       (`_on_supervisor_ended`).
     - A warm-up that warmed leaves its engine holding the next request
       (`_on_warm_up_ended`).
+    - An illustrator's prompt job that sent the story's last messages
+      leaves its engine holding something else, as a review does; one
+      that wrote its structured prompt is followed by the message's
+      picture, one drawing, saved as an illustration of the message
+      (`_on_illustrator_ended`).
 
     The warm-up's one rule (`_warm_up_decision`): the next request as a
     turn would send it, first differing from what its engine last read
@@ -191,9 +228,13 @@ class AgentOrchestrator:
         )
         supervisor_job = None
         if clean:
-            supervisor_job = self._build_supervisor_job(
-                story_id, model, sent, chain, context_window
+            story_packed = StoryPacked(
+                chain=chain,
+                model=model,
+                context_window=context_window,
+                mode=choose_context_mode(app, settings, settings.supervisor.model, model),
             )
+            supervisor_job = build_supervisor_job(app, story_id, story_packed, sent)
             if supervisor_job is not None:
                 self._submit(supervisor_job, reason="a turn ended clean", deferred=True)
         if clean and supervisor_job is None:
@@ -201,9 +242,7 @@ class AgentOrchestrator:
             if decision.job is not None:
                 self._submit(decision.job, reason=decision.reason)
         if landed and app._config().lore_enabled and settings.extractor.enabled:
-            self._submit(
-                self._build_extractor_job(story_id), reason="a reply landed", deferred=True
-            )
+            self._submit(build_extractor_job(app, story_id), reason="a reply landed", deferred=True)
 
     def on_story_moved_back(self, story_id: int, *, reason: str) -> None:
         """The story moves back — `reason` says how: its waiting jobs are
@@ -284,44 +323,35 @@ class AgentOrchestrator:
         """The reader forces an extraction pass: the extractor, at once, its gate and
         settle margin dropped, and whatever its switches say — its future
         answered."""
-        job = self._build_extractor_job(story_id, force=True)
-        return self._submit(job, reason="the reader forced a pass")
+        job = build_extractor_job(self._app, story_id, force=True)
+        return self._submit(job, reason="the reader forced a pass", prioritized=True)
 
     def force_review(
-        self, story_id: int, message_id: int, mode: SupervisorMode | None = None
+        self, story_id: int, message_id: int, mode: AgentContextMode | None = None
     ) -> AgentJobFuture | None:
         """The reader forces a review at a message on the story's chain: the
         supervisor over the story up to there, at once, the state there
-        replaced — its future; None where the message is not on the chain,
-        the story has no supervisor, the turns no model, or the play's
-        request there does not fit. It reads the story as `mode` says,
-        else as the story's reviews do (`_supervisor_mode`). One of the whole
-        story goes on from the request the play sends for the message: the
-        story up to the one before it, as it stands now. Its window is the
-        one the last turn on the model was cut to, else the model's as last
-        listed — a review never loads a model to learn it — else the
-        default."""
+        replaced — its future. It reads the story as `mode` says, else as
+        the story's reviews do, from where `completion.pack_story`
+        says. None where
+        the message is not on the chain, the story has no supervisor, the
+        turns no model, or the play's request there does not fit."""
         app = self._app
-        chain = app._store.stories.get_messages(story_id)
-        at = next((i for i, row in enumerate(chain) if row.id == message_id), None)
-        writing = app._model(ModelRole.WRITING)
-        if at is None or writing is None:
+        settings = settings_of(app, story_id)
+        story_packed = pack_story(
+            app,
+            story_id,
+            message_id,
+            settings,
+            settings.supervisor.model,
+            self._memory.turn_windows,
+            mode,
+        )
+        if story_packed is None:
             return None
-        up_to = chain[: at + 1]
-        window = self._memory.turn_windows.get(writing)
-        if window is None and (row := app._model_facts().row) is not None:
-            window = row.context_window
-        mode = mode or self._supervisor_mode(settings_of(app, story_id), writing)
-        sent: AssembledPrompt | None = None
-        if mode is SupervisorMode.FULL:
-            try:
-                # A story's first message had no request of the play's.
-                sent = assemble(app, story_id, window, chain[:at] or up_to)
-            except assembler.ContextOverflowError:
-                return None
-        job = self._build_supervisor_job(story_id, writing, sent, up_to, window, mode=mode)
-        reason = f"the reader asked for it, reading {mode.value}"
-        return None if job is None else self._submit(job, reason=reason)
+        job = build_supervisor_job(app, story_id, story_packed)
+        reason = f"the reader asked for it, reading {story_packed.mode.value}"
+        return None if job is None else self._submit(job, reason=reason, prioritized=True)
 
     def answer_review_question(
         self, job: SupervisorJob, clarification: SupervisorClarification
@@ -331,8 +361,78 @@ class AgentOrchestrator:
         answered."""
         pairs = (*job.clarifications, clarification)
         return self._submit(
-            replace(job, clarifications=pairs), reason="the author answered its question"
+            replace(job, clarifications=pairs),
+            reason="the author answered its question",
+            prioritized=True,
         )
+
+    def illustrate(self, story_id: int, message_id: int) -> AgentJobFuture | None:
+        """The reader asks for a picture of a message on the story's chain:
+        the illustrator's prompt job, what to draw of the moment there, at
+        once — its future; the drawing follows its structured prompt
+        (`_on_illustrator_ended`). Anything of the story's illustrator still
+        at work is stopped first. It reads the story as the story's agents
+        do, from where `completion.pack_story` says. None where the message is not on
+        the chain, the story's illustrator is off or its engine cannot
+        draw, the turns have no model, or the play's request there does
+        not fit."""
+        app = self._app
+        settings = settings_of(app, story_id)
+        if not settings.illustrator.enabled or choose_drawing_engine(app, settings) is None:
+            return None
+        story_packed = pack_story(
+            app,
+            story_id,
+            message_id,
+            settings,
+            settings.illustrator.model,
+            self._memory.turn_windows,
+        )
+        if story_packed is None:
+            return None
+        job = build_prompt_job(app, story_id, story_packed)
+        if job is None:
+            return None
+        self.stop_illustrator(story_id, reason="the reader asked for another picture")
+        reason = f"the reader asked for a picture, reading {story_packed.mode.value}"
+        return self._submit(job, reason=reason, prioritized=True)
+
+    def redraw(
+        self, story_id: int, illustration_id: int, prompt: str | None = None
+    ) -> AgentJobFuture | None:
+        """The reader asks for an illustration of the story drawn again: what
+        was sent to draw it sent again as it was — `prompt` in place of its
+        positive prompt where given — with a new seed, by the story's
+        engine, at once; its future. The new illustration lands beside it,
+        selected, with the same prompt response. Anything of the story's
+        illustrator still at work is stopped first. None where the story
+        has no such illustration, or its engine cannot draw."""
+        built = build_redraw_job(
+            self._app,
+            story_id,
+            illustration_id,
+            prompt,
+            on_progress=self._make_progress_hook(story_id),
+        )
+        if built is None:
+            return None
+        job, missing = built
+        if missing:
+            self._record(
+                f"{ILLUSTRATOR} (illustration {illustration_id}): {missing} picture(s) gone"
+            )
+        self.stop_illustrator(story_id, reason="the reader asked for a picture drawn again")
+        return self._submit(job, reason="the reader asked for it drawn again", prioritized=True)
+
+    def stop_illustrator(self, story_id: int, *, reason: str = "the reader stopped it") -> bool:
+        """The story's illustrator stopped — its prompt job or its drawing,
+        waiting or running — and the drawing that would have followed:
+        `reason` says why. False where nothing was at work."""
+        future = self._app._agents_runner.future(ILLUSTRATOR, story_id)
+        if future is None or not future.cancel():
+            return False
+        self._record(f"cancels {ILLUSTRATOR} ({future.job.label}): {reason}")
+        return True
 
     # ---------- what it remembers ----------
 
@@ -341,15 +441,23 @@ class AgentOrchestrator:
         launch — the input an answer asks again with; None for none."""
         return self._memory.supervisor_jobs.get(story_id)
 
+    def drawing_progress(self, story_id: int) -> DrawingProgress | None:
+        """How far the story's drawing at work is — its step, and the
+        picture so far where its engine sends one; None where none is."""
+        return self._memory.drawing_progress.get(story_id)
+
     # ---------- a job's end ----------
 
-    def _submit(self, job: AgentJob, *, reason: str, deferred: bool = False) -> AgentJobFuture:
+    def _submit(
+        self, job: AgentJob, *, reason: str, deferred: bool = False, prioritized: bool = False
+    ) -> AgentJobFuture:
         """`job` handed to the runner — due at once, or, `deferred`, until
-        its agent's timer releases it (`_timers`) — `reason` written beside
-        it, and its end followed on the app's thread."""
+        its agent's timer releases it (`_timers`); `prioritized` where the
+        reader asked for it, ahead of every agent's own priority — `reason`
+        written beside it, and its end followed on the app's thread."""
         runner = self._app._agents_runner
         self._record(f"submits {runner.name_of(job)} ({job.label}): {reason}")
-        future = runner.submit(job, deferred=deferred)
+        future = runner.submit(job, deferred=deferred, prioritized=prioritized)
         if deferred:
             self._timers()[runner.name_of(job)].start()
         future.add_done_callback(self._ended)
@@ -359,18 +467,22 @@ class AgentOrchestrator:
         """A job's end, on the thread that finished it: what follows it
         decided on the app's thread, this one never waiting for it."""
         assert isinstance(future, AgentJobFuture)
-        job, result = future.job, future.result()
-        self._app._run_nowait(lambda: self._follow(job, result), _FOLLOW_UP)
+        job, result, prioritized = future.job, future.result(), future.prioritized
+        self._app._run_nowait(lambda: self._follow(job, result, prioritized), _FOLLOW_UP)
 
-    def _follow(self, job: AgentJob, result: AgentJobResult) -> None:
+    def _follow(self, job: AgentJob, result: AgentJobResult, prioritized: bool) -> None:
         """On the app's thread: the job's agent's rule, written down, and
-        the job it names submitted."""
+        the job it names submitted — a job that follows one of its own
+        agent's prioritized where that one was."""
         if isinstance(job, ExtractorJob) and isinstance(result, ExtractorResult):
             decision = self._on_extractor_ended(job, result)
         elif isinstance(job, SupervisorJob) and isinstance(result, SupervisorResult):
             decision = self._on_supervisor_ended(job, result)
         elif isinstance(job, WarmUpJob) and isinstance(result, WarmUpResult):
             self._on_warm_up_ended(job, result)
+            decision = None
+        elif isinstance(job, IllustratorBaseJob) and isinstance(result, IllustratorResult):
+            self._on_illustrator_ended(job, result, prioritized)
             decision = None
         else:
             decision = None
@@ -420,8 +532,8 @@ class AgentOrchestrator:
         turn beginning."""
         if result.status is SupervisorStatus.DONE:
             self._memory.supervisor_jobs[job.story_id] = job
-        read = result.mode or job.settings.mode
-        if result.status in _REVIEW_SENT and read is SupervisorMode.TAIL:
+        read = result.mode or job.mode
+        if result.status in _REVIEW_SENT and read is AgentContextMode.SHORT:
             self._app._slot(LastPlayRequests).forget(job.provider)
         if result.cancelled:
             return _OrchestratorDecision(None, "the review was stopped")
@@ -435,6 +547,44 @@ class AgentOrchestrator:
                 job.story_id, job.model, job.thinking_level, tuple(job.prompt.as_chat())
             )
             self._app._slot(LastPlayRequests).set(job.provider, last)
+
+    def _on_illustrator_ended(
+        self, job: IllustratorBaseJob, result: IllustratorResult, prioritized: bool
+    ) -> None:
+        """A prompt job that sent the story's last messages leaves its engine
+        holding something else, as a review does; one that wrote its
+        structured prompt is followed by the message's picture
+        (`illustrator.build_draw_job`), prioritized where the prompt job was. A
+        drawing done is saved as an illustration of its subject. A job
+        stopped or failed is followed by nothing."""
+        self._memory.drawing_progress.pop(job.story_id, None)
+        if isinstance(job, IllustratorPromptJob):
+            read = result.mode or job.mode
+            if result.status in _PROMPT_SENT and read is AgentContextMode.SHORT:
+                self._app._slot(LastPlayRequests).forget(job.provider)
+            if result.structured_prompt is None:
+                return
+            draw_job = build_draw_job(
+                self._app,
+                job.story_id,
+                job.message_id,
+                result.structured_prompt,
+                on_progress=self._make_progress_hook(job.story_id),
+            )
+            after = f"after {ILLUSTRATOR} ({job.label})"
+            if draw_job is None:
+                self._record(f"{after}: nothing to draw — no engine can")
+            else:
+                self._submit(draw_job, reason=after, prioritized=prioritized)
+            return
+        assert isinstance(job, IllustratorDrawJob)  # the agent's two kinds of job
+        if result.drawing_result is None:
+            return
+        try:
+            save_illustration(self._app, job, result.drawing_result)
+        except (Refused, sqlite3.IntegrityError) as e:
+            # a picture the intake refuses, or a subject gone meanwhile
+            self._record(f"{ILLUSTRATOR} ({job.label}): not kept — {type(e).__name__}")
 
     # ---------- the warm-up's rule ----------
 
@@ -472,7 +622,7 @@ class AgentOrchestrator:
                 None, "the turns' window is unknown: no turn was played on it"
             )
         rows = app._store.stories.get_messages(story_id) if chain is None else chain
-        warm_up = self._build_warm_up_job(story_id, windows[writing], rows)
+        warm_up = build_warm_up_job(app, story_id, windows[writing], rows)
         if warm_up is None:
             return _OrchestratorDecision(None, "the next request cannot be built")
         if not self._warm_up_has_room(warm_up.prompt, rows):
@@ -522,160 +672,11 @@ class AgentOrchestrator:
         """The wire the story goes over on the model in use."""
         return settings.layout.completion_type(self._app._model_facts().can_complete_text)
 
-    # ---------- the jobs it builds ----------
-
-    def _build_extractor_job(self, story_id: int, *, force: bool = False) -> ExtractorJob:
-        """The extractor agent's job for a story as it stands: the story,
-        the model extraction asks, and the extraction settings — the one
-        composer, so a turn's pass and a forced one never disagree on it."""
-        app = self._app
-        config, prompts = app._config(), app._prompts()
-        extraction = app._model(ModelRole.EXTRACTION)
-        return ExtractorJob(
-            provider=extraction.provider if extraction is not None else "",
-            model=extraction.name if extraction is not None else "",
-            force=force,
-            story_id=story_id,
-            settings=ExtractionSettings(
-                extract_template=prompts.extract_prompt,
-                scene_history_template=prompts.scene_history_prompt,
-                journal_history_template=prompts.journal_history_prompt,
-                settle=config.settle_messages,
-                min_chars=config.scene_min_chars,
-                min_messages=config.scene_min_messages,
-            ),
-        )
-
-    def _build_warm_up_job(
-        self, story_id: int, context_window: int | None, chain: Sequence[Message] | None = None
-    ) -> WarmUpJob | None:
-        """The warm-up agent's job for a story as it stands — `chain` its
-        rows where the caller holds them: the turns' model, the thinking
-        level they are sent at, and the next request as the turn assembles
-        it (`request.assemble`) up to the reader's line, cut to
-        `context_window`. None without a model for the turns, for a story
-        with no message, or one that does not fit the window."""
-        app = self._app
-        model = app._model(ModelRole.WRITING)
-        if model is None:
-            return None
-        rows = app._store.stories.get_messages(story_id) if chain is None else chain
-        if not rows:
-            return None
-        # The reader's line, empty: it counts where the layout is decided by
-        # count, and never reaches the wire, a piece with no words.
-        rows = [*rows, Message(role="user", body="")]
-        try:
-            prompt = assemble(app, story_id, context_window, rows)
-        except assembler.ContextOverflowError:
-            return None
-        return WarmUpJob(
-            provider=model.provider,
-            model=model.name,
-            thinking_level=app._model_settings(model.name).level,
-            story_id=story_id,
-            prompt=prompt,
-            context_window=context_window,
-        )
-
-    def _build_supervisor_job(
-        self,
-        story_id: int,
-        turn_model: ModelRef,
-        play_request: AssembledPrompt | None,
-        chain: Sequence[Message],
-        context_window: int | None,
-        *,
-        mode: SupervisorMode | None = None,
-    ) -> SupervisorJob | None:
-        """The supervisor's job for a turn that just ended on `turn_model`:
-        `play_request` the last request it sent, `chain` the story's rows as
-        they stand. The review reads the story as `mode` says, else as
-        `_supervisor_mode` decides: the whole of it over `play_request`, on
-        `turn_model`; its last messages on the story's own model where it
-        has one, else on `turn_model` — each at its model's thinking level,
-        and held to the turn's window on `turn_model`. Either carries the
-        story's premise: the whole story's falls back to the last messages
-        once it no longer fits (`SupervisorRun.run`). None where the
-        story's supervisor is off, and for a review of the whole story with
-        no request to go on from."""
-        app = self._app
-        settings = settings_of(app, story_id)
-        if not settings.supervisor.enabled:
-            return None
-        mode = mode or self._supervisor_mode(settings, turn_model)
-        is_full_mode = mode is SupervisorMode.FULL
-        if is_full_mode and play_request is None:
-            return None
-        supervisor_model = turn_model if is_full_mode else settings.supervisor.model or turn_model
-        context_limit = app._config().context_limit
-        return SupervisorJob(
-            provider=supervisor_model.provider,
-            model=supervisor_model.name,
-            thinking_level=app._model_settings(supervisor_model.name).level,
-            story_id=story_id,
-            messages=tuple(chain),
-            past_prompt=play_request if is_full_mode else None,
-            known_names=self._known_names(story_id, chain),
-            premise=app._store.stories.get_system(story_id),
-            context_in_force=(
-                assembler.context_in_force(context_window, context_limit)
-                if context_window and supervisor_model == turn_model
-                else None
-            ),
-            settings=self._supervisor_settings(settings, mode),
-        )
-
-    def _supervisor_mode(self, settings: StorySettings, turn_model: ModelRef) -> SupervisorMode:
-        """How a review of a story played on `turn_model` reads it: its
-        last messages (TAIL) where the story's supervisor has a model of
-        its own; where `turn_model` is not served on this machine, since
-        the whole story sent again is billed again or waits on the network,
-        and a server that cannot say counts as remote; and on the text
-        wire, whose one text has no message to put the prompt in. The whole
-        story as the play sent it (FULL) otherwise."""
-        app = self._app
-        if settings.supervisor.model is not None:
-            return SupervisorMode.TAIL
-        client = app._providers.get(turn_model.provider)
-        if client is None or client.locality_of(turn_model.name) is not Locality.LOCAL:
-            return SupervisorMode.TAIL
-        completion_type = settings.layout.completion_type(app._model_facts().can_complete_text)
-        return (
-            SupervisorMode.FULL if completion_type is CompletionType.CHAT else SupervisorMode.TAIL
-        )
-
-    def _supervisor_settings(
-        self, settings: StorySettings, mode: SupervisorMode
-    ) -> SupervisorSettings:
-        """What the supervisor's call runs under for a story: what the
-        review reads of it (`mode`), what of its state it follows, and its
-        templates as prompts.toml stands, the rules included."""
-        prompts = self._app._prompts()
-        return SupervisorSettings(
-            mode=mode,
-            config=settings.supervisor.config,
-            full_template=prompts.supervisor_full_prompt,
-            tail_template=prompts.supervisor_tail_prompt,
-        )
-
-    def _known_names(self, story_id: int, chain: Sequence[Message]) -> tuple[str, ...]:
-        """The names a story knows by the end of `chain`, for a review to
-        choose from: each card's character brought in on it, and
-        the player the card was brought in for; and every character its
-        lore has followed through a scene the chain has ended — one who
-        left still known when they come back."""
-        store = self._app._store
-        brought = {row.speaker_id for row in chain if row.kind == "card"}
-        followed = store.journals.get_current(story_id, [row.id for row in chain])
-        names: list[str] = []
-        for character in store.characters.list(story_id):
-            if character.id in brought:
-                profile = library_cards.story_profile(character)
-                names += [character.name, profile.user if profile is not None else ""]
-            elif character.id in followed:
-                names.append(character.name)
-        return tuple(dict.fromkeys(name for name in names if name))
+    def _make_progress_hook(self, story_id: int) -> Callable[[DrawingProgress], None]:
+        """What a drawing of the story tells its progress to: kept for
+        `drawing_progress` until the drawing ends."""
+        memory = self._memory
+        return lambda progress: memory.drawing_progress.__setitem__(story_id, progress)
 
     @property
     def _memory(self) -> "_OrchestratorMemory":
@@ -702,14 +703,16 @@ class _OrchestratorMemory:
     id, the supervisor job that last stored the story's state — the input
     an answer asks again with; by the turns' model, the window its last
     turn was cut to (None where the engine stated none) — what the
-    warm-ups after it are cut to, the model perhaps unloaded by then; and by an
+    warm-ups after it are cut to, the model perhaps unloaded by then; by an
     agent's name, the timer that releases its deferred jobs (`_AgentTimer`),
-    once a job is deferred."""
+    once a job is deferred; and by story id, how far its drawing at work
+    is, until it ends."""
 
     def __init__(self) -> None:
         self.supervisor_jobs: dict[int, SupervisorJob] = {}
         self.turn_windows: dict[ModelRef, int | None] = {}
         self.timers: dict[str, _AgentTimer] = {}
+        self.drawing_progress: dict[int, DrawingProgress] = {}
 
 
 class _AgentTimer:

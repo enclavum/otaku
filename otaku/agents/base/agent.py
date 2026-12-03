@@ -9,7 +9,7 @@ from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from typing import Any, ClassVar
 
-from otaku.agents.base.job import AgentJobResult
+from otaku.agents.base.job import AgentJob, AgentJobResult
 from otaku.agents.base.run import AgentRunContext
 
 
@@ -19,7 +19,7 @@ class Agent(ABC):
     treats its jobs (`policy`)."""
 
     name: ClassVar[str]
-    job_type: ClassVar[type]
+    job_type: ClassVar[type[AgentJob]]
     policy: AgentPolicy
 
     @abstractmethod
@@ -43,7 +43,8 @@ class Agent(ABC):
 @dataclass(frozen=True)
 class AgentPolicy:
     """How the runner treats an agent's jobs: which go first where
-    several are due (`priority`, 1 the highest: the smaller first);
+    several are due (`priority`, 1 the highest: the smaller first — a job
+    submitted prioritized ahead of them all, `AgentRunner.submit`);
     whether a user call on the
     job's engine stops it at its next piece (`preemptible`) — a job that
     is not is left to finish beside the call; and whether a job so

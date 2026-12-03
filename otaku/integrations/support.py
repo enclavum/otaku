@@ -8,7 +8,14 @@ answer at; it answers 204, and refuses an empty message or one over
 
 from typing import ClassVar
 
-from otaku.integrations.base import Integration, post_json
+import httpx
+
+from otaku.integrations.base import (
+    TIMEOUT,
+    Integration,
+    IntegrationError,
+    RequestRecorder,
+)
 
 
 class SupportDesk(Integration):
@@ -22,9 +29,24 @@ class SupportDesk(Integration):
     max_message: ClassVar[int] = 5000  # the endpoint's own limit, its form's maxlength
 
     def send(self, message: str, email: str, *, user_agent: str) -> None:
-        """Post one request — `email` "" where none is given. Raises
-        IntegrationError where it could not be sent."""
+        """Post one request — `email` "" where none is given — recorded to
+        the integrations log. Raises IntegrationError where it could not
+        be sent."""
         body: dict[str, object] = {"message": message}
         if email:
             body["email"] = email
-        post_json(self.url, {"User-Agent": user_agent}, body)
+        request: dict[str, object] = {"method": "POST", "url": self.url, "json": body}
+        try:
+            with RequestRecorder(
+                self.id, request, integration_sink=self._integration_sink
+            ) as recorder:
+                reply = httpx.post(
+                    self.url, json=body, headers={"User-Agent": user_agent}, timeout=TIMEOUT
+                )
+                recorder.record_response(
+                    reply.status_code, reply.headers.get("content-type", ""), reply.content
+                )
+        except (httpx.HTTPError, httpx.InvalidURL) as e:
+            raise IntegrationError(f"could not reach the service ({e})") from e
+        if not reply.is_success:
+            raise IntegrationError(f"the service answered {reply.status_code}")

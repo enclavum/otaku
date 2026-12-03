@@ -24,7 +24,7 @@ from otaku.prompts import DEFAULTS, PLACEHOLDERS, Prompts, file_of, read_templat
 from otaku.templating import check, names, split_marks
 
 QUESTIONS = "tool_questions_prompt"
-FULL, TAIL = "supervisor_full_prompt", "supervisor_tail_prompt"
+FULL, SHORT = "supervisor_full_prompt", "supervisor_short_prompt"
 RULES = read_template(files("otaku.prompts") / "templates" / "partial_supervisor_rules.hbs")
 
 
@@ -83,7 +83,7 @@ class TestPrompts:
 class TestPartials:
     def test_every_template_reads_with_its_partials_included(self) -> None:
         prompts = Prompts(supervisor_rules_partial="THE RULES {{response_json}}")
-        for key in (FULL, TAIL):
+        for key in (FULL, SHORT):
             assert "{{> supervisor_rules}}" in DEFAULTS[key]
             read = getattr(prompts, key)
             assert "{{> supervisor_rules}}" not in read
@@ -107,7 +107,12 @@ class TestPartials:
 
     def test_the_messages_a_supervisor_prompt_names_are_split_marks(self) -> None:
         assert split_marks(DEFAULTS[FULL]) == {"new_messages"}
-        assert split_marks(DEFAULTS[TAIL]) == {"preceding_messages", "new_messages"}
+        assert split_marks(DEFAULTS[SHORT]) == {"preceding_messages", "new_messages"}
+
+    def test_the_messages_the_illustrators_short_prompt_names_are_a_split_mark(self) -> None:
+        # its full prompt follows the story's own request: it names none
+        assert split_marks(DEFAULTS["illustrator_full_prompt"]) == set()
+        assert split_marks(DEFAULTS["illustrator_short_prompt"]) == {"last_messages"}
 
 
 class TestWithPrompt:

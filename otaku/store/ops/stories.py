@@ -330,8 +330,10 @@ class StoryOps:
         gains a number ("<title> - N") — one that already carries a number
         is renumbered, never suffixed again — and an untitled source forks
         untitled. Deep copy through the cut: the message chain, the cast,
-        the states at its messages, every scene of that chain, and their
-        journals — a branch is the story so far, memory included. Extraction's settle margin has no
+        the states at its messages and their illustrations, the story's
+        portraits and places, every scene of that chain, and their
+        journals — a branch is the story so far, memory included; a
+        picture's file is shared by name. Extraction's settle margin has no
         business here: it exists because /undo and /regen can rewind the
         newest turns, and these scenes already cleared it in the source.
         A scene the copy later undoes past simply stops being current,
@@ -400,6 +402,18 @@ class StoryOps:
                 conn.execute(
                     'INSERT INTO states (story_id, message_id, "update", record, overrides, provider, model, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
                     (new_story, message_map[message_id], update, record, overrides, provider, model, created_at, now),
+                )
+
+            rows = conn.execute(
+                "SELECT message_id, character_id, place_name, prompt_response, drawing_request, file, width, height, size, selected, provider, model, created_at FROM illustrations WHERE story_id = ? ORDER BY id",
+                (story_id,),
+            ).fetchall()
+            for message_id, character_id, place_name, prompt_response, drawing_request, file, width, height, size, selected, provider, model, created_at in rows:
+                if message_id is not None and message_id not in copied:
+                    continue
+                conn.execute(
+                    "INSERT INTO illustrations (story_id, message_id, character_id, place_name, prompt_response, drawing_request, file, width, height, size, selected, provider, model, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    (new_story, message_map.get(message_id), character_map.get(character_id), place_name, prompt_response, drawing_request, file, width, height, size, selected, provider, model, created_at, now),
                 )
 
             scene_map: dict[int, int] = {}

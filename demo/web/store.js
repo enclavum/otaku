@@ -406,6 +406,8 @@ export function status() {
     agents: {
       extractor: { state: state.status ? "running" : "idle", message: state.status },
       supervisor: { state: "idle", message: "" },
+      "warm-up": { state: "idle", message: "" },
+      illustrator: { state: "idle", message: "" },
     },
     notices: [],
   };

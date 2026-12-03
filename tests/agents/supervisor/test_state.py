@@ -38,7 +38,7 @@ from typing import Any
 
 import pytest
 
-from otaku.agents.supervisor.schema import response_json
+from otaku.agents.schema import generate_schema_example
 from otaku.agents.supervisor.state import (
     QUESTION,
     StateFacts,
@@ -284,7 +284,7 @@ class TestScopeOut:
         assert '"scope"' not in text and '"title"' not in text
 
     def test_the_reply_is_shown_with_the_renames_empty(self) -> None:
-        shown = response_json(scope_out(SCENE, ALL))
+        shown = generate_schema_example(scope_out(SCENE, ALL))
         line = next(line for line in shown.splitlines() if line.startswith('"stage"'))
         assert '"renamed":{}' in line
 

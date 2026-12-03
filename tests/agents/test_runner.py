@@ -7,9 +7,12 @@ it kept (`Agent.merged`), and due at once where it was. A pending job is
 due at once, or deferred until `release`, which makes every deferred job
 due — one agent's alone where it names one; whoever releases them is
 told, by the agent's name, when a deferred one is deferred again, put
-back after a user call (`on_put_back`). Of the jobs due, the highest
-priority (the smallest number) runs first, and an agent's own in the
-order of their keys. While a user call holds an engine (`give_way`) —
+back after a user call (`on_put_back`). Of the jobs due, a prioritized
+one — what the reader asked for — runs before any other, then the
+highest priority (the smallest number), prioritized ones by it too, and
+an agent's own in the order of their keys; a job replacing a prioritized
+one, or put back after a user call, stays prioritized, and none stops a
+job already running. While a user call holds an engine (`give_way`) —
 as long as the longest of the calls on it lasts — no job starts on it,
 and a preemptible one running there stops at its next piece, is waited
 for while someone waits, and is put back as it was submitted — due at
@@ -311,6 +314,53 @@ class TestPending:
         order = [who for who, message, _ in log.lines if message.startswith("started")]
         assert order == ["holding", "holding", "other"]
 
+    def test_a_prioritized_job_runs_before_any_agents_own_priority(self, log, started) -> None:
+        first, second = Holding(AgentPolicy(priority=1)), Other(AgentPolicy(priority=2))
+        runner = runner_of(first, second, log=log)
+        first.gate("x").go.set()
+        second.gate("o").go.set()
+        runner.submit(Job(tag="x"))
+        runner.submit(OtherJob(tag="o"), prioritized=True)
+        start(started, runner)
+        wait_until(lambda: len(first.ran) + len(second.ran) == 2)
+        order = [who for who, message, _ in log.lines if message.startswith("started")]
+        assert order == ["other", "holding"]
+        assert "submitted (story 1): due at once, prioritized" in log.said("other")
+
+    def test_prioritized_jobs_run_by_their_agents_priority_then_by_key(self, log, started) -> None:
+        first, second = Holding(AgentPolicy(priority=1)), Other(AgentPolicy(priority=2))
+        runner = runner_of(first, second, log=log)
+        for agent, tag in ((first, "x"), (first, "w"), (second, "o")):
+            agent.gate(tag).go.set()
+        # the other agent's key is the smallest: its priority still comes after
+        runner.submit(OtherJob(tag="o", order=0), prioritized=True)
+        runner.submit(Job(tag="x", order=9), prioritized=True)
+        runner.submit(Job(tag="w", order=2), prioritized=True)
+        start(started, runner)
+        wait_until(lambda: len(first.ran) + len(second.ran) == 3)
+        assert first.ran == ["w", "x"]
+        order = [who for who, message, _ in log.lines if message.startswith("started")]
+        assert order == ["holding", "holding", "other"]
+
+    def test_a_prioritized_job_never_stops_one_already_running(self, log, started) -> None:
+        first, second = Holding(AgentPolicy(priority=2)), Other(AgentPolicy(priority=1))
+        runner = start(started, runner_of(first, second, log=log))
+        running = runner.submit(Job(tag="a"))
+        assert first.gate("a").began.wait(PATIENCE)
+        asked = runner.submit(OtherJob(tag="o"), prioritized=True)
+        time.sleep(0.1)
+        assert second.ran == [] and not running.done()
+        first.gate("a").go.set()
+        assert running.result(PATIENCE) == Result(tag="a")
+        second.gate("o").go.set()
+        assert asked.result(PATIENCE) == Result(tag="o")
+
+    def test_a_job_replacing_a_prioritized_one_is_prioritized(self, log) -> None:
+        runner = runner_of(Holding(), log=log)
+        assert runner.submit(Job(tag="old"), prioritized=True).prioritized
+        assert runner.submit(Job(tag="new")).prioritized
+        assert not runner.submit(Job(story_id=2, tag="alone")).prioritized
+
     def test_a_deferred_job_waits_until_released(self, log, started) -> None:
         agent = Holding()
         agent.gate("a").go.set()
@@ -532,6 +582,20 @@ class TestGiveWay:
         runner.release()
         assert future.result(PATIENCE) == Result(tag="a")
         assert agent.ran == ["a", "a"]
+
+    def test_a_prioritized_job_is_put_back_prioritized(self, log, started) -> None:
+        first, second = Holding(AgentPolicy(priority=2)), Other(AgentPolicy(priority=1))
+        runner = start(started, runner_of(first, second, log=log))
+        future = runner.submit(Job(tag="a"), prioritized=True)
+        assert first.gate("a").began.wait(PATIENCE)
+        with runner.give_way("omlx"):
+            # the other agent's own job, waiting meanwhile, comes after it
+            runner.submit(OtherJob(tag="o"))
+        wait_until(lambda: first.ran == ["a", "a"])
+        assert future.prioritized and second.ran == []
+        first.gate("a").go.set()
+        second.gate("o").go.set()
+        assert future.result(PATIENCE) == Result(tag="a")
 
     def test_a_job_due_at_once_is_put_back_due_at_once(self, log, started) -> None:
         agent = Holding()

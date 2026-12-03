@@ -426,7 +426,7 @@ class TestTheStatesTab:
             self.tab(app, story, "g" + UP + UP + RIGHT + SPACE + DOWN + DOWN + ENTER)
             asked = (
                 f"submits supervisor (story {story}, message {replies[-1]}): "
-                "the reader asked for it, reading tail"
+                "the reader asked for it, reading short"
             )
             wait_until(lambda: asked in by(app, "orchestrator"))
             wait_for_state(

@@ -10,20 +10,17 @@ import enum
 from collections.abc import Hashable
 from dataclasses import dataclass, field
 
-from otaku.agents.base.job import AgentJobResult
+from otaku.agents.base.job import AgentJob, AgentJobResult
 
 
-@dataclass(frozen=True)
-class ExtractorJob:
+@dataclass(frozen=True, kw_only=True)
+class ExtractorJob(AgentJob):
     """One pass to run: the story to extract from, the model extraction
     asks — its provider and its name, the engine's row asked for once it
     is loaded — and how. The settings ride the job, so the agent reads no
     settings files."""
 
-    provider: str
-    model: str
     force: bool  # the manual close: gate and settle margin dropped
-    story_id: int
     settings: ExtractionSettings
 
     @property

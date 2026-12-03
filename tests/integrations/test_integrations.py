@@ -2,21 +2,25 @@
 
 Every integration is in the one registry, under its id — its section's
 name; `default_sections` founds a keyless section for each one a section
-configures, and none for those that are not configurable (the sky's
-facts, the support desk). `Integrations.bind` binds EVERY integration:
-a configurable one to its section in the file, or to the one it is
-founded with where the file has none; a section no configurable
-integration is named for is passed over. `get` answers one by its class.
+configures — web search and drawing — and none for those that are not
+configurable (the sky's facts, the support desk, the card sites).
+`Integrations.bind` binds EVERY integration: a configurable one to its
+section in the file, or to the one it is founded with where the file
+has none; a section no configurable integration is named for is passed
+over. `get` answers one by its class.
 
 Web search is one integration under ONE key: `search` asks no engine
 without a key, and asks the engine the key belongs to — Tavily's keys
 start with "tvly", any other is Exa's — refusing an answer without
-results. The transport is stubbed: nothing leaves the machine.
+results, and writes what it sends to the integrations log, its key
+never among it. The transport is stubbed: nothing leaves the machine.
 """
 
+import json
 import re
 from typing import Any
 
+import httpx
 import pytest
 
 from otaku.integrations import (
@@ -46,12 +50,13 @@ class TestRegistry:
         for cls in ALL_INTEGRATIONS:
             assert re.fullmatch(r"[a-z]+(_[a-z]+)*", cls.id), cls.id
 
-    def test_only_web_search_is_configured_by_a_section(self) -> None:
-        assert {cls.id for cls in ALL_INTEGRATIONS if cls.configurable} == {"web_search"}
+    def test_only_web_search_and_drawing_are_configured_by_a_section(self) -> None:
+        configured = {cls.id for cls in ALL_INTEGRATIONS if cls.configurable}
+        assert configured == {"web_search", "drawing"}
         assert not Astronomy.configurable and not SupportDesk.configurable
 
     def test_a_default_section_has_no_key(self) -> None:
-        assert set(default_sections()) == {"web_search"}
+        assert set(default_sections()) == {"web_search", "drawing"}
         assert all(not config.api_key for config in default_sections().values())
 
 
@@ -122,6 +127,20 @@ class TestWebSearch:
             with pytest.raises(IntegrationError):
                 web_search("tvly-1").search("river", max_results=1)
 
+    def test_what_it_sends_is_written_to_the_log_its_key_never(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        stub_transport(monkeypatch, {"results": [{"title": "T", "content": "snip"}]})
+        sink = Sink()
+        config = IntegrationConfig("web_search", "", "tvly-secret")
+        WebSearch(config, integration_sink=sink).search("river", max_results=3)
+        [(integration, request)] = sink.requests
+        assert integration == "web_search"
+        assert request["method"] == "POST" and "tavily" in str(request["url"])
+        assert request["json"]["query"] == "river"  # type: ignore[index]
+        assert "tvly-secret" not in json.dumps(request)
+        assert sink.statuses == ["ok"]
+
     def test_results_are_read_dicts_alone(self, monkeypatch: pytest.MonkeyPatch) -> None:
         stub_transport(monkeypatch, {"results": [{"title": "A", "content": "a"}, "junk"]})
         assert web_search("tvly-1").search("q", max_results=2) == [SearchResult("A", "a")]
@@ -132,16 +151,37 @@ def web_search(key: str) -> WebSearch:
     return WebSearch(IntegrationConfig("web_search", "", key))
 
 
-def stub_transport(monkeypatch: pytest.MonkeyPatch, answer: Any) -> list[tuple[str, Any, Any]]:
-    """The transport answering `answer` to every request, each recorded."""
+def stub_transport(
+    monkeypatch: pytest.MonkeyPatch, answer: Any, status_code: int = 200
+) -> list[tuple[str, Any, Any]]:
+    """The transport answering `answer` as JSON to every request, each
+    recorded: its url, headers and body."""
     asked: list[tuple[str, Any, Any]] = []
 
-    def post_json(url: str, headers: dict[str, str], body: dict[str, Any]) -> Any:
-        asked.append((url, headers, body))
-        return answer
+    def post(url: str, *, json: Any, headers: dict[str, str], timeout: float) -> httpx.Response:
+        asked.append((url, headers, json))
+        return httpx.Response(status_code, json=answer, request=httpx.Request("POST", url))
 
-    monkeypatch.setattr(web_search_module, "post_json", post_json)
+    monkeypatch.setattr(web_search_module.httpx, "post", post)
     return asked
+
+
+class Sink:
+    """The integrations log as an integration writes it: each request, and
+    each response's status."""
+
+    def __init__(self) -> None:
+        self.requests: list[tuple[str, dict[str, object]]] = []
+        self.statuses: list[str] = []
+
+    def record_request(
+        self, integration: str, request: dict[str, object], *, drawing_engine: str = ""
+    ) -> str:
+        self.requests.append((integration, request))
+        return f"r{len(self.requests)}"
+
+    def record_response(self, integration: str, request_id: str, **told: Any) -> None:
+        self.statuses.append(str(told["status"]))
 
 
 def every_integration(base: type[Integration]) -> list[type[Integration]]:

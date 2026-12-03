@@ -34,6 +34,9 @@ updates this file in the same commit.
   agents log.
 - A user call comes first: the runner gives way, stopping an agent's job
   on its engine and putting it back.
+- A job the reader asks for — through a direct agent call — is
+  prioritized: it runs before every other due job, whatever its agent's
+  priority; prioritized jobs run in their agents' order.
 - The orchestrator's hooks are called once something has happened — a
   story hook for the story (a turn ended, an undo), an agent hook for a
   job's end; its direct agent calls are a service asking an agent to act
@@ -45,9 +48,16 @@ updates this file in the same commit.
   a pass.
 - The supervisor agent tracks the story's state; one act of tracking is a
   review.
+- The illustrator agent draws the story when the reader asks; one act
+  of it is a prompt job, what to draw, then the drawing made of it.
 - The warm-up agent warms the engine's cache for the story's next
   request; one act of it is a warm-up. It is sent where that request
   differs far back from what the engine last read — what it holds.
+- An agent's story completion asks the model about the story, the
+  agent's prompt after it, the answer held to a schema. It reads the
+  story full — the whole of it, as the play sends it — or short — its
+  last messages, in a request of its own. A review and a prompt job are
+  story completions; a warm-up and a pass are not.
 
 ## The state
 
@@ -67,6 +77,26 @@ updates this file in the same commit.
   make.
 - A state is laid out by the state schema's outline: its sections
   and their keys, by name.
+
+## The illustrations
+
+- An engine draws a picture for a request; what it hands back is a
+  drawing. The drawing integration asks the engine a story chose, by
+  its name.
+- The illustrator's prompt job returns a structured prompt: the picture
+  in words, its caption and shape, and who is in frame.
+  The drawing made of it is sent as a drawing request: a positive and a
+  negative prompt, a seed, a shape, and the reference pictures sent
+  along.
+- A drawing attached to a story is an illustration. Each is of one
+  subject: a message, a character (its portrait) or a place. It keeps
+  its drawing request as sent, and its prompt response: what the prompt
+  job returned for it.
+- A redraw sends the drawing request again with a new seed, and adds an
+  illustration of the same subject. One of a subject's illustrations is
+  selected: the one it shows.
+- Every request an integration sends, and the response to it, goes to
+  the integrations log, beside the models' request log.
 
 ## The context
 

@@ -1,0 +1,22 @@
+{
+  "1": {"class_type": "UNETLoader", "_meta": {"title": "otaku model"}, "inputs": {"unet_name": "qwen_image_edit_2511_fp8mixed.safetensors", "weight_dtype": "default"}},
+  "2": {"class_type": "LoraLoaderModelOnly", "inputs": {"model": ["1", 0], "lora_name": "Qwen-Image-Edit-2511-Lightning-4steps-V1.0-bf16.safetensors", "strength_model": 1.0}},
+  "3": {"class_type": "ModelSamplingAuraFlow", "inputs": {"model": ["2", 0], "shift": 3.1}},
+  "4": {"class_type": "CFGNorm", "inputs": {"model": ["3", 0], "strength": 1.0}},
+  "5": {"class_type": "CLIPLoader", "inputs": {"clip_name": "qwen_2.5_vl_7b_fp8_scaled.safetensors", "type": "qwen_image"}},
+  "6": {"class_type": "VAELoader", "inputs": {"vae_name": "qwen_image_vae.safetensors"}},
+  "7": {"class_type": "LoadImage", "_meta": {"title": "otaku reference 1"}, "inputs": {"image": "otaku-reference.png"}},
+  "8": {"class_type": "LoadImage", "_meta": {"title": "otaku reference 2"}, "inputs": {"image": "otaku-reference.png"}},
+  "9": {"class_type": "LoadImage", "_meta": {"title": "otaku reference 3"}, "inputs": {"image": "otaku-reference.png"}},
+  "10": {"class_type": "ImageScaleToTotalPixels", "inputs": {"image": ["7", 0], "upscale_method": "nearest-exact", "megapixels": 0.5, "resolution_steps": 1}},
+  "11": {"class_type": "ImageScaleToTotalPixels", "inputs": {"image": ["8", 0], "upscale_method": "nearest-exact", "megapixels": 0.5, "resolution_steps": 1}},
+  "12": {"class_type": "ImageScaleToTotalPixels", "inputs": {"image": ["9", 0], "upscale_method": "nearest-exact", "megapixels": 0.5, "resolution_steps": 1}},
+  "13": {"class_type": "TextEncodeQwenImageEditPlus", "_meta": {"title": "otaku positive prompt"}, "inputs": {"clip": ["5", 0], "vae": ["6", 0], "prompt": "", "image1": ["10", 0], "image2": ["11", 0], "image3": ["12", 0]}},
+  "14": {"class_type": "TextEncodeQwenImageEditPlus", "_meta": {"title": "otaku negative prompt"}, "inputs": {"clip": ["5", 0], "vae": ["6", 0], "prompt": "", "image1": ["10", 0], "image2": ["11", 0], "image3": ["12", 0]}},
+  "15": {"class_type": "FluxKontextMultiReferenceLatentMethod", "inputs": {"conditioning": ["13", 0], "reference_latents_method": "index_timestep_zero"}},
+  "16": {"class_type": "FluxKontextMultiReferenceLatentMethod", "inputs": {"conditioning": ["14", 0], "reference_latents_method": "index_timestep_zero"}},
+  "17": {"class_type": "EmptySD3LatentImage", "inputs": {"width": 1024, "height": 1024, "batch_size": 1}},
+  "18": {"class_type": "KSampler", "inputs": {"model": ["4", 0], "positive": ["15", 0], "negative": ["16", 0], "latent_image": ["17", 0], "seed": 0, "steps": 4, "cfg": 1.0, "sampler_name": "euler", "scheduler": "simple", "denoise": 1.0}},
+  "19": {"class_type": "VAEDecode", "inputs": {"samples": ["18", 0], "vae": ["6", 0]}},
+  "20": {"class_type": "SaveImage", "inputs": {"images": ["19", 0], "filename_prefix": "otaku"}}
+}

@@ -1254,7 +1254,7 @@ paths:
               required: [message_id]
               properties:
                 message_id: { type: integer }
-                mode: { type: [string, "null"], enum: [full, tail, null] }
+                mode: { type: [string, "null"], enum: [full, short, null] }
       responses:
         default: { $ref: "#/components/responses/Failed" }
         "202":

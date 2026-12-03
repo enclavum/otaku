@@ -14,7 +14,7 @@ stands again."""
 from otaku import prompts as prompts_file
 from otaku.backend.app.core.services import App
 from otaku.backend.errors import NotFound, Unavailable
-from otaku.backend.story.agents import AgentOrchestrator
+from otaku.backend.story.agents.orchestrator import AgentOrchestrator
 from otaku.backend.story.settings.services import InjectingSetting, StorySettings, ToolSetting
 from otaku.backend.story.tools import TOOLS
 

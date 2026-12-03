@@ -15,12 +15,11 @@ from types import SimpleNamespace
 
 import pytest
 
+from otaku.agents.completion import AgentContextMode
 from otaku.agents.supervisor.job import (
     SupervisorClarification,
     SupervisorJob,
-    SupervisorMode,
     SupervisorResult,
-    SupervisorSettings,
     SupervisorStatus,
 )
 from otaku.agents.supervisor.state import StoryStateConfig
@@ -88,7 +87,10 @@ def _job(story: int, message: int) -> SupervisorJob:
         thinking_level=None,
         story_id=story,
         messages=rows,  # type: ignore[arg-type]
+        mode=AgentContextMode.SHORT,
+        full_template="",
+        short_template="",
         past_prompt=None,
         context_in_force=None,
-        settings=SupervisorSettings(SupervisorMode.TAIL, StoryStateConfig(), "", ""),
+        config=StoryStateConfig(),
     )

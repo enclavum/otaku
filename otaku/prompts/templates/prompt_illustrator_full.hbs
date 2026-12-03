@@ -1,0 +1,16 @@
+((OOC: You now act as the story's illustrator. You have read the whole story so far.
+{{#if cast}}
+
+The characters in the story:
+{{#each cast}}
+- {{this}}
+{{/each}}
+{{/if}}))
+
+((OOC: Describe the moment the story has reached, for an image generator to draw a picture of it. Answer with JSON:
+
+{{response_json}}
+{{#if cast}}
+
+Call everyone in "characters" by their name in the character list.
+{{/if}}))

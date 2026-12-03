@@ -28,7 +28,7 @@ from otaku.backend.app.paths import Paths
 from otaku.backend.library.cards.services import NEW_CARD_NAME
 from otaku.integrations import SupportDesk
 from otaku.settings import models as models_file
-from otaku.store.files import Owner
+from otaku.store.files import FileType
 from otaku.store.schema import Message
 from scenarios.support import server as scripted
 from scenarios.support.harness import MODEL, set_config, set_config_provider
@@ -149,7 +149,7 @@ class TestTheHeartbeat:
         # every agent, by its name, as it stands: idle, nothing to say
         assert body["agents"] == {
             name: {"state": "idle", "message": ""}
-            for name in ("extractor", "supervisor", "warm-up")
+            for name in ("extractor", "supervisor", "warm-up", "illustrator")
         }
 
     def test_it_answers_while_a_reply_is_streaming(self, page: Page, server: ModelServer) -> None:
@@ -1208,7 +1208,7 @@ class TestTheStoryState:
         assert page.refused("GET", path)["status"] == 404
         assert page.refused("POST", path, {"message_id": reply})["status"] == 409  # it is off
         page.patch(switch, {"enabled": True})
-        status, headers, started = page.answer("POST", path, {"message_id": reply, "mode": "tail"})
+        status, headers, started = page.answer("POST", path, {"message_id": reply, "mode": "short"})
         assert status == 202 and headers["location"] == path
         assert started["value"]["status"] == "running" and started["notice"]
         deadline = time.monotonic() + 10
@@ -1551,7 +1551,7 @@ class TestPictures:
         # A file never changes once written, so the browser keeps it — but
         # it sits behind the sign-in, so no cache between may.
         name = page.store.files.add_picture(
-            Owner.STORY, 1, CAT.read_bytes(), "image/jpeg", thumb=b"thumb"
+            FileType.STORY, 1, CAT.read_bytes(), "image/jpeg", thumb=b"thumb"
         )
         status, headers, body = _fetch(page, f"/api/pictures/{name}")
         assert (status, body) == (200, CAT.read_bytes())

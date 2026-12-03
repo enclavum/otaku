@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from otaku.backend.story import agents as story_agents
+from otaku.backend.story.agents import orchestrator as story_agents
 
 
 @pytest.hookimpl(wrapper=True)

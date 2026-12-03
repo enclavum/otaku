@@ -26,6 +26,20 @@ binds them into ONE value (`Integrations.bind`) handed to the app, which
 never reads a section; a section no integration is named for is passed
 over in silence, where a provider's is reported.
 
+Every integration that sends a request writes it to the integrations
+log (`logging.IntegrationsLog`, a log of its own beside the models'
+request log, read with `otaku logs integrations`): the actual request —
+its method, url and body as sent, never its headers, which carry the key
+— before it goes, and the response once it is back, its JSON as it came
+or a file's type and size.
+Each integration sends its requests on its own and records them through
+`integrations.base.RequestRecorder`, under the integration and, for a
+drawing, its engine. The log reaches them through the
+registry (`Integrations.bind`'s `integration_sink`), so a new integration writes
+through it too. A drawing engine writes every POST; a read it only polls
+or probes — ComfyUI's history, its system report, a class's inputs, the
+picture fetched — is not written.
+
 No search engine is named outside `integrations/web_search.py` — not in
 the file, the api or a frontend's facts; the page's key dialog names
 them as copy alone. Both frontends give the key ONE box on the Tools

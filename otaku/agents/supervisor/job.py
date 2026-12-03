@@ -1,53 +1,36 @@
 """What the supervisor agent's runs take and give: the job
-(`SupervisorJob`), what a review reads of the story (`SupervisorMode`) and
-what a run runs under (`SupervisorSettings`), the author's answers a job
-carries (`SupervisorClarification`), and the result
-(`SupervisorResult`) with its status.
+(`SupervisorJob`), the author's answers a job carries
+(`SupervisorClarification`), and the result (`SupervisorResult`) with
+its status.
 """
 
 from __future__ import annotations
 
 import enum
-from collections.abc import Hashable, Sequence
+from collections.abc import Hashable
 from dataclasses import dataclass
 
 from otaku.agents.base.job import AgentJobResult
+from otaku.agents.completion import AgentContextMode, AgentStoryCompletionJob
 from otaku.agents.supervisor.state import StoryStateConfig
-from otaku.context.prompt import (
-    AssembledPrompt,
-)
 from otaku.logging import LogLevel
-from otaku.store.schema import Message
 
 
 @dataclass(frozen=True, kw_only=True)
-class SupervisorJob:
-    """One landing for the supervisor: the model asked — the one that
-    wrote the reply, or the story's own — and the thinking level it is
-    asked at, the story, its chain as it stood, its newest row the one
-    the state will stand at, and the request to go on from: the play's
-    own as sent, for a review reading it (`SupervisorMode.FULL`) — and the
-    context a call must fit (None while unknown). A call asked again
-    with the author's answers carries them (`clarifications`), every one
-    asked over the same messages. The names the story knows by then, for
-    the review to choose from with whoever is on stage (`known_names`):
-    its cards' characters, the player each was brought in for, and the
-    characters its lore follows. The story's premise, for a review reading
-    its last messages (`SupervisorMode.TAIL`), which carries no request of
-    the play's — one of the whole story's own, or one falling back to them
-    (`run`). Last, what the review runs under."""
+class SupervisorJob(AgentStoryCompletionJob):
+    """One landing for the supervisor, a story completion: the model asked
+    — the one that wrote the reply, or the story's own — its newest
+    message the one the state will stand at, the whole story falling back
+    to its last messages (`SupervisorRun.run`); the names the
+    story knows by then are those for the review to choose from with
+    whoever is on stage: its cards' characters, the player each was
+    brought in for, and the characters its lore follows. A review asked
+    again with the author's answers carries them (`clarifications`),
+    every one asked over the same messages. Last, what of its state the
+    story follows (`config`)."""
 
-    provider: str
-    model: str
-    thinking_level: str | None
-    story_id: int
-    messages: Sequence[Message]
-    past_prompt: AssembledPrompt | None
-    known_names: tuple[str, ...] = ()
-    premise: str = ""
-    context_in_force: int | None
     clarifications: tuple[SupervisorClarification, ...] = ()
-    settings: SupervisorSettings
+    config: StoryStateConfig
 
     @property
     def key(self) -> tuple[Hashable, ...]:
@@ -59,28 +42,6 @@ class SupervisorJob:
     @property
     def label(self) -> str:
         return f"story {self.story_id}, message {self.messages[-1].id}"
-
-
-class SupervisorMode(enum.Enum):
-    """What a review reads of the story, decided for each job
-    (`backend.story.agents`): the whole story as the play sent it (FULL),
-    or its last messages, in a request of its own (TAIL)."""
-
-    FULL = "full"
-    TAIL = "tail"
-
-
-@dataclass(frozen=True)
-class SupervisorSettings:
-    """What one call runs under — what the supervisor reads of the story,
-    what of its state it follows (`StoryStateConfig`), and its templates,
-    the rules included in each (`templating.include`) — bundled so they
-    travel together (a job's field, a `Supervisor`'s argument)."""
-
-    mode: SupervisorMode
-    config: StoryStateConfig
-    full_template: str
-    tail_template: str
 
 
 @dataclass(frozen=True)
@@ -116,7 +77,7 @@ class SupervisorResult(AgentJobResult):
 
     status: SupervisorStatus
     question: str = ""
-    mode: SupervisorMode | None = None
+    mode: AgentContextMode | None = None
 
     @property
     def failed(self) -> bool:

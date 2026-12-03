@@ -94,7 +94,7 @@ _ABOUT: dict[str, str] = {
 }
 
 # What an agent does, over its caption: the first line of its own
-# docstring (`agents.extractor`, `agents.supervisor`, `agents.warmup`),
+# docstring (`agents.extractor`, `agents.supervisor`, `agents.warm_up`),
 # "the agent" for its name, which the title above gives.
 _INTRO: dict[str, str] = {
     "extractor": "The agent distils lore into memory.",

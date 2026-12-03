@@ -10,7 +10,7 @@ from types import SimpleNamespace
 from typing import Any, cast
 
 from otaku.backend.app.models.services import LastPlayRequest
-from otaku.backend.story.agents import AgentOrchestrator
+from otaku.backend.story.agents.orchestrator import AgentOrchestrator
 from otaku.context.prompt import AssembledPrompt, JoinType, WirePicture, WireTurn
 from otaku.store.schema import Message
 

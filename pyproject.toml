@@ -91,7 +91,7 @@ target-version = "py311"
 select = ["B", "E", "F", "I", "N", "RUF", "SIM", "UP", "W"]
 
 [tool.ruff.lint.per-file-ignores]
-"otaku/backend/story/agents.py" = ["E501"]
+"otaku/backend/story/agents/orchestrator.py" = ["E501"]
 "otaku/settings/config.py" = ["E501"]
 "otaku/settings/state.py" = ["E501"]
 "otaku/store/*" = ["E501"]
