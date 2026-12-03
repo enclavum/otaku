@@ -32,7 +32,9 @@ const _ABOUT = {
   extractor:
     "Reads the story and creates two-level summaries — per scene and rollup. Finds " +
     "story characters and writes their first-view journals per scene.",
-  supervisor: "Follows the story's state after each reply and tracks:",
+  supervisor:
+    "Follows the story's state after each reply and tracks, by default, {sections}. " +
+    "In addition, you can track your own things:",
   warm_up:
     "Speeds up the model's next reply by refreshing its cache when it goes stale. " +
     "Local models only.\n" +
@@ -82,6 +84,7 @@ const _SHORT = {
    stand in it. */
 const _BOLD = {
   emulate_text_completion: "Only in the story mode.",
+  supervisor: "In addition",
   warm_up: "Local models only.",
 };
 
@@ -512,14 +515,14 @@ function marginFact(key, value, { isMono = false } = {}) {
 function caption(setting) {
   /* What the setting does, under its name — an agent's own line first,
      words in bold where the table gives them, and, for flags it holds
-     together, the ones on, named after it: the sections the supervisor
-     follows, not offered here to change. */
+     together, the ones on, named where it says `{sections}`: the sections
+     the supervisor follows, not offered here to change. */
   const note = element("p", "otk-feature__note");
   if (_INTRO[setting.name]) note.append(`${_INTRO[setting.name]}\n\n`);
   const on = setting.flags.flatMap((group) =>
     group.choices.filter((flag) => group.value[flag.name]).map((flag) => lowered(flag.label)),
   );
-  const about = on.length ? `${_ABOUT[setting.name]} ${listed(on)}.` : _ABOUT[setting.name];
+  const about = _ABOUT[setting.name].replace("{sections}", listed(on));
   const bold = _BOLD[setting.name];
   const at = bold ? about.indexOf(bold) : -1;
   if (at >= 0) note.append(about.slice(0, at), element("strong", "", bold), about.slice(at + bold.length));

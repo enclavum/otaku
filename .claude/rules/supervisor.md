@@ -288,8 +288,10 @@ comma-separated (the backend parts them by commas or lines). Its model
 is neither tab's: it
 is set in either model picker — the page's Supervisor role, the
 terminal's `s` — while a story is held.
-The full state's "configure" opens that tab. Neither frontend answers a
-question yet. A story's state is read as it stands
+The full state's "configure" opens that tab; on the page its last line's
+"regenerate" runs a review at the message the state shown was made at,
+as the story's reviews read, and reads the state again once it ends.
+Neither frontend answers a question yet. A story's state is read as it stands
 (`api.stories.state`) or as it stood at a message, the newest on the
 chain up to it (`api.stories.messages.state`) — with the portrait of the card each character
 on its stage is linked to (`portraits`), and edited there. The page
