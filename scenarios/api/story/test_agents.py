@@ -905,7 +905,8 @@ class TestSupervisor:
             assert supervisor_calls(server) == []
             assert "beta" not in server.loaded
             assert app.store.states.get(app.messages[-1].id) is None
-            assert app.api.app.status.get().agents["supervisor"].state.value == "error"
+            # "finished" is logged a moment before the runner marks the agent
+            wait_until(lambda: app.api.app.status.get().agents["supervisor"].state.value == "error")
             skipped = [line for _, level, line in parsed(app, "supervisor") if level == "WARNING"]
             assert any(line.startswith(f"skipped (story {story})") for line in skipped)
         finally:
