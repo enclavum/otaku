@@ -322,6 +322,7 @@ in classes, so a stylesheet can name it the same way the scripts do.
 | `data-arrived="true"` | `.otk-svface` | not on the stage of the state before: a square at its corner |
 | `.otk-svface--none` / `.otk-sv__face--none` | a face | no card picture: the dashed frame |
 | `data-supervisor="reading"` | `<body>` | a review is running: the state's lamp (`.otk-sv__lamp`) blinks accent |
+| `aria-busy="true"` | `.otk-regen` (`[data-sv-regen]`), the full state's last line | the review it asked for, at the message the state shown was made at, is running: "regenerate" gives way to "regenerating", growing leftward, and typed full stops fill in past the margin; a click meanwhile does nothing |
 | `data-kind="writing"` / `"dictation"` / `"settings"` | `.otk-panel__body--models` | the model picker: the kind of model the pressed role (`.otk-inuse__role[aria-pressed="true"]`) asks — writing, the extractor's and the supervisor's all `"writing"` — or Settings, where every provider's url and key (`.otk-psets`) stand in the models' place |
 | `data-searching="true"` | `.otk-models` | a search is typed: every provider's models of the kind, each provider's under its heading (`.otk-hits__head`), and under them who has not answered yet (`.otk-still`) |
 | `data-detail-open` / `data-page="models"` | `.otk-panel__body--models` | on a narrow window, the model's detail stands as a page over the lists, its way back (`.otk-detail__back`) at its top; on a phone, a provider's models stand as a page after the providers |

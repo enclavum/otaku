@@ -26,6 +26,10 @@ const transcript = $(".otk-transcript");
 // What holds an empty line's height: a text with nothing in it has none.
 const BLANK = " ";
 
+// How long regenerate watches its review, in seconds — one that thinks on a
+// slow model takes minutes — before leaving its end to the heartbeat.
+const REVIEW_PATIENCE = 600;
+
 let story = null; // the story the answers below are about
 let following = { enabled: false, stateStored: false }; // its supervisor setting, and whether a state stands
 const answers = new Map(); // a message's id → the state as it stood there, or null
@@ -418,6 +422,12 @@ function onClick(event) {
     else close(unit, verb.classList.contains("otk-sv__verb--save"));
     return;
   }
+  const regen = target.closest("[data-sv-regen]");
+  if (regen) {
+    // a click while its review runs does nothing
+    if (regen.getAttribute("aria-busy") !== "true") review(regen);
+    return;
+  }
   if (isOpen() && !target.closest(".otk-svwrap, dialog")) unfold(false);
 }
 
@@ -511,6 +521,41 @@ function valueOf(path, typed) {
   if (path.join(".") !== "setting.days_passed") return typed;
   const number = typed.match(/\d+/);
   return number ? Math.max(Number(number[0]) - 1, 0) : typed;
+}
+
+/** The state shown made again, `button` busy meanwhile: a review at the
+    message it was made at, as the story's reviews read (`api.stories.review`),
+    the backend's sentences said as it starts and ends, the state read again. */
+async function review(button) {
+  if (!shown || story == null) return;
+  const id = story;
+  button.setAttribute("aria-busy", "true");
+  try {
+    const started = await api.stories.review.create(id, { message_id: shown.state.message_id });
+    tell(started.notice, started.refused ? "otk-error" : "");
+    if (started.refused) return;
+    for (let left = REVIEW_PATIENCE; left > 0; left--) {
+      await new Promise((resolve) => setTimeout(resolve, 1000));
+      let answer;
+      try {
+        answer = await api.stories.review.get(id);
+      } catch {
+        // a failed read is a tick like any other: the server may be busy
+        continue;
+      }
+      if (answer.refused) {
+        tell(answer.notice, "otk-error");
+        break;
+      }
+      if (answer.status !== "running") {
+        tell(answer.report ?? "", answer.status === "failed" ? "otk-error" : "");
+        break;
+      }
+    }
+    refresh();
+  } finally {
+    button.removeAttribute("aria-busy");
+  }
 }
 
 /** The sheet unfolded out of the line's rule both ways — its top edge

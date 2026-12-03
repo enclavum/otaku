@@ -78,7 +78,7 @@ from otaku.store import Store
 from otaku.store.schema import Message
 
 # The largest answer, with room to spare: what a call may write.
-_ANSWER_TOKENS = 1_024
+_ANSWER_TOKENS = 2_048
 
 # What a call that thinks may spend before its answer, on top of it.
 _THINKING_TOKENS = 2_048

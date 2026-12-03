@@ -531,7 +531,7 @@ class TestSupervisor:
             assert scripted.content_text(sent[len(turn)]) == second.body  # never sent by the play
             assert scripted.content_text(sent[-1]).startswith("RULES")
             assert len(sent) == len(turn) + 2
-            assert (call["temperature"], call["max_tokens"]) == (0, 1024)
+            assert (call["temperature"], call["max_tokens"]) == (0, 2048)
             # held to the schema of what it is asked: no other key allowed
             schema = call["response_format"]["json_schema"]["schema"]
             assert "question" in schema["properties"] and schema["additionalProperties"] is False
@@ -783,7 +783,7 @@ class TestSupervisor:
             assert call["model"] == "judge"
             # at that model's own thinking level, not the turns'
             assert scripted.chat_request(server, "I push the door.")["reasoning_effort"] == "high"
-            assert "reasoning_effort" not in call and call["max_tokens"] == 1024
+            assert "reasoning_effort" not in call and call["max_tokens"] == 2048
             assert said(app, "supervisor", f"asking (story {story}, message {reply.id}, tail)")
             assert (state.provider, state.model) == ("generic", "judge")
         finally:
@@ -963,7 +963,7 @@ class TestSupervisor:
             whole = sum(
                 len(scripted.content_text(m)) // 4 for m in supervisor_calls(server)[-1]["messages"]
             )
-            app.api.settings.update(context_limit=whole + 1024 - 20)
+            app.api.settings.update(context_limit=whole + 2048 - 20)
             app.play("I stop.")
             story = app.story_id
             wait_for_state(app, app.messages[-1].id)
@@ -1110,7 +1110,7 @@ class TestSupervisor:
         assert turn["reasoning_effort"] == "high"
         assert {key: call.get(key) for key in knobs} == {key: turn.get(key) for key in knobs}
         # a review that thinks has room to, beside its answer
-        assert call["max_tokens"] == 1024 + 2048
+        assert call["max_tokens"] == 2048 + 2048
 
     def test_an_answer_is_refused_with_no_question_open_or_nothing_said(self, app: App) -> None:
         supervised(app)

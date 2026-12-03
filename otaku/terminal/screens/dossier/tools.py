@@ -67,7 +67,10 @@ _ABOUT: dict[str, str] = {
         "Reads the story and creates two-level summaries — per scene and rollup. Finds "
         "story characters and writes their first-view journals per scene."
     ),
-    "supervisor": "Follows the story's state after each reply and tracks:",
+    "supervisor": (
+        "Follows the story's state after each reply and tracks, by default, {sections}. "
+        "In addition, you can track your own things:"
+    ),
     "warm_up": (
         "Speeds up the model's next reply by refreshing its cache when it goes stale. "
         "Local models only.\n"
@@ -294,7 +297,9 @@ class ToolsTab(DossierBase):
             # line before the caption
             out += [*_caption(intro, "", width), ("class:preview.body", "\n\n")]
         out += _caption(
-            _ABOUT[setting.name] + _tracked(setting), _LEAD.get(setting.name, ""), width
+            _ABOUT[setting.name].replace("{sections}", _tracked(setting)),
+            _LEAD.get(setting.name, ""),
+            width,
         )
         above, _, text = self._tool_parts()
         for f in above:
@@ -486,10 +491,9 @@ def _read_text(f: _ToolField, width: int) -> list[tuple[str, str]]:
 
 
 def _tracked(setting: StorySetting) -> str:
-    """What a caption says after itself of the flags a setting holds
-    together — the sections the supervisor follows — the ones on, as the
-    page's caption names them (`web/static/js/screens/tools.js`): ""
-    for a setting with none."""
+    """The flags a setting holds together that are on — the sections the
+    supervisor follows — as its caption names them where it says
+    `{sections}`, and the page's too (`web/static/js/screens/tools.js`)."""
     on = [
         flag.label[:1].lower() + flag.label[1:]
         for held in setting.values
@@ -497,10 +501,9 @@ def _tracked(setting: StorySetting) -> str:
         for flag in held.choices
         if held.value.get(flag.name)
     ]
-    if not on:
-        return ""
-    listed = on[0] if len(on) == 1 else f"{', '.join(on[:-1])} and {on[-1]}"
-    return f" {listed}."
+    if len(on) < 2:
+        return "".join(on)
+    return f"{', '.join(on[:-1])} and {on[-1]}"
 
 
 def _caption(text: str, lead: str, width: int) -> StyleAndTextTuples:
