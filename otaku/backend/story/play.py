@@ -33,6 +33,7 @@ from otaku.backend.story.chain import (
     record_discard,
     reply_start_index,
 )
+from otaku.backend.story.illustrations.services import validate_illustrator
 from otaku.backend.story.request import assemble
 from otaku.backend.story.settings.services import (
     Layout,
@@ -204,7 +205,9 @@ def submit_line(
     refusal leaves the story and the folder untouched. Then: the typed
     name settles to the cast's
     spelling, the turn records and is told (`Landed`), and the reply —
-    none to a /chapter, whose stream ends there — streams as its pieces
+    none to a /chapter or a /draw, whose stream ends there, a /draw's
+    picture asked of the illustrator then, refused eagerly where the
+    story's illustrator is off or its engine cannot draw — streams as its pieces
     and lands, `Failed` on a stream error, `Finished` at the end. With no
     model selected the turn is still
     recorded — it is story — and Declined(NO_MODEL_HINT) ends the stream
@@ -222,6 +225,9 @@ def submit_line(
     if not app._store.stories.exists(story_id):
         raise NotFound(NO_SUCH_STORY)
     line, frame, pictures = _checked(app, line, files, settings_of(app, story_id).layout)
+    if frame.request_kind == "draw":
+        # refused before anything is recorded where nothing can be drawn
+        validate_illustrator(app, story_id)
     chain = app._store.stories.get_messages(story_id)
     check_head(chain, expected_head)
     return _submit_events(app, story_id, chain, frame, line, pictures)
@@ -266,7 +272,8 @@ def regenerate_reply(
     screen). The
     dropped reply's kind and speaker are re-derived from the prompt,
     exactly as when it first played. Raises Refused when there is no
-    model, no story, nothing to regenerate, or a head standing elsewhere
+    model, no story, nothing to regenerate — a /draw line at the head
+    among it — or a head standing elsewhere
     than `expected_head` — EAGERLY, before the iterator is returned and
     before anything is dropped (the same validate-then-return-generator
     shape as `submit_line`)."""
@@ -277,7 +284,9 @@ def regenerate_reply(
     if not app._store.stories.exists(story_id):
         raise NotFound(NO_SUCH_STORY)
     chain = app._store.stories.get_messages(story_id)
-    if not chain:
+    # nor after a /draw line, which no model reads: a take there would
+    # answer the line before it
+    if not chain or chain[-1].kind == "draw":
         raise Conflict(NOTHING_TO_REGENERATE)
     check_head(chain, expected_head)
     return _regenerate_events(app, story_id, expected_head=chain[-1].id)
@@ -354,7 +363,10 @@ def _submit_events(
     yield _landed(chain, note=frame.note)
     if not frame.needs_answer:
         # A chapter: recorded, and the stream ends with it — what follows
-        # is the writer's, or the model's on a continue or a regenerate.
+        # is the writer's, or the model's on a continue or a regenerate. A
+        # /draw line the same, its picture asked as it lands.
+        if frame.request_kind == "draw":
+            AgentOrchestrator(app).draw_manual(story_id, row.id, frame.text)
         return
     reply_speaker = known if frame.speaks == "reply" else None
     yield from _reply_events(

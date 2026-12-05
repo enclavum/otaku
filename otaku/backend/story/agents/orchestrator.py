@@ -20,6 +20,7 @@ from otaku.agents.illustrator.job import (
     IllustratorResult,
     IllustratorStatus,
 )
+from otaku.agents.illustrator.prompt import IllustratorStructuredPrompt
 from otaku.agents.runner import EXTRACTOR, ILLUSTRATOR, SUPERVISOR, WARM_UP
 from otaku.agents.supervisor.job import (
     SupervisorClarification,
@@ -41,7 +42,7 @@ from otaku.backend.story.agents.illustrator import (
     build_draw_job,
     build_prompt_job,
     build_redraw_job,
-    choose_drawing_engine,
+    choose_drawing_preset,
     save_illustration,
 )
 from otaku.backend.story.agents.supervisor import build_supervisor_job
@@ -139,7 +140,9 @@ class AgentOrchestrator:
       prompt job, what to draw there, at once, anything of its still at
       work stopped (`illustrate`); for an illustration drawn again: one
       drawing, at once, with what it was drawn with and a new seed
-      (`redraw`); and stops the illustrator (`stop_illustrator`).
+      (`redraw`); for a `/draw` line played: one drawing of its words, at
+      once, no prompt job (`draw_manual`); and stops the illustrator
+      (`stop_illustrator`).
 
     Agent hooks — a job's end, handed to the app's thread, never waited
     on by the agents':
@@ -378,7 +381,7 @@ class AgentOrchestrator:
         not fit."""
         app = self._app
         settings = settings_of(app, story_id)
-        if not settings.illustrator.enabled or choose_drawing_engine(app, settings) is None:
+        if not settings.illustrator.enabled or choose_drawing_preset(app, settings) is None:
             return None
         story_packed = pack_story(
             app,
@@ -423,6 +426,26 @@ class AgentOrchestrator:
             )
         self.stop_illustrator(story_id, reason="the reader asked for a picture drawn again")
         return self._submit(job, reason="the reader asked for it drawn again", prioritized=True)
+
+    def draw_manual(self, story_id: int, message_id: int, prompt: str) -> AgentJobFuture | None:
+        """The reader's own words drawn, now — a `/draw` line's, the picture
+        attached to its row (`message_id`): no prompt job, `prompt` the
+        picture in words, the story's addition after it, its negative
+        prompt, by its engine; its future. Anything of the story's
+        illustrator still at work is stopped first. None where its engine
+        cannot draw."""
+        structured_prompt = IllustratorStructuredPrompt(caption="", prompt=prompt, characters=())
+        job = build_draw_job(
+            self._app,
+            story_id,
+            message_id,
+            structured_prompt,
+            on_progress=self._make_progress_hook(story_id),
+        )
+        if job is None:
+            return None
+        self.stop_illustrator(story_id, reason="the reader typed /draw")
+        return self._submit(job, reason="the reader typed /draw", prioritized=True)
 
     def stop_illustrator(self, story_id: int, *, reason: str = "the reader stopped it") -> bool:
         """The story's illustrator stopped — its prompt job or its drawing,

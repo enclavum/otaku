@@ -12,6 +12,7 @@ import { guard } from "../kit/browser.js";
 import { $, $$ } from "../kit/dom.js";
 import { capitalized, contextLabel, label } from "../kit/format.js";
 import * as held from "./held.js";
+import { noteIllustrator } from "./plates.js";
 import { noteSupervisor } from "./state.js";
 import { offline, reached, tell, told, working } from "../kit/status.js";
 import {
@@ -79,6 +80,9 @@ function factsOf(app, story) {
     layout: story === null ? "manuscript" : story.mode === "story" ? "canvas" : story.layout,
     completion_type: story?.completion_type ?? "chat",
     can_attach: story?.can_attach ?? model?.can_attach ?? false,
+    // the story's illustrator can picture its newest reply: the composer's
+    // picture button is offered
+    can_illustrate: story?.can_illustrate ?? false,
     // a model is saved for dictation: the composer's microphone is offered
     can_dictate: Boolean(app.models?.dictation),
     can_complete_text: model?.can_complete_text ?? false,
@@ -131,6 +135,9 @@ export function showFacts(facts) {
   for (const button of $$("[data-attach]")) button.hidden = !facts.can_attach;
   // The microphone, while a model is saved for dictation (`facts.can_dictate`).
   for (const button of $$("[data-dictate]")) button.hidden = !facts.can_dictate;
+  // The picture button, while the story's illustrator can picture its
+  // newest reply (`facts.can_illustrate`).
+  for (const button of $$("[data-illustrate]")) button.hidden = !facts.can_illustrate;
   // Revert is offered by an Undo or a Regen alone (`commands.offerRevert`)
   // and withdrawn here once anything else left nothing to take back, or
   // another story is drawn: it was offered for this one.
@@ -323,6 +330,8 @@ export function watchServer(boot) {
       if (!watcher && !isPlaying()) working(isAnyRunning);
       // the state line's own lamp, and a review over read again
       noteSupervisor(beat.agents?.supervisor);
+      // a picture asked elsewhere, or before a reload, followed
+      noteIllustrator(beat.agents?.illustrator);
     } catch {
       // A beat that cannot be made is the disconnection above, said once.
     }

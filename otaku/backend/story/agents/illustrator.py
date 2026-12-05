@@ -2,9 +2,9 @@
 the work around them: the prompt job (`build_prompt_job`); the
 drawing its structured prompt describes (`build_draw_job`) and
 one drawn again (`build_redraw_job`), each a drawing request with the
-reference pictures the story holds; the engine a story draws by
-(`choose_drawing_engine`); and a drawing saved as an illustration
-(`save_illustration`)."""
+reference pictures the story holds; the preset a story draws by
+(`choose_drawing_preset`) and why it cannot (`find_drawing_issue`); and
+a drawing saved as an illustration (`save_illustration`)."""
 
 import secrets
 from collections.abc import Callable, Mapping, Sequence
@@ -29,8 +29,8 @@ from otaku.backend.story.settings.services import StorySettings, settings_of
 from otaku.context import assembler
 from otaku.context.prompt import AssembledPrompt
 from otaku.integrations import (
-    Drawing,
     DrawingAspect,
+    DrawingHub,
     DrawingProgress,
     DrawingReference,
     DrawingRequest,
@@ -44,6 +44,9 @@ from otaku.templating import render
 
 # The seeds a drawing is given: every engine takes one this large.
 _SEED_LIMIT = 2**32
+# The shape a scene's picture is drawn in, a redraw's too: wide, in the
+# ratio the page sets it in (its plate's, `.otk-plate__pic`).
+_ASPECT = DrawingAspect.LANDSCAPE
 
 
 def build_prompt_job(
@@ -107,10 +110,10 @@ def build_draw_job(
     kept one. Told its progress (`on_progress`). None where the story's
     engine cannot draw."""
     settings = settings_of(app, story_id)
-    drawing_engine = choose_drawing_engine(app, settings)
-    if drawing_engine is None:
+    drawing_preset = choose_drawing_preset(app, settings)
+    if drawing_preset is None:
         return None
-    budget = app._integrations.get(Drawing).facts(drawing_engine).references
+    budget = app._integrations.get(DrawingHub).describe(drawing_preset).references
     store = app._store
     references: list[tuple[str, str]] = []  # each its label and its file
     for name in structured_prompt.characters:
@@ -134,8 +137,7 @@ def build_draw_job(
                 {"number": number, "label": label}
                 for number, (label, _) in enumerate(sent, start=1)
             ],
-        ),
-        aspect=structured_prompt.aspect,
+        ).strip(),
         reference_files=[file for _, file in sent],
         prompt_response=structured_prompt.to_json(),
         on_progress=on_progress,
@@ -152,7 +154,7 @@ def build_redraw_job(
 ) -> tuple[IllustratorDrawJob, int] | None:
     """An illustration of the story drawn again: what was sent to draw it
     sent again as it was — `prompt` in place of its positive prompt where
-    given — with a new seed, by the story's engine, with the same prompt
+    given — with a new seed, by the story's preset, with the same prompt
     response; and how many of the pictures it sent along are gone. Told
     its progress (`on_progress`). None where the story has no such
     illustration, or its engine cannot draw."""
@@ -164,14 +166,12 @@ def build_redraw_job(
     sent = found.drawing_request
     files = [name for name in sent.get("references", []) if isinstance(name, str)]
     positive = prompt.strip() if prompt is not None and prompt.strip() else None
-    aspect = DrawingAspect.__members__.get(str(sent.get("aspect", "")).upper())
     job = _assemble_draw_job(
         app,
         story_id,
         IllustratorSubject(found.message_id, found.character_id, found.place_name),
         positive_prompt=positive or str(sent.get("positive_prompt", "")),
         negative_prompt=str(sent.get("negative_prompt", "")),
-        aspect=aspect or DrawingAspect.SQUARE,
         reference_files=files,
         prompt_response=found.prompt_response,
         on_progress=on_progress,
@@ -179,15 +179,28 @@ def build_redraw_job(
     return None if job is None else (job, len(files) - len(job.reference_files))
 
 
-def choose_drawing_engine(app: App, settings: StorySettings) -> str | None:
-    """The engine the story's pictures are drawn by — its own, else the
+def choose_drawing_preset(app: App, settings: StorySettings) -> str | None:
+    """The preset the story's pictures are drawn by — its own, else the
     first — where it can draw; None where it cannot."""
-    drawing = app._integrations.get(Drawing)
-    drawing_engine = settings.illustrator.drawing_engine or next(iter(drawing.engines()), "")
-    try:
-        return None if drawing.facts(drawing_engine).problem else drawing_engine
-    except IntegrationError:
+    if find_drawing_issue(app, settings):
         return None
+    return _story_preset(app, settings)
+
+
+def find_drawing_issue(app: App, settings: StorySettings) -> str:
+    """Why the story's preset — its own, else the first — cannot draw, as
+    its engine says it; "" where it can. Read from the engine's settings
+    and files, never from the service."""
+    try:
+        return app._integrations.get(DrawingHub).describe(_story_preset(app, settings)).issue
+    except IntegrationError as e:
+        return str(e)
+
+
+def _story_preset(app: App, settings: StorySettings) -> str:
+    """The preset the story draws by: its own, else the first."""
+    first = next(iter(app._integrations.get(DrawingHub).presets()), "")
+    return settings.illustrator.drawing_preset or first
 
 
 def save_illustration(app: App, job: IllustratorDrawJob, drawing_result: DrawingResult) -> None:
@@ -213,7 +226,7 @@ def save_illustration(app: App, job: IllustratorDrawJob, drawing_result: Drawing
         prompt_response=job.prompt_response,
         drawing_request=job.drawing_request_json,
         picture=picture,
-        provider=job.drawing_engine,
+        provider=job.drawing_preset,
     )
 
 
@@ -224,19 +237,18 @@ def _assemble_draw_job(
     *,
     positive_prompt: str,
     negative_prompt: str | None = None,
-    aspect: DrawingAspect,
     reference_files: Sequence[str] = (),
     prompt_response: Mapping[str, Any],
     on_progress: Callable[[DrawingProgress], None],
 ) -> IllustratorDrawJob | None:
-    """One drawing of `subject` by the story's engine: the request sent —
-    `positive_prompt` as given, `negative_prompt`, else the story's,
-    `aspect`, a new seed, and the pictures of `reference_files` the files
-    folder still holds, in order. None where the story's engine cannot
-    draw."""
+    """One drawing of `subject` by the story's preset: the request sent —
+    `positive_prompt` as given, `negative_prompt`, else the story's, wide
+    (`_ASPECT`), a new seed, and the pictures of `reference_files` the
+    files folder still holds, in order. None where the story's engine
+    cannot draw."""
     settings = settings_of(app, story_id)
-    drawing_engine = choose_drawing_engine(app, settings)
-    if drawing_engine is None:
+    drawing_preset = choose_drawing_preset(app, settings)
+    if drawing_preset is None:
         return None
     pictures_sent: list[DrawingReference] = []
     files_sent: list[str] = []
@@ -250,14 +262,14 @@ def _assemble_draw_job(
         provider="",  # a drawing asks no provider's engine
         model="",
         subject=subject,
-        drawing_integration=app._integrations.get(Drawing),
-        drawing_engine=drawing_engine,
+        drawing_integration=app._integrations.get(DrawingHub),
+        drawing_preset=drawing_preset,
         drawing_request=DrawingRequest(
             positive_prompt=positive_prompt,
             negative_prompt=(
                 settings.illustrator.negative_prompt if negative_prompt is None else negative_prompt
             ),
-            aspect=aspect,
+            aspect=_ASPECT,
             seed=_generate_seed(),
             references=tuple(pictures_sent),
         ),

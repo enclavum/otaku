@@ -26,6 +26,15 @@ binds them into ONE value (`Integrations.bind`) handed to the app, which
 never reads a section; a section no integration is named for is passed
 over in silence, where a provider's is reported.
 
+Drawing has ENGINES and PRESETS, two things: an engine is configured
+— its subsection of the drawing section, how it is reached and what it
+reads of its own (ComfyUI's `workflow`, the reader's own file) — and
+offers its presets, each a way it draws, understood as the engine needs
+(ComfyUI's are its workflows); the file names no preset. A preset is
+named `engine/name` (`comfyui/klein`), and everything outside the
+integration — a story's setting, a card's portrait, a frontend — chooses
+a preset, never an engine.
+
 Every integration that sends a request writes it to the integrations
 log (`logging.IntegrationsLog`, a log of its own beside the models'
 request log, read with `otaku logs integrations`): the actual request —

@@ -45,6 +45,7 @@ const _MEANS = {
   "/ooc": "talk to the model out of character",
   "/roll": "roll real dice (1d20+5) — the model narrates exactly what fell",
   "/chapter": "start a new chapter at the end of the story",
+  "/draw": "draw a picture of your words into the story — never sent to the model",
   "… /ooc": "an aside out of character",
   "… /cue": "steer just the next reply — not kept in context afterwards",
 };

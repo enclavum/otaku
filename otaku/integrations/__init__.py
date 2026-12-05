@@ -2,7 +2,7 @@
 completion, one class each, all in the one registry (`ALL_INTEGRATIONS`)
 — web search, whose one key its section of integrations.toml holds
 (`WebSearch`); drawing, a subsection of its section per engine, the
-engine named on every call (`Drawing`); otaku's own support desk
+engine named on every call (`DrawingHub`); otaku's own support desk
 (`SupportDesk`); the sky's own facts (`Astronomy`); and the sites that
 share character cards (`Cards`). The last three are not `configurable`:
 the file gets no section for them. Every request one sends is written to
@@ -20,9 +20,9 @@ from otaku.integrations.astronomy import Astronomy
 from otaku.integrations.base import Integration, IntegrationError, IntegrationSink
 from otaku.integrations.cards import Cards, CardSourceError
 from otaku.integrations.drawing import (
-    Drawing,
     DrawingAspect,
-    DrawingFacts,
+    DrawingHub,
+    DrawingPresetInfo,
     DrawingProgress,
     DrawingReference,
     DrawingRequest,
@@ -36,7 +36,7 @@ from otaku.settings.integrations import IntegrationConfig, IntegrationSettings
 ALL_INTEGRATIONS: tuple[type[Integration], ...] = (
     Astronomy,
     Cards,
-    Drawing,
+    DrawingHub,
     SupportDesk,
     WebSearch,
 )
@@ -48,9 +48,9 @@ __all__ = [
     "Astronomy",
     "CardSourceError",
     "Cards",
-    "Drawing",
     "DrawingAspect",
-    "DrawingFacts",
+    "DrawingHub",
+    "DrawingPresetInfo",
     "DrawingProgress",
     "DrawingReference",
     "DrawingRequest",

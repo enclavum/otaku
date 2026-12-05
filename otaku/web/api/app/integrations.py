@@ -36,5 +36,8 @@ ROUTES: dict[tuple[str, str], Route] = {
     ("PATCH", "/api/integrations/web-search"): lambda api, ask: changed(
         api.integrations.web_search.update(api_key=ask.need("api_key"))
     ),
+    ("GET", "/api/integrations/drawing-presets"): lambda api, ask: {
+        "items": plain(api.integrations.drawing_presets.list())
+    },
     ("POST", "/api/integrations/support-requests"): _send_support_request,
 }

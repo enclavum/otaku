@@ -4,7 +4,8 @@ format — node ids to `class_type`, `inputs` (a value, or a link
 (`find_slots`), a node's title overriding ("otaku positive prompt",
 "otaku negative prompt", "otaku reference 2"), then filled for one
 picture (`fill`) and the reference branches it is not sent pruned
-(`prune`). Pure: no file, no network.
+(`prune`) — a workflow read as its `Graph`, node ids to nodes. Pure: no
+file, no network.
 
 The structure read: the output, a SaveImage (else a PreviewImage); the
 sampler feeding it; the positive and the negative prompt, followed from
@@ -21,7 +22,7 @@ from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass
 from typing import Any, TypeGuard
 
-Workflow = dict[str, dict[str, Any]]
+Graph = dict[str, dict[str, Any]]  # a workflow's nodes by id, as parsed
 
 TITLE_WORD = "otaku"  # every title otaku reads begins with it
 _SAMPLERS = ("KSampler", "KSamplerAdvanced", "SamplerCustom", "SamplerCustomAdvanced")
@@ -70,11 +71,11 @@ class Slots:
     references: tuple[str, ...]
 
 
-def find_slots(workflow: object) -> Slots:
-    """The workflow's slots. Raises WorkflowError for a workflow that is
-    not in the API format, or has no output, sampler or positive prompt
-    found."""
-    flow = _validate_workflow(workflow)
+def find_slots(graph: object) -> Slots:
+    """The slots of the workflow `graph` is. Raises WorkflowError for one
+    that is not in the API format, or has no output, sampler or positive
+    prompt found."""
+    flow = _validate_workflow(graph)
     titled = _index_titles(flow)
     output = titled.get(f"{TITLE_WORD} output") or _first(flow, _OUTPUTS)
     if output is None:
@@ -112,32 +113,31 @@ def find_slots(workflow: object) -> Slots:
     )
 
 
-def area_of(workflow: Workflow, slots: Slots) -> int | None:
+def area_of(graph: Graph, slots: Slots) -> int | None:
     """The pixels the workflow draws as written — its first size node's
     width by height; None where it has no size."""
     for node in slots.sizes:
-        inputs = workflow[node]["inputs"]
+        inputs = graph[node]["inputs"]
         return int(inputs["width"]) * int(inputs["height"])
     return None
 
 
 def fill(
-    workflow: Workflow,
+    graph: Graph,
     slots: Slots,
     *,
     positive_prompt: str,
     negative_prompt: str,
     seed: int,
     size: tuple[int, int] | None,
-    model: str,
     references: tuple[str, ...],
-) -> Workflow:
-    """A copy of `workflow` filled for one picture: the positive prompt;
+) -> Graph:
+    """A copy of `graph` filled for one picture: the positive prompt;
     the negative prompt, where one is given (the workflow's own kept
-    otherwise); the seed; the size, where given; the model's file, where
-    one is named; and the reference nodes, the first ones each given a
-    picture's name as ComfyUI keeps it. Pruning the rest is `prune`'s."""
-    flow = copy.deepcopy(workflow)
+    otherwise); the seed; the size, where given; and the reference
+    nodes, the first ones each given a picture's name as ComfyUI keeps
+    it. Pruning the rest is `prune`'s."""
+    flow = copy.deepcopy(graph)
     _set(flow, slots.positive_prompt, positive_prompt)
     if slots.negative_prompt is not None and negative_prompt:
         _set(flow, slots.negative_prompt, negative_prompt)
@@ -146,25 +146,23 @@ def fill(
     if size is not None:
         for node in slots.sizes:
             flow[node]["inputs"]["width"], flow[node]["inputs"]["height"] = size
-    if slots.model is not None and model:
-        _set(flow, slots.model, model)
     for node, name in zip(slots.references, references, strict=False):
         flow[node]["inputs"]["image"] = name
     return flow
 
 
 def prune(
-    workflow: Workflow,
+    graph: Graph,
     slots: Slots,
     unused: tuple[str, ...],
     is_optional: Callable[[str, str], bool],
-) -> Workflow:
-    """A copy of `workflow` without the reference nodes `unused`, nor what
+) -> Graph:
+    """A copy of `graph` without the reference nodes `unused`, nor what
     can no longer run without them: an input linked to a removed node is
     dropped where its node takes it as optional (`is_optional`, a class
     and an input), and its node removed where it is required. Raises
     WorkflowError where the output or the sampler would go."""
-    flow = copy.deepcopy(workflow)
+    flow = copy.deepcopy(graph)
     removed = set(unused)
     changed = True
     while changed:
@@ -192,25 +190,25 @@ def prune(
 # ---------- reading the structure ----------
 
 
-def _validate_workflow(workflow: object) -> Workflow:
-    """`workflow` as an API-format workflow. Raises WorkflowError."""
-    if isinstance(workflow, dict) and "nodes" in workflow and "links" in workflow:
+def _validate_workflow(graph: object) -> Graph:
+    """`graph` as an API-format workflow's. Raises WorkflowError."""
+    if isinstance(graph, dict) and "nodes" in graph and "links" in graph:
         raise WorkflowError(
             "it is in ComfyUI's editor format: save it from ComfyUI with Export (API)"
         )
-    if not isinstance(workflow, dict) or not workflow:
+    if not isinstance(graph, dict) or not graph:
         raise WorkflowError("it is not a ComfyUI workflow in the API format")
-    for node in workflow.values():
+    for node in graph.values():
         if not (
             isinstance(node, dict)
             and isinstance(node.get("class_type"), str)
             and isinstance(node.get("inputs"), dict)
         ):
             raise WorkflowError("it is not a ComfyUI workflow in the API format")
-    return {str(node_id): node for node_id, node in workflow.items()}
+    return {str(node_id): node for node_id, node in graph.items()}
 
 
-def _index_titles(flow: Workflow) -> dict[str, str]:
+def _index_titles(flow: Graph) -> dict[str, str]:
     """The nodes titled with otaku's word, by their title in lower case
     and single-spaced."""
     titled: dict[str, str] = {}
@@ -224,7 +222,7 @@ def _index_titles(flow: Workflow) -> dict[str, str]:
     return titled
 
 
-def _first(flow: Workflow, classes: tuple[str, ...]) -> str | None:
+def _first(flow: Graph, classes: tuple[str, ...]) -> str | None:
     """The first node of the first class of `classes` the workflow has."""
     for class_type in classes:
         for node_id in _in_order(flow):
@@ -233,7 +231,7 @@ def _first(flow: Workflow, classes: tuple[str, ...]) -> str | None:
     return None
 
 
-def _sampler(flow: Workflow, output: str) -> str | None:
+def _sampler(flow: Graph, output: str) -> str | None:
     """The sampler the output's picture comes from: of those before it,
     the one drawing from an empty latent — a first pass, where there are
     two — else the nearest."""
@@ -247,7 +245,7 @@ def _sampler(flow: Workflow, output: str) -> str | None:
     return samplers[0] if samplers else None
 
 
-def _conditionings(flow: Workflow, sampler: str) -> tuple[object, object]:
+def _conditionings(flow: Graph, sampler: str) -> tuple[object, object]:
     """The links the sampler's `positive` and `negative` inputs come in by
     — through its guider, for a custom sampler; None for one it has
     not."""
@@ -260,7 +258,7 @@ def _conditionings(flow: Workflow, sampler: str) -> tuple[object, object]:
     return inputs.get("positive"), inputs.get("negative")
 
 
-def _is_unguided(flow: Workflow, sampler: str) -> bool:
+def _is_unguided(flow: Graph, sampler: str) -> bool:
     """Whether the sampler — or its guider — draws at a CFG of 1 or less,
     where the negative prompt is not read at all."""
     inputs = flow[sampler]["inputs"]
@@ -271,7 +269,7 @@ def _is_unguided(flow: Workflow, sampler: str) -> bool:
     return isinstance(cfg, int | float) and not isinstance(cfg, bool) and cfg <= 1.0
 
 
-def _encoder(flow: Workflow, link: object, seen: frozenset[str] = frozenset()) -> Slot | None:
+def _encoder(flow: Graph, link: object, seen: frozenset[str] = frozenset()) -> Slot | None:
     """The text encoder a conditioning comes from: a node with text and a
     clip, reached through the conditioning's nodes; None where none is,
     or the conditioning is zeroed on the way."""
@@ -295,7 +293,7 @@ def _encoder(flow: Workflow, link: object, seen: frozenset[str] = frozenset()) -
     return None
 
 
-def _seed(flow: Workflow, sampler: str) -> Slot | None:
+def _seed(flow: Graph, sampler: str) -> Slot | None:
     """The seed the sampler draws its noise with: its own, or its noise
     node's."""
     inputs = flow[sampler]["inputs"]
@@ -304,7 +302,7 @@ def _seed(flow: Workflow, sampler: str) -> Slot | None:
     return _input_slot(flow, node, _SEED_INPUTS)
 
 
-def _sizes(flow: Workflow, sampler: str, titled: str | None) -> tuple[str, ...]:
+def _sizes(flow: Graph, sampler: str, titled: str | None) -> tuple[str, ...]:
     """The nodes whose width and height are the picture's: the titled
     one, else those the sampler's latent and sigmas come from, never
     through a picture."""
@@ -314,7 +312,7 @@ def _sizes(flow: Workflow, sampler: str, titled: str | None) -> tuple[str, ...]:
     return tuple(n for n in found if _has_size(flow[n]))
 
 
-def _model(flow: Workflow, sampler: str) -> Slot | None:
+def _model(flow: Graph, sampler: str) -> Slot | None:
     """The diffusion model's file: the loader the sampler's model — or
     its guider's — comes from."""
     inputs = flow[sampler]["inputs"]
@@ -329,7 +327,7 @@ def _model(flow: Workflow, sampler: str) -> Slot | None:
     return None
 
 
-def _references(flow: Workflow, titled: Mapping[str, str]) -> tuple[str, ...]:
+def _references(flow: Graph, titled: Mapping[str, str]) -> tuple[str, ...]:
     """The reference pictures' nodes in the order pictures are given: the
     titled ones by their number where any is titled, else every
     LoadImage node."""
@@ -343,7 +341,7 @@ def _references(flow: Workflow, titled: Mapping[str, str]) -> tuple[str, ...]:
     return tuple(n for n in _in_order(flow) if flow[n]["class_type"] in _REFERENCES)
 
 
-def _text_slot(flow: Workflow, node: str | None) -> Slot | None:
+def _text_slot(flow: Graph, node: str | None) -> Slot | None:
     """The text inputs of a titled node; None where it is not one, or has
     no text."""
     if node is None:
@@ -352,7 +350,7 @@ def _text_slot(flow: Workflow, node: str | None) -> Slot | None:
     return Slot(node, texts) if texts else None
 
 
-def _input_slot(flow: Workflow, node: str | None, names: tuple[str, ...]) -> Slot | None:
+def _input_slot(flow: Graph, node: str | None, names: tuple[str, ...]) -> Slot | None:
     """The first of `names` the node holds as a value, not a link."""
     if node is None:
         return None
@@ -363,7 +361,7 @@ def _input_slot(flow: Workflow, node: str | None, names: tuple[str, ...]) -> Slo
 
 
 def _upstream(
-    flow: Workflow,
+    flow: Graph,
     start: str,
     *,
     only: tuple[str, ...] = (),
@@ -396,7 +394,7 @@ def _has_size(node: dict[str, Any]) -> bool:
     return isinstance(inputs.get("width"), int) and isinstance(inputs.get("height"), int)
 
 
-def _set(flow: Workflow, slot: Slot, value: object) -> None:
+def _set(flow: Graph, slot: Slot, value: object) -> None:
     for name in slot.inputs:
         flow[slot.node]["inputs"][name] = value
 
@@ -406,7 +404,7 @@ def _is_link(value: object) -> TypeGuard[list[Any]]:
     return isinstance(value, list) and len(value) == 2 and isinstance(value[1], int)
 
 
-def _in_order(flow: Workflow) -> Iterator[str]:
+def _in_order(flow: Graph) -> Iterator[str]:
     """The node ids in their natural order: numbers by value, then the
     rest by name."""
     return iter(sorted(flow, key=lambda n: (0, int(n), "") if n.isdigit() else (1, 0, n)))

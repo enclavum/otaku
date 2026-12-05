@@ -50,7 +50,7 @@ from otaku.backend.story.tools import (
 from otaku.context.injections import Injection, InjectionPosition
 from otaku.context.syntax import OOC_FRAME
 from otaku.context.tools import ToolSet
-from otaku.integrations import Drawing
+from otaku.integrations import DrawingHub
 from otaku.prompts import Prompts
 from otaku.prompts import load as load_prompts
 from otaku.providers import Locality, ModelKind, templates
@@ -666,8 +666,8 @@ class StorySettingSupervisor(StorySetting):
 
 class StorySettingIllustrator(StorySetting):
     """Whether the illustrator draws the story when the reader asks, on
-    until the story says otherwise; the engine that draws
-    (`drawing_engine`, a drawing engine's name, "" for the first); the
+    until the story says otherwise; the way it draws (`drawing_preset`,
+    a drawing preset's name, "" for the first); the
     prompt generator model (`model`, a spec, "" for the one that wrote the
     reply) — the story's own has it read the story's last messages, as the
     supervisor's does; the prompt part common to every picture in the
@@ -678,17 +678,17 @@ class StorySettingIllustrator(StorySetting):
     label = "Illustrator agent"
     enabled = True
     values = (
-        Text("drawing_engine", label="Engine"),
+        Text("drawing_preset", label="Preset"),
         Text("model", label="Model"),
         Text("prompt_addon", label="Prompt add-on"),
         Text("negative_prompt", label="Negative prompt"),
     )
 
     @property
-    def drawing_engine(self) -> str:
-        """The name of the engine the story's pictures are drawn by; "" for
-        the first drawing engine."""
-        return str(self.value("drawing_engine")).strip()
+    def drawing_preset(self) -> str:
+        """The name of the preset the story's pictures are drawn by; "" for
+        the first drawing preset."""
+        return str(self.value("drawing_preset")).strip()
 
     @property
     def model(self) -> ModelRef | None:
@@ -708,17 +708,17 @@ class StorySettingIllustrator(StorySetting):
         return str(self.value("negative_prompt")).strip()
 
     def validate(self, app: App, values: Mapping[str, object]) -> Mapping[str, object]:
-        """A drawing engine one of the engines, and a model written as its
-        provider lists it (`_validate_model`). Raises Invalid for an engine
+        """A drawing preset one of the presets, and a model written as its
+        provider lists it (`_validate_model`). Raises Invalid for a preset
         there is none of, and as the model's check does."""
-        given = values.get("drawing_engine")
+        given = values.get("drawing_preset")
         if isinstance(given, str) and given.strip():
-            engines = app._integrations.get(Drawing).engines()
-            if given.strip() not in engines:
+            presets = app._integrations.get(DrawingHub).presets()
+            if given.strip() not in presets:
                 raise Invalid(
-                    f"{given.strip()} is not a drawing engine: name one of {', '.join(engines)}."
+                    f"{given.strip()} is not a drawing preset: name one of {', '.join(presets)}."
                 )
-            values = {**values, "drawing_engine": given.strip()}
+            values = {**values, "drawing_preset": given.strip()}
         return _validate_model(app, values)
 
 

@@ -25,8 +25,9 @@ def read_story(store: Store, story_id: int) -> ExportedStory:
     the dualism intact: the typed line on screen, the block composed
     from the profile on the wire."""
     story = store.stories.get(story_id)
-    # A tool's turns stay out until the format decides their place.
-    messages = [m for m in store.stories.get_messages(story_id) if m.role != "tool"]
+    # A tool's turns stay out until the format decides their place, and a
+    # /draw line with them: the document carries no picture either.
+    messages = [m for m in store.stories.get_messages(story_id) if m.kind not in ("tool", "draw")]
     ordinal = {m.id: i for i, m in enumerate(messages, 1)}
     scenes = store.scenes.get_current(story_id, list(ordinal))
     names = {c.id: c.name for c in store.characters.list(story_id)}

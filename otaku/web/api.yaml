@@ -98,7 +98,7 @@ openapi: 3.1.0
 
 info:
   title: otaku web API
-  version: 0.11.0
+  version: 0.12.0
   contact:
     name: otaku
     url: https://otaku.sh
@@ -153,13 +153,15 @@ tags:
     description: The stories, their copies, each one's settings, and its next request — the context it sends and how full that is.
   - name: Messages
     description: A story's chain — read, corrected, played on, a card brought in, regenerated, taken back.
-  - name: Lore
-    description: A story's memory — scenes, characters, journals — and the pass that builds it.
+  - name: Illustrations
+    description: A story's illustrations — the illustrator asked for a picture of a message and followed until it is drawn, an illustration selected, deleted, drawn again.
   - name: State
     description: A story's state — as it stood at a message, the author's edits of it — and the review that makes it.
+  - name: Lore
+    description: A story's memory — scenes, characters, journals — and the pass that builds it.
   - name: Transfer
     description: A story in and out as a document.
-  - name: Library
+  - name: Cards
     description: The character cards every story may draw on — made by hand, from a card file or from a story's character, corrected, merged — and the stories' characters no card claims.
   - name: App
     description: otaku as it runs — the model in use and the one lore extraction asks, the launch, the machine.
@@ -170,7 +172,7 @@ tags:
   - name: Providers
     description: The providers, their models, and a model's own settings.
   - name: Integrations
-    description: Web search's key, and a request to otaku's author.
+    description: Web search's key, the drawing presets, and a request to otaku's author.
   - name: Reports
     description: The tokens spent, what otaku knows, what the accounts have left.
   - name: Settings
@@ -186,9 +188,9 @@ tags:
 # A vendor extension: Redoc and Scalar draw it, Swagger UI ignores it.
 x-tagGroups:
   - name: Stories and what they hold
-    tags: [Stories, Messages, Lore, State, Transfer]
+    tags: [Stories, Messages, Illustrations, State, Lore, Transfer]
   - name: What every story may draw on
-    tags: [Library]
+    tags: [Cards]
   - name: The app around them
     tags: [App, Composer, Pictures, Providers, Integrations, Reports, Settings, Prompts]
   - name: The server
@@ -820,6 +822,339 @@ paths:
         "412": { $ref: "#/components/responses/HeadMoved" }
         "428": { $ref: "#/components/responses/HeadRequired" }
 
+  # ---------- Illustrations ----------
+
+  /api/stories/{story}/illustrations/{illustration}:
+    parameters:
+      - $ref: "#/components/parameters/Story"
+      - $ref: "#/components/parameters/Illustration"
+    get:
+      operationId: getIllustration
+      tags: [Illustrations]
+      summary: One of a story's illustrations
+      description: One not the story's is a 404.
+      responses:
+        default: { $ref: "#/components/responses/Failed" }
+        "200":
+          description: The illustration.
+          headers:
+            ETag: { $ref: "#/components/headers/ETag" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Illustration" }
+    patch:
+      operationId: updateIllustration
+      tags: [Illustrations]
+      summary: Select an illustration
+      description: What its message shows from now on, and after a reload; the one selected before it no longer. Moves no head. `selected` false is a 422 — another is selected in its place.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [selected]
+              properties:
+                selected: { type: boolean }
+      responses:
+        default: { $ref: "#/components/responses/Failed" }
+        "200":
+          description: Selected.
+          headers:
+            ETag: { $ref: "#/components/headers/ETag" }
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Changed"
+                  - properties: { value: { $ref: "#/components/schemas/Illustration" } }
+    delete:
+      operationId: deleteIllustration
+      tags: [Illustrations]
+      summary: Delete an illustration
+      description: The undo of a redraw, its file with it; the one before it, else after, shown where it was.
+      responses:
+        default: { $ref: "#/components/responses/Failed" }
+        "200":
+          description: Deleted.
+          headers:
+            ETag: { $ref: "#/components/headers/ETag" }
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Changed"
+                  - properties: { value: { type: "null" } }
+
+  /api/stories/{story}/illustrations/{illustration}/redraws:
+    parameters:
+      - $ref: "#/components/parameters/Story"
+      - $ref: "#/components/parameters/Illustration"
+    post:
+      operationId: createRedraw
+      tags: [Illustrations]
+      summary: Draw an illustration again
+      description: What was sent to draw it sent again with a new seed — `prompt` in place of its positive prompt where given — no model asked; the new picture lands beside it, selected. Answered at once as the illustrator's work, running, polled where `Location` says. The story's illustrator off or its engine unable to draw is a 409.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                prompt: { type: string, description: "The positive prompt to draw from instead; left out, the one it was drawn from." }
+      responses:
+        default: { $ref: "#/components/responses/Failed" }
+        "202":
+          description: The illustrator's work, running; `Location` is where it is polled.
+          headers:
+            Location: { $ref: "#/components/headers/Location" }
+            ETag: { $ref: "#/components/headers/ETag" }
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Changed"
+                  - properties: { value: { $ref: "#/components/schemas/Illustrator" } }
+
+  /api/stories/{story}/illustrator:
+    parameters:
+      - $ref: "#/components/parameters/Story"
+    post:
+      operationId: createIllustrator
+      tags: [Illustrations]
+      summary: Ask the illustrator for a picture of a message
+      description: Whatever it was at work on stopped, it writes what to draw of the story at the message, then draws it; the picture lands among the message's illustrations, selected. Answered at once, running, and polled where `Location` says until it is done. A message off the chain is a 404; the story's illustrator off, its engine unable to draw, or no way to picture the message, a 409.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [message_id]
+              properties:
+                message_id: { type: integer }
+      responses:
+        default: { $ref: "#/components/responses/Failed" }
+        "202":
+          description: The illustrator's work, running; `Location` is where it is polled.
+          headers:
+            Location: { $ref: "#/components/headers/Location" }
+            ETag: { $ref: "#/components/headers/ETag" }
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Changed"
+                  - properties: { value: { $ref: "#/components/schemas/Illustrator" } }
+    get:
+      operationId: getIllustrator
+      tags: [Illustrations]
+      summary: The story's illustrator at work, or the work it last did
+      description: Writing what to draw, then drawing it, its step; a story it did no work on this launch is a 404.
+      responses:
+        default: { $ref: "#/components/responses/Failed" }
+        "200":
+          description: The illustrator's work.
+          headers:
+            ETag: { $ref: "#/components/headers/ETag" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Illustrator" }
+    delete:
+      operationId: deleteIllustrator
+      tags: [Illustrations]
+      summary: Stop the story's illustrator
+      description: Nothing is kept; a picture the message showed before is still shown. Nothing at work is refused (409) — a drawing can end between the asking and this.
+      responses:
+        default: { $ref: "#/components/responses/Failed" }
+        "200":
+          description: Stopped.
+          headers:
+            ETag: { $ref: "#/components/headers/ETag" }
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Changed"
+                  - properties: { value: { type: "null" } }
+
+  /api/stories/{story}/illustrator/preview:
+    parameters:
+      - $ref: "#/components/parameters/Story"
+    get:
+      operationId: getIllustratorPreview
+      tags: [Illustrations]
+      summary: The picture so far of the story's drawing at work
+      description: As the engine last sent it — the next step's answers under the same path; none sent yet is a 404.
+      responses:
+        default: { $ref: "#/components/responses/Failed" }
+        "200":
+          description: The picture so far.
+          content:
+            image/jpeg: { schema: { type: string, format: binary } }
+            image/png: { schema: { type: string, format: binary } }
+
+  # ---------- State ----------
+
+  /api/stories/{story}/state:
+    parameters:
+      - $ref: "#/components/parameters/Story"
+    get:
+      operationId: getState
+      tags: [State]
+      summary: The story's state as it stands
+      description: The newest state on the story's chain. None made yet is a 404.
+      responses:
+        default: { $ref: "#/components/responses/Failed" }
+        "200":
+          description: The state.
+          headers:
+            ETag: { $ref: "#/components/headers/ETag" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/StoryState" }
+
+  /api/stories/{story}/messages/{message}/state:
+    parameters:
+      - $ref: "#/components/parameters/Story"
+      - $ref: "#/components/parameters/Message"
+    get:
+      operationId: getMessageState
+      tags: [State]
+      summary: The story's state as it stood at a message
+      description: The newest state on the story's chain up to the message — the message's own where it has one; its `message_id` says where it was made. A message off the chain, and none made by then, are a 404.
+      responses:
+        default: { $ref: "#/components/responses/Failed" }
+        "200":
+          description: The state.
+          headers:
+            ETag: { $ref: "#/components/headers/ETag" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/StoryState" }
+
+  /api/stories/{story}/messages/{message}/state/overrides:
+    parameters:
+      - $ref: "#/components/parameters/Story"
+      - $ref: "#/components/parameters/Message"
+    patch:
+      operationId: updateStateOverrides
+      tags: [State]
+      summary: Edit the state at a message
+      description: The author's edits of the state the message's own read answers, the body a JSON Merge Patch (RFC 7396) on the ones it had — an object's keys merged, a value (a list whole) set, `null` taking one edit back. Laid on the record wherever it is read; a review there later keeps them. A 404 as the state's read answers one.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, description: "A partial record, each value laid on the record's." }
+      responses:
+        default: { $ref: "#/components/responses/Failed" }
+        "200":
+          description: The state as it now reads.
+          headers:
+            ETag: { $ref: "#/components/headers/ETag" }
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Changed"
+                  - properties: { value: { $ref: "#/components/schemas/StoryState" } }
+    delete:
+      operationId: deleteStateOverrides
+      tags: [State]
+      summary: Take back every edit of the state at a message
+      description: The state the message's own read answers, as the review left it. A 404 as that read answers one.
+      responses:
+        default: { $ref: "#/components/responses/Failed" }
+        "200":
+          description: The state as it now reads.
+          headers:
+            ETag: { $ref: "#/components/headers/ETag" }
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Changed"
+                  - properties: { value: { $ref: "#/components/schemas/StoryState" } }
+
+  /api/stories/{story}/review:
+    parameters:
+      - $ref: "#/components/parameters/Story"
+    post:
+      operationId: createReview
+      tags: [State]
+      summary: Run the supervisor at a message now
+      description: Its state there replaced, reading the whole story or its last messages as `mode` says, else as the story's reviews do. Answered at once, running, and polled where `Location` says until it is done. A message off the chain is a 404; the supervisor already at work on the story, or unable to run there, a 409.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [message_id]
+              properties:
+                message_id: { type: integer }
+                mode: { type: [string, "null"], enum: [full, short, null] }
+      responses:
+        default: { $ref: "#/components/responses/Failed" }
+        "202":
+          description: The review, running; `Location` is where it is polled.
+          headers:
+            Location: { $ref: "#/components/headers/Location" }
+            ETag: { $ref: "#/components/headers/ETag" }
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Changed"
+                  - properties: { value: { $ref: "#/components/schemas/Review" } }
+    get:
+      operationId: getReview
+      tags: [State]
+      summary: The story's newest review as it stands
+      description: Waiting, running, or the last one; a story with none this launch is a 404.
+      responses:
+        default: { $ref: "#/components/responses/Failed" }
+        "200":
+          description: The review.
+          headers:
+            ETag: { $ref: "#/components/headers/ETag" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Review" }
+    delete:
+      operationId: deleteReview
+      tags: [State]
+      summary: Give up the story's newest review
+      description: Nothing is stored. None waiting or running is refused (409) — a review can end between the asking and this.
+      responses:
+        default: { $ref: "#/components/responses/Failed" }
+        "200":
+          description: Given up.
+          headers:
+            ETag: { $ref: "#/components/headers/ETag" }
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Changed"
+                  - properties: { value: { type: "null" } }
+
+  /api/state-schema:
+    get:
+      operationId: getStateSchema
+      tags: [State]
+      summary: The state schema a state is laid out by
+      description: Its outline — the top-level keys in the schema's order, each section's own keys, none for a tracker, whose keys are the author's items, and null for a key that is no section. The same for every story and every state.
+      responses:
+        default: { $ref: "#/components/responses/Failed" }
+        "200":
+          description: The outline.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/StateSchema" }
+
   # ---------- Lore ----------
 
   /api/stories/{story}/lore:
@@ -1154,166 +1489,6 @@ paths:
                   - $ref: "#/components/schemas/Changed"
                   - properties: { value: { type: "null" } }
 
-  # ---------- State ----------
-
-  /api/stories/{story}/state:
-    parameters:
-      - $ref: "#/components/parameters/Story"
-    get:
-      operationId: getState
-      tags: [State]
-      summary: The story's state as it stands
-      description: The newest state on the story's chain. None made yet is a 404.
-      responses:
-        default: { $ref: "#/components/responses/Failed" }
-        "200":
-          description: The state.
-          headers:
-            ETag: { $ref: "#/components/headers/ETag" }
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/StoryState" }
-
-  /api/stories/{story}/messages/{message}/state:
-    parameters:
-      - $ref: "#/components/parameters/Story"
-      - $ref: "#/components/parameters/Message"
-    get:
-      operationId: getMessageState
-      tags: [State]
-      summary: The story's state as it stood at a message
-      description: The newest state on the story's chain up to the message — the message's own where it has one; its `message_id` says where it was made. A message off the chain, and none made by then, are a 404.
-      responses:
-        default: { $ref: "#/components/responses/Failed" }
-        "200":
-          description: The state.
-          headers:
-            ETag: { $ref: "#/components/headers/ETag" }
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/StoryState" }
-
-  /api/stories/{story}/messages/{message}/state/overrides:
-    parameters:
-      - $ref: "#/components/parameters/Story"
-      - $ref: "#/components/parameters/Message"
-    patch:
-      operationId: updateStateOverrides
-      tags: [State]
-      summary: Edit the state at a message
-      description: The author's edits of the state the message's own read answers, the body a JSON Merge Patch (RFC 7396) on the ones it had — an object's keys merged, a value (a list whole) set, `null` taking one edit back. Laid on the record wherever it is read; a review there later keeps them. A 404 as the state's read answers one.
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema: { type: object, description: "A partial record, each value laid on the record's." }
-      responses:
-        default: { $ref: "#/components/responses/Failed" }
-        "200":
-          description: The state as it now reads.
-          headers:
-            ETag: { $ref: "#/components/headers/ETag" }
-          content:
-            application/json:
-              schema:
-                allOf:
-                  - $ref: "#/components/schemas/Changed"
-                  - properties: { value: { $ref: "#/components/schemas/StoryState" } }
-    delete:
-      operationId: deleteStateOverrides
-      tags: [State]
-      summary: Take back every edit of the state at a message
-      description: The state the message's own read answers, as the review left it. A 404 as that read answers one.
-      responses:
-        default: { $ref: "#/components/responses/Failed" }
-        "200":
-          description: The state as it now reads.
-          headers:
-            ETag: { $ref: "#/components/headers/ETag" }
-          content:
-            application/json:
-              schema:
-                allOf:
-                  - $ref: "#/components/schemas/Changed"
-                  - properties: { value: { $ref: "#/components/schemas/StoryState" } }
-
-  /api/stories/{story}/review:
-    parameters:
-      - $ref: "#/components/parameters/Story"
-    post:
-      operationId: createReview
-      tags: [State]
-      summary: Run the supervisor at a message now
-      description: Its state there replaced, reading the whole story or its last messages as `mode` says, else as the story's reviews do. Answered at once, running, and polled where `Location` says until it is done. A message off the chain is a 404; the supervisor already at work on the story, or unable to run there, a 409.
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              required: [message_id]
-              properties:
-                message_id: { type: integer }
-                mode: { type: [string, "null"], enum: [full, short, null] }
-      responses:
-        default: { $ref: "#/components/responses/Failed" }
-        "202":
-          description: The review, running; `Location` is where it is polled.
-          headers:
-            Location: { $ref: "#/components/headers/Location" }
-            ETag: { $ref: "#/components/headers/ETag" }
-          content:
-            application/json:
-              schema:
-                allOf:
-                  - $ref: "#/components/schemas/Changed"
-                  - properties: { value: { $ref: "#/components/schemas/Review" } }
-    get:
-      operationId: getReview
-      tags: [State]
-      summary: The story's newest review as it stands
-      description: Waiting, running, or the last one; a story with none this launch is a 404.
-      responses:
-        default: { $ref: "#/components/responses/Failed" }
-        "200":
-          description: The review.
-          headers:
-            ETag: { $ref: "#/components/headers/ETag" }
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/Review" }
-    delete:
-      operationId: deleteReview
-      tags: [State]
-      summary: Give up the story's newest review
-      description: Nothing is stored. None waiting or running is refused (409) — a review can end between the asking and this.
-      responses:
-        default: { $ref: "#/components/responses/Failed" }
-        "200":
-          description: Given up.
-          headers:
-            ETag: { $ref: "#/components/headers/ETag" }
-          content:
-            application/json:
-              schema:
-                allOf:
-                  - $ref: "#/components/schemas/Changed"
-                  - properties: { value: { type: "null" } }
-
-  /api/state-schema:
-    get:
-      operationId: getStateSchema
-      tags: [State]
-      summary: The state schema a state is laid out by
-      description: Its outline — the top-level keys in the schema's order, each section's own keys, none for a tracker, whose keys are the author's items, and null for a key that is no section. The same for every story and every state.
-      responses:
-        default: { $ref: "#/components/responses/Failed" }
-        "200":
-          description: The outline.
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/StateSchema" }
-
   # ---------- Transfer ----------
 
   /api/imports:
@@ -1371,12 +1546,12 @@ paths:
   # THE APP — the installation around the stories
   # ==================================================================
 
-  # ---------- Library ----------
+  # ---------- Cards ----------
 
   /api/cards:
     get:
       operationId: listCards
-      tags: [Library]
+      tags: [Cards]
       summary: The library's character cards, in the reader's order
       description: Every card in the reader's own order — a card made goes last — or those whose name, an alias or the tagline holds `query`, cased as the reader likes.
       parameters:
@@ -1397,7 +1572,7 @@ paths:
                     items: { $ref: "#/components/schemas/CardSummary" }
     post:
       operationId: createCard
-      tags: [Library]
+      tags: [Cards]
       summary: Make a card — from a card file, a story's character, or by hand
       description: |
         Three ways, by what the body carries. A card FILE — `data`, base64,
@@ -1473,7 +1648,7 @@ paths:
   /api/cards/fetches:
     post:
       operationId: fetchCard
-      tags: [Library]
+      tags: [Cards]
       summary: Make a card from a link
       description: |
         The card a link gives — a card site's character page, or the card
@@ -1525,7 +1700,7 @@ paths:
   /api/cards/unlinked:
     get:
       operationId: listUnlinkedCharacters
-      tags: [Library]
+      tags: [Cards]
       summary: Every story's character no card claims
       description: The most written about first — by journal rows, then story, then appearance — or those whose name, an alias, or a journal record's entry or state holds `query`.
       parameters:
@@ -1550,7 +1725,7 @@ paths:
       - $ref: "#/components/parameters/Card"
     get:
       operationId: getCard
-      tags: [Library]
+      tags: [Cards]
       summary: One card whole
       responses:
         default: { $ref: "#/components/responses/Failed" }
@@ -1561,7 +1736,7 @@ paths:
               schema: { $ref: "#/components/schemas/Card" }
     patch:
       operationId: updateCard
-      tags: [Library]
+      tags: [Cards]
       summary: Correct a card
       description: The parts the body carries, each replacing what stood. `pictures` are each of the card's own by name, in the order they now stand, the first the portrait; a picture is removed on its own path. `before` moves the card in the reader's order.
       requestBody:
@@ -1590,7 +1765,7 @@ paths:
                   - properties: { value: { $ref: "#/components/schemas/Card" } }
     delete:
       operationId: deleteCard
-      tags: [Library]
+      tags: [Cards]
       summary: Delete a card
       description: Its pictures go with it; the story characters linked to it stay, unlinked and otherwise untouched.
       responses:
@@ -1609,7 +1784,7 @@ paths:
       - $ref: "#/components/parameters/Card"
     post:
       operationId: createCardPicture
-      tags: [Library]
+      tags: [Cards]
       summary: Add a picture to a card
       description: After the card's others, read through the one intake every picture takes.
       requestBody:
@@ -1639,7 +1814,7 @@ paths:
       - $ref: "#/components/parameters/Picture"
     delete:
       operationId: deleteCardPicture
-      tags: [Library]
+      tags: [Cards]
       summary: Remove a picture from a card
       description: The file stays while a story's card row it rode names it.
       responses:
@@ -1658,7 +1833,7 @@ paths:
       - $ref: "#/components/parameters/Card"
     post:
       operationId: generateCard
-      tags: [Library]
+      tags: [Cards]
       summary: Write a card from its pictures
       description: |
         The card written by the model in use from its pictures, every one
@@ -1691,9 +1866,58 @@ paths:
                   - properties: { value: { $ref: "#/components/schemas/Card" } }
     delete:
       operationId: deleteCardGeneration
-      tags: [Library]
+      tags: [Cards]
       summary: Give up a card's generation
       description: The model's ask cut and nothing written; the generation's own request is refused (409). Answered off the app's thread. Refused (409) where none is running.
+      responses:
+        default: { $ref: "#/components/responses/Failed" }
+        "200":
+          description: The sentence; no value.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Changed" }
+
+  /api/cards/{card}/portrait:
+    parameters:
+      - $ref: "#/components/parameters/Card"
+    post:
+      operationId: drawCardPortrait
+      tags: [Cards]
+      summary: Draw a portrait for a card from its text
+      description: |
+        The model in use asked how the character looks, from the card's name,
+        tagline, description and personality, then drawn by the
+        preset the body names, upright; the picture added to the card's
+        portraits, after its others. Answered off the app's thread: a model
+        and an engine asked hold no other request up. Refused (409) while no
+        model is in use, the card has none of that text, the engine cannot
+        draw or the portrait is being drawn
+        already, and for one given up meanwhile; what the model or the engine
+        refuses is a 502.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [drawing_preset]
+              properties:
+                drawing_preset: { type: string, description: "A drawing preset's name, as `/api/integrations/drawing-presets` lists it." }
+      responses:
+        default: { $ref: "#/components/responses/Failed" }
+        "200":
+          description: The card as it now stands.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Changed"
+                  - properties: { value: { $ref: "#/components/schemas/Card" } }
+    delete:
+      operationId: deleteCardPortrait
+      tags: [Cards]
+      summary: Give up a card's portrait
+      description: The model's ask or the drawing cut and nothing added; the portrait's own request is refused (409). Answered off the app's thread. Refused (409) where none is being drawn.
       responses:
         default: { $ref: "#/components/responses/Failed" }
         "200":
@@ -1707,7 +1931,7 @@ paths:
       - $ref: "#/components/parameters/Card"
     get:
       operationId: exportCard
-      tags: [Library]
+      tags: [Cards]
       summary: A card as a file
       description: |
         The card as a file of `format`: the file it came as, with the fields
@@ -1739,7 +1963,7 @@ paths:
       - $ref: "#/components/parameters/Card"
     post:
       operationId: mergeCard
-      tags: [Library]
+      tags: [Cards]
       summary: Fold a card into another
       description: Its story characters follow, its name becomes an alias of `into`, its pictures follow `into`'s. Refused where one story holds characters linked to both.
       requestBody:
@@ -2196,6 +2420,25 @@ paths:
                   - $ref: "#/components/schemas/Changed"
                   - properties: { value: { $ref: "#/components/schemas/WebSearch" } }
 
+  /api/integrations/drawing-presets:
+    get:
+      operationId: listDrawingPresets
+      tags: [Integrations]
+      summary: The presets a picture is drawn by
+      description: In the order a frontend offers them, each with why it cannot draw as configured — read from its engine's settings and files, never asking the service.
+      responses:
+        default: { $ref: "#/components/responses/Failed" }
+        "200":
+          description: The drawing presets.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/DrawingPreset" }
+
   /api/integrations/support-requests:
     post:
       operationId: createSupportRequest
@@ -2608,7 +2851,9 @@ components:
     Card:
       { name: card, in: path, required: true, schema: { type: integer }, description: "A library card's id." }
     Picture:
-      { name: name, in: path, required: true, schema: { type: string }, description: "The picture's file name, as a message's attachments or a card's pictures carry it." }
+      { name: name, in: path, required: true, schema: { type: string }, description: "The picture's file name, as a message's attachments, its illustrations or a card's pictures carry it." }
+    Illustration:
+      { name: illustration, in: path, required: true, schema: { type: integer }, description: "An illustration's id, as a message's illustrations carry it." }
     IfMatch:
       name: If-Match
       in: header
@@ -2960,6 +3205,16 @@ components:
         model: { $ref: "#/components/schemas/ListedModel" }
         audio_formats: { type: array, items: { type: string }, description: "The recordings the model's engine takes, by extension, wav first and always among them." }
 
+    DrawingPreset:
+      type: object
+      description: A drawing preset — a way an engine draws, ComfyUI's its workflows — as a frontend offers it.
+      properties:
+        name: { type: string, description: "The word it is chosen by, its engine's id and the engine's own name for it: comfyui/klein." }
+        label: { type: string, description: "What a frontend calls it: Klein 4B." }
+        engine: { type: string, description: "The engine it draws on, by its id: comfyui." }
+        engine_label: { type: string, description: "What a frontend calls the engine: ComfyUI." }
+        issue: { type: string, description: 'Why it cannot draw as configured; "" where it can.' }
+
     Export:
       type: object
       properties:
@@ -2973,6 +3228,30 @@ components:
         story_id: { type: integer }
         status: { type: string, enum: [running, done, cancelled, failed] }
         report: { type: [string, "null"], description: "Once it is not running: scenes closed, journals written, too little new play yet, or what failed and why; null while it runs." }
+
+    Illustration:
+      type: object
+      description: An illustration of a message.
+      properties:
+        id: { type: integer }
+        message_id: { type: [integer, "null"], description: "The message it pictures." }
+        prompt: { type: string, description: "The positive prompt it was drawn from as sent, the story's addition in it — what a redraw sends again, or as the reader edits it." }
+        caption: { type: string, description: "What it shows, in a few words." }
+        picture: { $ref: "#/components/schemas/Attachment" }
+        selected: { type: boolean, description: "The one its message shows." }
+
+    Illustrator:
+      type: object
+      description: A story's illustrator at work, or the work it last did this launch.
+      properties:
+        story_id: { type: integer }
+        message_id: { type: integer, description: "The message it pictures." }
+        status: { type: string, enum: [running, done, cancelled, failed] }
+        is_drawing: { type: boolean, description: "Drawing — no longer writing what to draw." }
+        step: { type: integer, description: "The drawing's step; 0 until the engine says." }
+        total: { type: integer, description: "Of how many steps; 0 until the engine says." }
+        can_preview: { type: boolean, description: "The picture so far may be read (`/illustrator/preview`)." }
+        report: { type: [string, "null"], description: "Once it is not running, how it ended; null while it runs." }
 
     Import:
       type: object
@@ -3111,7 +3390,7 @@ components:
         id: { type: integer }
         role: { type: string, enum: [user, assistant, tool], description: "A tool message is a tool's result: nobody's line, no reply." }
         body: { type: string }
-        kind: { type: string, enum: [dialogue, narration, ooc, card, tool, chapter], description: "A chapter is the row a `/chapter TITLE` line opens one with." }
+        kind: { type: string, enum: [dialogue, narration, ooc, card, tool, chapter, draw], description: "A chapter is the row a `/chapter TITLE` line opens one with; a draw, a `/draw PROMPT` line, which no model reads, its picture among the message's illustrations." }
         template: { type: [string, "null"] }
         speaker: { type: [string, "null"], description: "The extractor's name for who spoke; null until its pass reads the message." }
         provider: { type: [string, "null"], description: "Who made the message: an engine, 'card' on a card greeting, a tool's name on a tool message." }
@@ -3119,9 +3398,13 @@ components:
         attachments:
           type: array
           items: { $ref: "#/components/schemas/Attachment" }
+        illustrations:
+          type: array
+          items: { $ref: "#/components/schemas/Illustration" }
+          description: Its pictures, in the order they were drawn, one of them selected — none for a message never pictured.
         mode: { type: string, enum: [story, chat], description: "The mode it was written in." }
         pinned: { type: boolean, description: "Sent whole even where its scene is summarized, quoted after the scene's summary." }
-        can_pin: { type: boolean, description: "Whether it may be pinned: every message but a card's and a tool's." }
+        can_pin: { type: boolean, description: "Whether it may be pinned: every message but a card's, a tool's and a /draw line." }
         segments:
           type: array
           description: The body split in order — prose, and each tool call as its tool's facts; a user's line, its story and its words with the model; a chapter, its number and its title with the join between (joined, "Chapter 2. The Flood") — so a page draws a message without parsing it. The body stays whole above, for the editor.
@@ -3506,6 +3789,7 @@ components:
         next_join: { type: [string, "null"], enum: [inline, paragraph, null], description: "How a line typed now would join the newest message, in the layout's mode; null while nothing is played." }
         completion_type: { type: string, enum: [chat, text], description: "The wire its next request goes over." }
         can_attach: { type: boolean, description: "A picture may ride its next request." }
+        can_illustrate: { type: boolean, description: "Its illustrator can picture its newest message now: a reply, the illustrator on, its engine able to draw." }
         is_on_cloud: { type: boolean, description: "What is typed in it leaves this machine: a role's model, or its supervisor's own, is on a hosted catalog." }
         question:
           description: The question it stands on; null for none.

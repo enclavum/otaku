@@ -5,7 +5,8 @@ the join rule), how a line typed now would join the newest row
 layout's mode), a stored body split for a frontend that parses nothing
 (`segments`) — a reply into prose and its calls, a user's line into its
 story and its words with the model, a chapter into its heading — which
-rows may be pinned (`can_pin`), what a tool's message is called
+rows may be pinned (`can_pin`: none of a card, a tool or a /draw
+line), what a tool's message is called
 (`tool_label`), and the question the story stands on (`posed_question`)."""
 
 from otaku.backend.story.messages.services import (
@@ -152,7 +153,7 @@ class TestSegments:
 
 
 class TestCanPin:
-    def test_any_row_but_a_cards_and_a_tools_may_be_pinned(self) -> None:
+    def test_any_row_but_a_cards_a_tools_and_a_draw_line_may_be_pinned(self) -> None:
         assert can_pin(line("I wave."))
         assert can_pin(reply("The weir groans."))
         assert can_pin(Message(role="user", body="/chapter The Flood", kind="chapter"))
@@ -160,6 +161,7 @@ class TestCanPin:
         assert not can_pin(
             Message(role="tool", kind="tool", body="Time: now", provider="system-info")
         )
+        assert not can_pin(Message(role="user", body="/draw a lantern", kind="draw"))
 
 
 class TestToolLabel:

@@ -27,14 +27,17 @@ export function thumbs(attachments) {
   return strip;
 }
 
-export function openPicture(attachments, at) {
+export function openPicture(attachments, at, { onShow = null, titles = null } = {}) {
   /* The file as the model saw it, on the desk: esc closes it as any
      dialog, Close and a click on the desk do the same. The measure
      under it is the row's — width by height, and the bytes stored. A
      turn with several pictures is walked from here, by the arrows on
      the picture's sides or the arrow keys, clamped at the ends — in a
      window as wide as the widest of them and as tall as the tallest
-     needs, so a flip never changes its size. */
+     needs, so a flip never changes its size. From a plate (`titles`,
+     each picture's caption): the caption in the foot in the measure's
+     place, and `onShow` told the place of each picture stepped to, the
+     one shown selected (`plates.js`). */
   const dialog = $('dialog[data-dialog="picture"]');
   const frame = $(".otk-lightbox__frame", dialog);
   const image = $("img", frame);
@@ -52,6 +55,7 @@ export function openPicture(attachments, at) {
     image.src = api.pictures.url(picture.file);
     $(".otk-lightbox__open", dialog).href = api.pictures.url(picture.file);
     $(".otk-lightbox__meta", dialog).textContent = measure(picture);
+    $(".otk-lightbox__title", dialog).textContent = titles?.[at] ?? "";
     // one picture alone has no count, and its measure takes the count's place
     const count = $(".otk-lightbox__count", dialog);
     count.textContent = several ? `${at + 1} of ${attachments.length}` : "";
@@ -62,7 +66,9 @@ export function openPicture(attachments, at) {
   };
   const step = (by) => {
     const to = at + by;
-    if (to >= 0 && to < attachments.length) show(to);
+    if (to < 0 || to >= attachments.length) return;
+    show(to);
+    onShow?.(to);
   };
   const wired = new AbortController();
   const down = () => {
@@ -85,6 +91,7 @@ export function openPicture(attachments, at) {
   );
   dialog.addEventListener("click", (event) => event.target === dialog && down(), { signal: wired.signal });
   dialog.addEventListener("close", down, { signal: wired.signal });
+  dialog.toggleAttribute("data-plate", titles !== null);
   show(at);
   dialog.showModal();
   fit(attachments, dialog, frame, image);

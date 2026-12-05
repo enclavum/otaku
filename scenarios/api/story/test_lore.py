@@ -211,6 +211,20 @@ class TestExtract:
         assert "[6] She nods." in analyst
         assert app.store.stories.get_messages(app.story_id)[-1].body == reply
 
+    def test_a_draw_line_is_invisible_to_the_pass(self, app: App) -> None:
+        # A /draw line is no story: the analyst never reads it, and the
+        # numbering skips it.
+        app.play("Turn number 0.")
+        story = app.ensure_story()
+        line = Message(role="user", kind="draw", body="/draw a lantern on wet stairs")
+        app.store.stories.append(story, line, after=app.head(story))
+        for i in range(1, 3):
+            app.play(f"Turn number {i}.")
+        app.play("/extract")
+        analyst = next(p for p in lore_calls(app) if "You are a story analyst" in p)
+        assert "lantern" not in analyst
+        assert "[3] Turn number 1." in analyst
+
     def test_a_tool_turn_is_invisible_to_the_pass(self, app: App) -> None:
         # A tool otaku ran left its result as a turn of its own — not the
         # scene: the analyst never sees it, and the numbering skips it.

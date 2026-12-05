@@ -76,6 +76,8 @@ const _MENU = {
   "/roll": ["Special", "roll real dice; the model narrates"],
   // the terminal's group label for /chapter (`terminal.commands.GROUP_LABELS["stories"]`)
   "/chapter": ["Stories", "a new chapter at the story's end"],
+  // the terminal's group label for /draw (`terminal.commands.GROUP_LABELS["special"]`)
+  "/draw": ["Special", "a picture of your words"],
 };
 
 /** The word itself, without the `… ` the table marks an inliner with: the

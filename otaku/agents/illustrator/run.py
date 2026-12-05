@@ -125,8 +125,7 @@ class IllustratorPromptRun:
             )
         self._log(
             f"prompt written (story {job.story_id}, message {job.message_id}): "
-            f"{len(structured_prompt.characters)} character(s) in frame, "
-            f"{structured_prompt.aspect.value}"
+            f"{len(structured_prompt.characters)} character(s) in frame"
         )
         return IllustratorResult(
             IllustratorStatus.WRITTEN, structured_prompt=structured_prompt, mode=mode
@@ -209,12 +208,12 @@ class IllustratorDrawRun:
         job = self._job
         request = job.drawing_request
         self._log(
-            f"drawing (story {job.story_id}, {job.subject.label}) by {job.drawing_engine}: "
+            f"drawing (story {job.story_id}, {job.subject.label}) by {job.drawing_preset}: "
             f"seed {request.seed}, {len(request.references)} reference(s), {request.aspect.value}"
         )
         try:
             drawing_result = job.drawing_integration.draw(
-                job.drawing_engine, request, cancelled=self._cancel, on_progress=self._progress
+                job.drawing_preset, request, cancelled=self._cancel, on_progress=self._progress
             )
         except DrawingStoppedError:
             return IllustratorResult(IllustratorStatus.CANCELLED)

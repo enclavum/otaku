@@ -1,10 +1,12 @@
 """Playing a story: turns, the wire promise, the roleplay commands /me,
-/you, /ooc, the inline pair typed inside a line, the tools a reply
-calls and the answers to a question, the novel and the canvas — and a
-message corrected, and the discarded ones listed with the chain.
+/you, /ooc, a chapter and a /draw line, the inline pair typed inside a
+line, the tools a reply calls and the answers to a question, the novel
+and the canvas — and a message corrected, and the discarded ones listed
+with the chain.
 """
 
 import contextlib
+import json
 import re
 import threading
 import time
@@ -50,7 +52,9 @@ from otaku.terminal.commands import FULL_SCREEN, SHORTCUTS
 from otaku.terminal.prompt.lines import Carry, LineAssembler
 from otaku.terminal.prompt.session import build_prompt
 from otaku.terminal.tty import render
+from scenarios.api.story.test_agents import illustrated, illustrating, wait_for_picture
 from scenarios.support import server as scripted
+from scenarios.support.drawing import DrawingServer
 from scenarios.support.harness import App, launch, set_config, set_config_provider
 from scenarios.support.screens import (
     BACKSPACE,
@@ -639,6 +643,81 @@ class TestChapter:
         app.play("/undo")
         chain = app.store.stories.get_messages(app.story_id)
         assert [m.body for m in chain] == ["I enter the hall.", scripted.CHAT_REPLY]
+
+
+class TestDraw:
+    """`/draw PROMPT`: a row of its own kind no model reads, played without
+    an answer, its picture drawn from PROMPT at once and attached to it —
+    refused before it is recorded where the story cannot be illustrated."""
+
+    def test_its_picture_is_drawn_from_its_words_and_attached_to_it(
+        self, server: scripted.ModelServer, drawing: DrawingServer, tmp_path: Path
+    ) -> None:
+        app = illustrated(server, drawing, tmp_path)
+        try:
+            illustrating(app)
+            app.play("I climb the stairs.")
+            app.play("/draw a lantern on wet stairs")
+            line = app.messages[-1]
+            assert (line.role, line.kind) == ("user", "draw")
+            picture = wait_for_picture(app, line.id)
+            assert picture.drawing_request["positive_prompt"] == "PICTURE a lantern on wet stairs"
+            (shown,) = app.api.stories.messages.get(app.story_id, line.id).illustrations
+            assert shown.selected and shown.prompt == "PICTURE a lantern on wet stairs"
+            # no prompt job and no reply: no model was asked about it
+            assert not any("lantern" in json.dumps(body) for body in server.requests)
+        finally:
+            app.close()
+
+    def test_no_model_reads_it_nor_does_it_count_or_pin(
+        self, server: scripted.ModelServer, drawing: DrawingServer, tmp_path: Path
+    ) -> None:
+        app = illustrated(server, drawing, tmp_path)
+        try:
+            story = illustrating(app)
+            app.play("I climb the stairs.")
+            words = app.api.stories.get(story).word_count
+            app.play("/draw a lantern on wet stairs")
+            line = app.messages[-1]
+            wait_for_picture(app, line.id)
+            assert app.api.stories.get(story).word_count == words
+            assert not line.can_pin
+            app.play("I go on.")
+            turn = scripted.chat_request(server, "I go on.")
+            assert "lantern" not in json.dumps(turn["messages"])
+            assert "/draw" not in app.api.stories.export.get(story).text
+        finally:
+            app.close()
+
+    def test_a_regenerate_at_it_is_refused(
+        self, server: scripted.ModelServer, drawing: DrawingServer, tmp_path: Path
+    ) -> None:
+        app = illustrated(server, drawing, tmp_path)
+        try:
+            story = illustrating(app)
+            app.play("I climb the stairs.")
+            app.play("/draw a lantern")
+            head = app.head(story)
+            with pytest.raises(Refused, match="Nothing to regenerate"):
+                list(app.api.stories.regens.create(story, expected_head=head))
+            assert app.head(story) == head
+        finally:
+            app.close()
+
+    def test_refused_before_it_is_recorded_where_the_illustrator_is_off(
+        self, server: scripted.ModelServer, drawing: DrawingServer, tmp_path: Path
+    ) -> None:
+        app = illustrated(server, drawing, tmp_path)
+        try:
+            story = illustrating(app)
+            app.play("I climb the stairs.")
+            app.api.stories.settings.update(story, "illustrator", enabled=False)
+            head = app.head(story)
+            with pytest.raises(Refused, match="The illustrator is off for this story"):
+                list(app.api.stories.messages.create(story, line="/draw a cat", expected_head=head))
+            assert app.head(story) == head
+        finally:
+            app.close()
 
 
 class TestPin:

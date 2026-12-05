@@ -25,9 +25,10 @@ import { refresh as refreshState } from "../play/state.js";
    tab draws them. A caption is the page's own, as the settings slip's
    are (`settings._ABOUT`): the backend names the setting and says
    where it stands, and this says what switching it does — the terminal
-   keeps the same table (`terminal/screens/dossier/tools.py`). A setting
-   without a caption is not drawn — nothing on the page could say what
-   it is for. */
+   keeps the same table (`terminal/screens/dossier/tools.py`), but for
+   the illustrator, the page's alone: the terminal has no door to it. A
+   setting without a caption is not drawn — nothing on the page could say
+   what it is for. */
 const _ABOUT = {
   extractor:
     "Reads the story and creates two-level summaries — per scene and rollup. Finds " +
@@ -41,6 +42,9 @@ const _ABOUT = {
     "- after the extractor agent finishes;\n" +
     "- after a reply, when the next request is going to replace older messages with more " +
     "scene summaries.",
+  illustrator:
+    "Draws a picture of the scene when you ask, with the picture button beside Send: a model " +
+    "writes what to draw, then the drawing engine draws it.",
   story_reminder: "Injected into this story with every reply.",
   shared_reminder: "Injected into the story with every reply, common across stories.",
   questions:
@@ -61,6 +65,7 @@ const _INTRO = {
   extractor: "The agent distils lore into memory.",
   supervisor: "The agent tracks the story's state.",
   warm_up: "The agent prefills the KV cache for the next user turn.",
+  illustrator: "The agent generates drawings for the story.",
 };
 const _AGENTS = new Set(Object.keys(_INTRO));
 
@@ -75,6 +80,7 @@ const _SHORT = {
   extractor: "Extractor",
   supervisor: "Supervisor",
   warm_up: "Warm-up",
+  illustrator: "Illustrator",
   emulate_text_completion: "Text completion",
 };
 
@@ -94,6 +100,11 @@ const _LAST = 0;
    on the ladder while the supervisor is on — the backend's place for it
    (`StorySettingSupervisor.injection`), copied. */
 const _STATE_PLACE = 1;
+
+/* The illustrator's texts, sent with every picture of the story: what is
+   added to each, and what each is drawn without. Under the backend's
+   labels for them. */
+const _PICTURE_TEXTS = ["prompt_addon", "negative_prompt"];
 
 /* The texts the tab draws beside a reminder's: lists of items parted by
    commas — the supervisor's two trackers — each under the page's own
@@ -290,6 +301,19 @@ function settingPage(shown, setting, sharedText) {
   }
   // the supervisor's lists of items
   for (const held of setting.lists) page.append(section(_LISTS[held.name].title, listField(view, setting, held)));
+  // the illustrator's texts, sent with every picture
+  if (setting.name === "illustrator") {
+    for (const name of _PICTURE_TEXTS) {
+      const held = setting.values.find((value) => value.name === name);
+      if (!held) continue;
+      page.append(
+        section(
+          setting.labels[name],
+          reminderField(view, held.value, (typed) => writeSetting(view, setting, { [name]: typed })),
+        ),
+      );
+    }
+  }
   if (setting.prompt_name) {
     page.append(
       section(
@@ -455,7 +479,8 @@ function drawLadder(shown) {
 /** What the Agents tab's margin says of the agent picked, read as it is
     picked: the model it asks, where it stands, and what it last did —
     the extractor how far it has read and its last pass, the supervisor
-    its newest state and its last review this launch. */
+    its newest state and its last review this launch, the illustrator its
+    last picture this launch. */
 async function drawFacts(shown) {
   const { view, facts } = shown;
   const story = view.subject.id;
@@ -468,7 +493,9 @@ async function drawFacts(shown) {
       ? Promise.all([api.stories.lore.get(story), api.stories.extraction.get(story)])
       : name === "supervisor"
         ? Promise.all([api.stories.state.get(story), api.stories.review.get(story)])
-        : [],
+        : name === "illustrator"
+          ? Promise.all([api.stories.illustrator.get(story)])
+          : [],
   ]);
   if (asked !== shown.factsAsked) return;
   const spec = (model) => (model ? `${model.provider}/${model.listed_name}` : "");
@@ -477,11 +504,15 @@ async function drawFacts(shown) {
   const storyModel = setting.values.find((value) => value.name === "model")?.value ?? "";
   // the agent's own model, where it asks one other than the writing model —
   // the terminal's twin is `dossier/tools.py`'s `_agent_models`
-  const ownModel = name === "extractor" ? spec(app.models.extraction) : name === "supervisor" ? storyModel : "";
+  const ownModel =
+    name === "extractor" ? spec(app.models.extraction) : ["supervisor", "illustrator"].includes(name) ? storyModel : "";
   const model = ownModel !== writing ? ownModel : "";
   const standing = status.agents?.[_STATUS_NAME[name] ?? name];
   const lines = [
-    marginFact("model", model || "uses the writing model", { isMono: Boolean(model) }),
+    // the illustrator's model writes what to draw, not the picture
+    marginFact(name === "illustrator" ? "prompt model" : "model", model || "uses the writing model", {
+      isMono: Boolean(model),
+    }),
     standing && marginFact("status", [standing.state, standing.message].filter(Boolean).join(" · ")),
   ];
   if (name === "extractor") {
@@ -496,6 +527,10 @@ async function drawFacts(shown) {
     const [state, review] = own;
     if (!state.refused) lines.push(marginFact("newest state", ago(state.updated_at)));
     if (!review.refused) lines.push(marginFact("last review", review.report ?? review.status));
+  }
+  if (name === "illustrator") {
+    const [work] = own;
+    if (!work.refused) lines.push(marginFact("last picture", work.report ?? work.status));
   }
   facts.replaceChildren(...lines.filter(Boolean));
 }

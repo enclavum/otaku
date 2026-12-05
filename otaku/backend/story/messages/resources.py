@@ -25,6 +25,7 @@ from otaku.backend.app.core.services import App
 from otaku.backend.app.pictures.services import RawFile
 from otaku.backend.base import UNCHANGED, Changed, Resource, Unchanged, streams
 from otaku.backend.errors import Invalid
+from otaku.backend.story.illustrations import services as domain_illustrations
 from otaku.backend.story.messages import services as domain_messages
 from otaku.backend.story.messages.schemas import Message, PlayEvent, _as_message, as_events
 from otaku.backend.story.state.resources import MessageStateResource
@@ -51,9 +52,14 @@ class MessagesResource(Resource):
         listing = (
             domain_messages.list_messages_full if with_discarded else domain_messages.list_messages
         )
+        pictured = domain_illustrations.list_message_illustrations(self._app, story_id)
         drawn = [
             _as_message(
-                listed.row, listed.previous, listed.reply_start_id, discarded=listed.discarded
+                listed.row,
+                listed.previous,
+                listed.reply_start_id,
+                discarded=listed.discarded,
+                illustrations=tuple(pictured.get(listed.row.id, ())),
             )
             for listed in listing(self._app, story_id)
         ]

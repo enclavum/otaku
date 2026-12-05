@@ -10,7 +10,8 @@ its noise node's; the model's loader; and the references, the LoadImage
 nodes — a node titled with otaku's word overriding what structure finds.
 One that is no API-format workflow, or has no output, sampler or positive
 prompt, is refused with why. A workflow is filled for one picture on a
-copy (`fill`), its size its first size node's (`area_of`), and the
+copy (`fill`) — its prompts, seed, size and references; its model stays
+its own — its size its first size node's (`area_of`), and the
 reference branches it is not sent pruned (`prune`): an input linked to a
 removed node dropped where its node takes it as optional, the node
 removed where it is required — refused where the output or the sampler
@@ -174,14 +175,13 @@ class TestFill:
         assert flow["3"]["inputs"]["text"] == "ugly"
         assert flow["8"]["inputs"]["seed"] == 42
         assert (flow["4"]["inputs"]["width"], flow["4"]["inputs"]["height"]) == (768, 1024)
-        assert flow["1"]["inputs"]["ckpt_name"] == "other.safetensors"
+        assert flow["1"]["inputs"]["ckpt_name"] == "model.safetensors"  # never filled
         assert flow["5"]["inputs"]["image"] == "otaku-a.png"
 
     def test_what_is_not_given_keeps_the_workflows_own(self) -> None:
-        flow = filled(CLASSIC, negative_prompt="", size=None, model="", references=())
+        flow = filled(CLASSIC, negative_prompt="", size=None, references=())
         assert flow["3"]["inputs"]["text"] == "blurry"
         assert (flow["4"]["inputs"]["width"], flow["4"]["inputs"]["height"]) == (1024, 1024)
-        assert flow["1"]["inputs"]["ckpt_name"] == "model.safetensors"
         assert flow["5"]["inputs"]["image"] == "old.png"
 
     def test_the_area_is_the_first_size_nodes(self) -> None:
@@ -232,7 +232,6 @@ def filled(workflow: dict[str, Any], **given: Any) -> dict[str, Any]:
         "negative_prompt": "ugly",
         "seed": 42,
         "size": (768, 1024),
-        "model": "other.safetensors",
         "references": ("otaku-a.png",),
         **given,
     }

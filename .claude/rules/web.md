@@ -21,9 +21,9 @@ a handler runs each route as one unit on it (`App.run`) or calls a
 reply's frames are written on the handler's own thread as the events are
 handed across. A row marked `unqueued` (`web.api.request`) runs on the
 handler's own thread: its verb is `any_thread` and slow on purpose — a
-recording being written down, a card written from its pictures, read
-from its file or fetched from a link, whose
-store steps hop onto the app's thread themselves (`App.run`) — so
+recording being written down, a card written from its pictures, its
+portrait drawn from its text, a card read from its file or fetched from
+a link, whose store steps hop onto the app's thread themselves (`App.run`) — so
 nothing waits behind it. The METHOD is the lane (`web.server`): a route
 is a GET exactly when its call only reads, since a read is answered
 between a reply's frames and while the model is silent, and the page sends every
@@ -54,6 +54,19 @@ through it too.
   vetted answers the file it fetched, which the import sends as a
   card file, so no site is asked twice — and work that outlives its
   request is the backend's, polled by a read.
+- **The reader's content is never cached**: every answer under
+  `/api/` — a JSON answer, a refusal, a picture, a drawing's picture so
+  far — and the reader's own files (`custom.css`, their typefaces) go
+  out `no-store` (`assets.NO_STORE`), the server's senders' default
+  (`base._send`, the streams), which no answer of the interface can
+  change (`Blob` has no say). A story, its pictures included, is never
+  left in a browser's cache, whatever the store's encryption; a page
+  that must see bytes that changed under one path asks at an address of
+  its own (the illustrator's preview), since a page keeps an image it
+  has shown by its address. The page's own document, stylesheet and
+  scripts are `no-store` too, so an edit shows. The third-party files
+  it carries — its typefaces, what it vendors — ARE cached, a year
+  (`assets.IMMUTABLE`), named so by the asset table alone.
 - **A picture rides the play body** as `files: [{name, data}]`, base64
   with no type: the backend sniffs it from the bytes.
 - **A row id in a path is digits** (`server._NUMERIC`), so a page that

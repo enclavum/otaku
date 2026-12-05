@@ -11,6 +11,12 @@ the app at once; "" forgets it; a section a hand edit dropped is founded
 by the save. The value goes in and never comes back out through a read:
 `web_search.get` says only whether a key is held.
 
+The drawing presets: each engine's ways of drawing, named by the engine
+and its own name for one, each with its label, its engine's, and why it
+cannot draw as configured — ComfyUI's its shipped workflows, then the
+reader's own file, named after it, one that cannot be read still listed
+with why.
+
 A support request: the reader's message, and the address to answer at
 where one is given, posted to otaku.sh's support desk with the app
 naming itself and its release — the desk answers 204, which is no answer
@@ -21,6 +27,8 @@ included.
 """
 
 import tomllib
+from importlib.resources import files
+from pathlib import Path
 
 import pytest
 
@@ -28,10 +36,11 @@ from otaku import __version__
 from otaku.backend import launch as backend_launch
 from otaku.backend.api import Api, Refused
 from otaku.backend.app.integrations.schemas import WebSearch
+from otaku.backend.app.paths import Paths
 from otaku.encryption import unseal
 from otaku.integrations import SupportDesk, web_search
 from scenarios.api.story.test_messages import _after_the_tool
-from scenarios.support.harness import App
+from scenarios.support.harness import App, launch, set_config_provider
 from scenarios.support.server import ModelServer
 
 DESK = "/api/support"
@@ -46,6 +55,44 @@ class TestCardSites:
             (site.name for site in sites), key=str.casefold
         )
         assert all(site.hosts for site in sites)
+
+
+class TestDrawingPresets:
+    def test_comfyuis_are_its_shipped_workflows(self, app: App) -> None:
+        presets = app.api.integrations.drawing_presets.list()
+        assert [(each.name, each.label) for each in presets] == [
+            ("comfyui/klein", "Klein 4B"),
+            ("comfyui/qwen-fp8", "Qwen Image Edit (fp8)"),
+            ("comfyui/qwen-gguf", "Qwen Image Edit (GGUF)"),
+        ]
+        assert {(each.engine, each.engine_label, each.issue) for each in presets} == {
+            ("comfyui", "ComfyUI", "")
+        }
+
+    def test_the_readers_workflow_is_one_more_and_a_broken_one_says_why(
+        self, server: ModelServer, tmp_path: Path
+    ) -> None:
+        own = tmp_path / "my-flux.json"
+        own.write_text(
+            (files("otaku.integrations.drawing.comfyui") / "workflows" / "klein.json").read_text(
+                encoding="utf-8"
+            ),
+            encoding="utf-8",
+        )
+        for workflow, issue in ((own, ""), (tmp_path / "gone.json", "there is no such file")):
+            root = tmp_path / workflow.stem
+            set_config_provider(root, server)
+            Paths.resolve(root).integrations_file.write_text(
+                f"[drawing.comfyui]\nworkflow = '{workflow}'\n", encoding="utf-8"
+            )
+            app = launch(root, server)
+            try:
+                *shipped, last = app.api.integrations.drawing_presets.list()
+                assert len(shipped) == 3
+                assert (last.name, last.label) == (f"comfyui/{workflow.stem}", workflow.stem)
+                assert issue in last.issue and bool(last.issue) == bool(issue)
+            finally:
+                app.close()
 
 
 class TestWebSearchKey:

@@ -87,7 +87,7 @@ import json
 import re
 import threading
 import time
-from collections.abc import Callable, Iterator
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -120,7 +120,6 @@ TOOL_CALL = "Let me check.\n```otk-system-info\n```"
 STRUCTURED_PROMPT = {
     "caption": "The stairs",
     "prompt": "Mara on the stairs.",
-    "aspect": "portrait",
     "characters": ["Mara"],
 }
 LINE = re.compile(
@@ -2438,7 +2437,7 @@ class TestIllustrator:
             (call,) = illustrator_calls(server)
             held = call["response_format"]["json_schema"]
             assert held["strict"] is True
-            assert held["schema"]["required"] == ["caption", "prompt", "aspect", "characters"]
+            assert held["schema"]["required"] == ["caption", "prompt", "characters"]
             assert held["schema"]["additionalProperties"] is False
         finally:
             app.close()
@@ -2457,20 +2456,21 @@ class TestIllustrator:
             assert "PICTURE Mara on the stairs." in texts_of(queued)
             (noise,) = inputs_of(queued, "RandomNoise")
             for size in inputs_of(queued, "EmptyFlux2LatentImage"):
-                assert size["height"] > size["width"]  # a portrait stands
+                # every scene lies wide, as the page's plate does: 16:9
+                assert (size["width"], size["height"]) == (1280, 720)
             # no picture sent along: the workflow's reference branches pruned
             assert inputs_of(queued, "LoadImage") == []
             assert picture.prompt_response == STRUCTURED_PROMPT
             assert picture.drawing_request == {
                 "positive_prompt": "PICTURE Mara on the stairs.",
                 "negative_prompt": "",
-                "aspect": "portrait",
+                "aspect": "landscape",
                 "seed": noise["noise_seed"],
                 "references": [],
             }
             assert picture.picture.file.startswith(f"drw-{story:04d}-")
             assert app.store.files.get_picture(picture.picture.file) is not None
-            assert (picture.selected, picture.provider) == (True, "comfyui")
+            assert (picture.selected, picture.provider) == (True, "comfyui/klein")
             assert said(app, "illustrator", f"drawn (story {story}, message {reply.id})")
         finally:
             app.close()
@@ -2972,14 +2972,6 @@ def wait_until(condition: Callable[[], bool], timeout: float = PATIENCE) -> None
     while not condition():
         assert time.monotonic() < deadline, "the agents never got there"
         time.sleep(0.05)
-
-
-@pytest.fixture
-def drawing() -> Iterator[DrawingServer]:
-    """A scripted ComfyUI, fresh per test."""
-    fresh = DrawingServer()
-    yield fresh
-    fresh.close()
 
 
 def illustrated(

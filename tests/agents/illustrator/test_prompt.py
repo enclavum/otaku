@@ -2,14 +2,14 @@
 contract.
 
 The structured prompt's schema is its file, held whole
-(`STRUCTURED_PROMPT_SCHEMA`), its shapes the drawings' (`DrawingAspect`),
-in their order; an answer beside it (`format/example.jsonc`) shows the
+(`STRUCTURED_PROMPT_SCHEMA`): what the picture shows in a few words, the
+picture in words, and who is in it — no shape, every scene drawn alike;
+an answer beside it (`format/example.jsonc`) shows the
 shape to a reader, each key with its description. An engine is sent the
 schema closed — every key required, no other allowed — so it holds the
 model to a whole answer (`build_response_schema`). The model's JSON is
 parsed leniently where nothing is lost by it (`parse_structured_prompt`):
-a fence around it taken off, a shape off its list read as square, an
-empty name left out; no JSON object, or no prompt, refused. An
+a fence around it taken off, an empty name left out; no JSON object, or no prompt, refused. An
 illustration keeps a structured prompt as its JSON (`to_json`).
 """
 
@@ -25,7 +25,6 @@ from otaku.agents.illustrator.prompt import (
     build_response_schema,
     parse_structured_prompt,
 )
-from otaku.integrations import DrawingAspect
 from otaku.providers.openai.requests import response_format
 
 FORMAT = files("otaku.agents.illustrator") / "format"
@@ -37,9 +36,8 @@ class TestTheFile:
     def test_it_is_held_whole(self) -> None:
         assert STRUCTURED_PROMPT_SCHEMA == SCHEMA
 
-    def test_its_shapes_are_the_drawings_in_their_order(self) -> None:
-        shapes = SCHEMA["properties"]["aspect"]["enum"]
-        assert shapes == [aspect.value for aspect in DrawingAspect]
+    def test_it_asks_no_shape(self) -> None:
+        assert list(SCHEMA["properties"]) == ["caption", "prompt", "characters"]
 
     def test_every_key_says_what_it_is_for(self) -> None:
         for name, node in SCHEMA["properties"].items():
@@ -86,7 +84,6 @@ class TestParseStructuredPrompt:
         assert structured == IllustratorStructuredPrompt(
             caption="The stairs",
             prompt="Mara on the stairs.",
-            aspect=DrawingAspect.PORTRAIT,
             characters=("Mara", "Tomas"),
         )
 
@@ -102,14 +99,9 @@ class TestParseStructuredPrompt:
         raw = around.replace("IT", _answer())
         assert parse_structured_prompt(raw).prompt == "Mara on the stairs."
 
-    @pytest.mark.parametrize("shape", ["", "wide", None, 3])
-    def test_a_shape_off_its_list_is_read_as_square(self, shape: object) -> None:
-        assert parse_structured_prompt(_answer(aspect=shape)).aspect is DrawingAspect.SQUARE
-
-    def test_a_shape_is_read_whatever_its_case(self) -> None:
-        assert parse_structured_prompt(_answer(aspect="Landscape")).aspect is (
-            DrawingAspect.LANDSCAPE
-        )
+    def test_a_key_the_schema_has_not_is_passed_over(self) -> None:
+        structured = parse_structured_prompt(_answer(aspect="portrait"))
+        assert structured == parse_structured_prompt(_answer())
 
     def test_an_empty_name_is_left_out(self) -> None:
         structured = parse_structured_prompt(_answer(characters=["Mara", "", "  ", 4, None]))
@@ -140,9 +132,6 @@ class TestToJson:
         kept = parse_structured_prompt(_answer()).to_json()
         assert list(kept) == list(SCHEMA["properties"])
 
-    def test_its_shape_is_kept_as_its_word(self) -> None:
-        assert parse_structured_prompt(_answer()).to_json()["aspect"] == "portrait"
-
     def test_what_it_keeps_reads_back_as_the_same(self) -> None:
         structured = parse_structured_prompt(_answer())
         assert parse_structured_prompt(json.dumps(structured.to_json())) == structured
@@ -153,7 +142,6 @@ def _answer(**overrides: object) -> str:
     answer: dict[str, object] = {
         "caption": "The stairs",
         "prompt": "Mara on the stairs.",
-        "aspect": "portrait",
         "characters": ["Mara", "Tomas"],
     }
     return json.dumps({**answer, **overrides})

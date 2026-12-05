@@ -40,6 +40,9 @@ is written in (`prompts`) and a played turn's framing keeps
   {{scenario}}{{/if}}` alone on its line — that renders nothing takes the
   line with it, its line end included, so a value missing leaves no empty
   line. A template whose blocks span their lines is not touched by it.
+- A template's last line is read as ending as every other line does, and
+  that line end is left out of what it renders: a template's text ends
+  where its last line does, whichever lines render.
 - Everything else is text: a single brace, a `}}` that closes nothing, a
   `{{` behind a backslash (the backslash left out).
 
@@ -123,10 +126,11 @@ def render(template: Template, **values: object) -> str:
     list for `{{#each}}`, and a name given none rendering as nothing. A
     malformed template is its own text. Never raises."""
     try:
-        nodes = _parse(template)
+        nodes, line_end_added = _parse(template)
     except TemplateError:
         return template
-    return "".join(part for part in _render(nodes, [values]) if isinstance(part, str))
+    text = "".join(part for part in _render(nodes, [values]) if isinstance(part, str))
+    return text.removesuffix("\n") if line_end_added else text
 
 
 def split(template: Template, **values: object) -> list[str | SplitMark]:
@@ -135,7 +139,7 @@ def split(template: Template, **values: object) -> list[str | SplitMark]:
     where nothing stands. A malformed template is its own text. Never
     raises."""
     try:
-        nodes = _parse(template)
+        nodes, line_end_added = _parse(template)
     except TemplateError:
         return [template]
     out: list[str | SplitMark] = []
@@ -146,7 +150,8 @@ def split(template: Template, **values: object) -> list[str | SplitMark]:
             text = []
         else:
             text.append(part)
-    return [*out, "".join(text)]
+    last = "".join(text)
+    return [*out, last.removesuffix("\n") if line_end_added else last]
 
 
 def names(template: Template) -> frozenset[str]:
@@ -155,7 +160,7 @@ def names(template: Template) -> frozenset[str]:
     those its split marks stand for. None for a malformed template, which is
     text."""
     try:
-        nodes = _parse(template)
+        nodes, _ = _parse(template)
     except TemplateError:
         return frozenset()
     found: set[str] = set()
@@ -367,14 +372,23 @@ class _Span:
 _Node = str | SplitMark | _Var | _Block | _Line
 
 
-def _parse(template: str) -> list[_Node]:
+def _parse(template: str) -> tuple[list[_Node], bool]:
     """The template as a tree, its standalone lines, its lines of whole
-    blocks and `~` applied. Raises TemplateError where it is not well
-    formed."""
-    tokens = _scan(template)
+    blocks and `~` applied, its last line ended as every other is; and
+    whether that line end, added, ends what it renders — for `render` and
+    `split` to take off — rather than taken by a standalone tag or a `~`.
+    Raises TemplateError where it is not well formed."""
+    is_ended = template.endswith("\n")
+    tokens = _scan(template if is_ended else template + "\n")
     lines = _block_lines(tokens)
     _strip_standalone(tokens, lines)
     _strip_marked(tokens)
+    last = len(tokens) - 1
+    final = tokens[last]
+    line_end_added = not is_ended and (
+        any(span.last + 1 == last for span in lines)
+        or (isinstance(final, _Text) and final.text.endswith("\n"))
+    )
     starts = {span.first: span for span in lines}
     ends = {span.last for span in lines}
     root: list[_Node] = []
@@ -420,7 +434,7 @@ def _parse(template: str) -> list[_Node]:
             stack.pop()
     if stack:
         raise TemplateError("{{#" + stack[-1][2] + "}} is never closed")
-    return root
+    return root, line_end_added
 
 
 def _scan(template: str) -> list[_Text | _Tag]:
@@ -552,8 +566,7 @@ def _operand(part: str) -> _Operand:
 def _block_lines(tokens: list[_Text | _Tag]) -> list[_Span]:
     """The lines made of whole blocks and nothing else — each block opened
     and closed on the line, nothing but spaces around and between them —
-    judged from the layout as written. The last line of the template
-    takes the line end before it, having none of its own."""
+    judged from the layout as written, every line ended (`_parse`)."""
     spans: list[_Span] = []
     last = len(tokens) - 1
     at = 1  # the texts and the tags alternate, a text first and last
@@ -568,11 +581,7 @@ def _block_lines(tokens: list[_Text | _Tag]) -> list[_Span]:
             continue
         after = tokens[end + 1]
         assert isinstance(after, _Text)
-        line_end = after.text.find("\n")
-        if line_end >= 0:
-            spans.append(_Span(at, end, line_start, line_end + 1))
-        else:
-            spans.append(_Span(at, end, max(0, line_start - 1), len(after.text)))
+        spans.append(_Span(at, end, line_start, after.text.find("\n") + 1))
         at = end + 2
     return spans
 
@@ -609,7 +618,7 @@ def _blocks_to_line_end(tokens: list[_Text | _Tag], at: int) -> int | None:
         line_end = after.text.find("\n")
         if (after.text if line_end < 0 else after.text[:line_end]).strip():
             return None
-        if line_end >= 0 or close + 1 == last:
+        if line_end >= 0:
             return close
         at = close + 2
 
@@ -636,7 +645,7 @@ def _strip_standalone(tokens: list[_Text | _Tag], lines: list[_Span]) -> None:
         line_end = after.find("\n")
         if (after if line_end < 0 else after[:line_end]).strip():
             continue
-        if line_end < 0 and at + 1 != last:
+        if line_end < 0:
             continue
         cut_tail[at - 1] = line_start
         cut_head[at + 1] = len(after) if line_end < 0 else line_end + 1

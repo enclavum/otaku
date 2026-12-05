@@ -176,7 +176,8 @@ def compose_messages(rows: Sequence[Message]) -> list[PromptPiece]:
     """`rows` composed as a request composes them (`assembler.wire_text`),
     every tool call left out and a tool's result with it: the story, not
     how a tool was asked. A card's row is left out too: its body is the
-    line that brought the card in, and its character is in the cast."""
+    line that brought the card in, and its character is in the cast; and
+    so is a `/draw` line, which no model reads."""
     return [
         PromptPiece(
             role=row.role,
@@ -184,7 +185,7 @@ def compose_messages(rows: Sequence[Message]) -> list[PromptPiece]:
             metadata=PromptPieceMetadata(Provenance.MESSAGE, message_id=row.id),
         )
         for row in rows
-        if row.role != "tool" and row.kind != "card"
+        if row.kind not in ("card", "draw", "tool")
     ]
 
 

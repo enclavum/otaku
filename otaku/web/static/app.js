@@ -36,6 +36,7 @@ import {
   wireTheme,
 } from "./js/play/shell.js";
 import { load as loadLanguage } from "./js/play/language.js";
+import { wire as wirePlates } from "./js/play/plates.js";
 import { wire as wireState } from "./js/play/state.js";
 import { whenEdited } from "./js/play/transcript.js";
 
@@ -89,6 +90,8 @@ function start() {
   wireFullscreen();
   // the story's state over the transcript, following the reader's place
   wireState();
+  // the picture button, and the plates the illustrator sets in the story
+  wirePlates();
   watchTextareas();
   /* The page opens with the caret where the story is written, so the
      first keystroke is the first word. Not on a phone: a focused box

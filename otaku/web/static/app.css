@@ -1142,9 +1142,10 @@ textarea.otk-editable { margin: 0; padding: 0; border: 0; }
 .otk-mic-btn.is-resting { color: var(--otk-ink); }
 .otk-mic-btn.is-recording { color: var(--otk-danger); }
 .otk-mic-btn.is-recording .otk-mic-btn__capsule { fill: currentColor; }
-/* tight against the glyph before it, as Revert stands against the clip */
-.otk-attach-btn:not([hidden]) + .otk-mic-btn,
-.otk-revert:not([hidden]) + .otk-attach-btn[hidden] + .otk-mic-btn { margin-left: -13px; }
+/* tight against the glyph before it, whichever of the four are shown —
+   Revert, the picture button, the clip, the microphone — the glyphs as
+   close as the design sets them */
+:is(.otk-revert, .otk-illbtn, .otk-attach-btn):not([hidden]) ~ :is(.otk-illbtn, .otk-attach-btn, .otk-mic-btn) { margin-left: -13px; }
 /* DICTATION. The composer carries data-dictating="true" while listening: a
    small level and the elapsed time at the end of the writing line, which
    keeps what was typed. The level is the voice's spectrum: nine bars, a
@@ -1185,9 +1186,8 @@ textarea.otk-editable { margin: 0; padding: 0; border: 0; }
 /* Revert: the first of the verbs, shown after a Regen or an Undo while there
    is something to take back. It waits, then fades, and the app sets [hidden]
    on animationend; hovering or focusing it holds it, so a slow reach still
-   lands, and showing it again restarts the wait. Beside the clip it stands
-   tight against it, the two glyphs as close as the design sets them. */
-.otk-revert:has(+ .otk-attach-btn:not([hidden])) { margin-right: -13px; }
+   lands, and showing it again restarts the wait. Beside the glyph after it
+   it stands tight against it (the rule with the microphone's). */
 @keyframes otk-revert-fade { to { opacity: 0; } }
 .otk-revert:not([hidden]) { animation: otk-revert-fade var(--otk-revert-fade) ease-in var(--otk-revert-hold) forwards; }
 .otk-revert:hover, .otk-revert:focus-visible { animation-play-state: paused; }
@@ -1241,10 +1241,12 @@ textarea.otk-editable { margin: 0; padding: 0; border: 0; }
 .otk-lightbox__frame { position: relative; flex: 1 1 auto; min-height: 0; width: min(64vw, 820px); max-width: min(64vw, 820px); display: flex; align-items: center; justify-content: center; background: var(--otk-well); }
 /* the way to a turn's other pictures: a chip on either side, paper on the
    picture, absent when the turn has one; at an end the arrow stays and fades */
-.otk-lightbox__arrow:not([hidden]) { position: absolute; top: 50%; transform: translateY(-50%); display: inline-flex; align-items: center; justify-content: center; width: 36px; height: 36px; padding: 0; background: var(--otk-paper); border: var(--otk-hair) solid var(--otk-line); color: var(--otk-ink); cursor: pointer; }
+/* drawn as a plate's steps: tabs, taller than wide, the paper see-through,
+   solid under the pointer */
+.otk-lightbox__arrow:not([hidden]) { position: absolute; top: 50%; transform: translateY(-50%); display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 40px; padding: 0; background: color-mix(in oklch, var(--otk-paper) 62%, transparent); backdrop-filter: blur(4px); border: var(--otk-hair) solid color-mix(in oklch, var(--otk-line) 70%, transparent); color: var(--otk-ink); cursor: pointer; }
 .otk-lightbox__arrow--prev { left: 10px; }
 .otk-lightbox__arrow--next { right: 10px; }
-.otk-lightbox__arrow:hover, .otk-lightbox__arrow:focus-visible { border-color: var(--otk-ink); }
+.otk-lightbox__arrow:hover, .otk-lightbox__arrow:focus-visible { background: var(--otk-paper); border-color: var(--otk-ink); }
 .otk-lightbox__arrow[aria-disabled="true"], .otk-tile__nav[aria-disabled="true"] { opacity: 0.35; cursor: default; }
 .otk-lightbox__count { color: var(--otk-body); font-variant-numeric: tabular-nums; }
 /* At its own size on the well, downsized to the frame when it is too big,
@@ -1281,6 +1283,115 @@ textarea.otk-editable { margin: 0; padding: 0; border: 0; }
 .otk-prefix--name .otk-prefix__token { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .otk-prefix[aria-selected="true"] { background: var(--otk-accent-tint); }
 .otk-prefix[aria-selected="true"] .otk-prefix__desc { color: var(--otk-ink); }
+
+/* =============================================================================
+   ILLUSTRATIONS — the illustrator's pictures of the scene, set in the story as
+   a plate after the reply they show, on request from the picture button
+   beside Send (`plates.js`). The canvas draws none: a plate is a block.
+
+   A pile: one picture shows at a time, the rest lie behind it as sheet edges,
+   two at most, the count in the caption. Tabs inside the picture's edges and
+   the edges themselves step through it; on hover the corner holds the pencil,
+   which turns the picture over to its prompt, and the library's cross. A
+   redraw adds to the pile: the picture being made shows on top, a dashed well
+   with what is being done and the time, the picture so far and a creeping
+   rule, the verbs giving way to stop. Data on the figure: data-many,
+   data-behind (0–2), data-drawing, data-prompting.
+   ========================================================================== */
+.otk-plate { margin: 0; display: flex; flex-direction: column; gap: 9px; }
+.otk-plate:focus { outline: none; }
+.otk-plate__frame { position: relative; }
+.otk-plate__pile { position: relative; isolation: isolate; margin: 0 12px 12px 0; }
+.otk-plate__pile::before, .otk-plate__pile::after { content: ""; position: absolute; inset: 0; z-index: -1; background: var(--otk-paper); border: var(--otk-hair) solid var(--otk-line); }
+.otk-plate__pile::before { translate: 6px 6px; }
+.otk-plate__pile::after { translate: 12px 12px; z-index: -2; }
+.otk-plate[data-behind="1"] .otk-plate__pile { margin: 0 6px 6px 0; }
+.otk-plate[data-behind="1"] .otk-plate__pile::after { display: none; }
+.otk-plate[data-behind="0"] .otk-plate__pile { margin: 0; }
+.otk-plate[data-behind="0"] .otk-plate__pile::before, .otk-plate[data-behind="0"] .otk-plate__pile::after { display: none; }
+/* 16:9, the ratio a scene's picture is drawn in
+   (`integrations.drawing.base._RATIOS`) */
+.otk-plate__pic { position: relative; display: flex; align-items: center; justify-content: center; aspect-ratio: 16 / 9; overflow: hidden; border: var(--otk-hair) solid var(--otk-line-soft); background: repeating-linear-gradient(135deg, var(--otk-band) 0 7px, var(--otk-well) 7px 14px); cursor: zoom-in; }
+.otk-plate__image, .otk-plate__preview { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.otk-plate__image[hidden], .otk-plate__preview[hidden], .otk-plate__loading[hidden] { display: none; }
+.otk-plate__label { position: relative; padding: 2px 7px; background: var(--otk-well); font-family: var(--otk-font-mono); font-size: var(--otk-size-label); letter-spacing: var(--otk-track-foot); color: var(--otk-faint); }
+/* the edges turn the pile forward */
+.otk-plate__edge { position: absolute; top: 6px; right: -12px; bottom: -12px; left: 6px; z-index: -1; padding: 0; background: none; border: 0; cursor: pointer; }
+.otk-plate__pile:has(.otk-plate__edge:hover)::before, .otk-plate__pile:has(.otk-plate__edge:hover)::after { border-color: var(--otk-ink); }
+/* the steps: small see-through tabs inside the picture's edges, shown as
+   the pointer rests on the picture — always, on a screen without one —
+   solid under it, greyed at either end; none for one picture alone */
+.otk-plate__chev { display: block; width: 13px; height: 13px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.otk-plate__step { position: absolute; top: 50%; translate: 0 -50%; z-index: 2; display: flex; align-items: center; justify-content: center; width: 26px; height: 40px; margin-top: -6px; padding: 0; background: color-mix(in oklch, var(--otk-paper) 62%, transparent); backdrop-filter: blur(4px); border: var(--otk-hair) solid color-mix(in oklch, var(--otk-line) 70%, transparent); color: var(--otk-ink); cursor: pointer; opacity: 0; transition: opacity 0.12s; }
+.otk-plate__frame:hover .otk-plate__step, .otk-plate__frame:focus-within .otk-plate__step { opacity: 1; }
+@media (hover: none) { .otk-plate__step { opacity: 1; } }
+.otk-plate__step:hover { background: var(--otk-paper); border-color: var(--otk-ink); }
+.otk-plate__step:disabled { color: var(--otk-line); cursor: default; }
+.otk-plate__step:disabled:hover { background: color-mix(in oklch, var(--otk-paper) 62%, transparent); border-color: color-mix(in oklch, var(--otk-line) 70%, transparent); }
+.otk-plate__step--prev { left: 10px; }
+.otk-plate__step--next { right: 22px; }
+.otk-plate[data-behind="1"] .otk-plate__step--next { right: 16px; }
+.otk-plate[data-behind="0"] .otk-plate__step--next { right: 10px; }
+.otk-plate[data-behind="1"] .otk-plate__step { margin-top: -3px; }
+.otk-plate[data-behind="0"] .otk-plate__step { margin-top: 0; }
+/* the corner: the library's buttons, on hover — the pencil and the cross */
+/* held over the library's own placing of its cross, which comes later */
+.otk-plate .otk-plate__corner { z-index: 3; top: calc(8px - var(--otk-hair)); right: 20px; cursor: pointer; }
+.otk-plate .otk-plate__corner--edit { right: 44px; }
+.otk-plate__corner svg { display: block; }
+.otk-plate__frame:hover .otk-plate__corner, .otk-plate__frame:focus-within .otk-plate__corner { opacity: 1; }
+.otk-plate[data-behind="1"] .otk-plate__corner { right: 14px; }
+.otk-plate[data-behind="1"] .otk-plate__corner--edit { right: 38px; }
+.otk-plate[data-behind="0"] .otk-plate__corner { right: 8px; }
+.otk-plate[data-behind="0"] .otk-plate__corner--edit { right: 32px; }
+/* the caption: what it shows, in the prose voice, the count and the verbs */
+.otk-plate__cap { display: flex; align-items: baseline; gap: 12px; }
+.otk-plate__title { flex: 1 1 auto; min-width: 0; font-family: var(--otk-font-prose); font-size: var(--otk-size-note); font-style: italic; line-height: 1.4; color: var(--otk-muted); text-wrap: pretty; }
+.otk-plate__count { flex: none; font-family: var(--otk-font-mono); font-size: var(--otk-size-label); letter-spacing: var(--otk-track-foot); text-transform: uppercase; color: var(--otk-faint); font-variant-numeric: tabular-nums; }
+.otk-plate__verb { flex: none; padding: 0; background: none; border: 0; border-bottom: var(--otk-hair) dotted var(--otk-line); font-family: var(--otk-font-mono); font-size: var(--otk-size-label); letter-spacing: var(--otk-track-foot); text-transform: uppercase; color: var(--otk-faint); cursor: pointer; }
+.otk-plate__verb:hover, .otk-plate__verb:focus-visible { color: var(--otk-ink); border-bottom-color: currentColor; }
+.otk-plate__verb--go { color: var(--otk-accent-ink); }
+.otk-plate[data-many="false"] .otk-plate__step, .otk-plate[data-many="false"] .otk-plate__edge, .otk-plate[data-many="false"] .otk-plate__count { display: none; }
+/* the back of the print: the pencil turns the picture over to its prompt */
+.otk-plate__back { display: none; position: absolute; inset: 0; z-index: 2; flex-direction: column; gap: 8px; padding: 14px 16px 12px; background: var(--otk-paper); border: var(--otk-hair) solid var(--otk-line); }
+.otk-plate[data-prompting="true"] .otk-plate__back { display: flex; }
+.otk-plate[data-prompting="true"] .otk-plate__step, .otk-plate[data-prompting="true"] .otk-plate__corner, .otk-plate[data-prompting="true"] .otk-plate__cap .otk-plate__verb { visibility: hidden; }
+.otk-plate__prompt { flex: 1; min-height: 0; resize: none; padding: 0; background: none; border: 0; outline: none; font-family: var(--otk-font-prose); font-size: var(--otk-size-read); line-height: 1.55; color: var(--otk-ink); }
+.otk-plate__backfoot { display: flex; align-items: baseline; gap: 16px; padding-top: 8px; border-top: var(--otk-hair) solid var(--otk-line-soft); }
+.otk-plate__hint { flex: 1; font-family: var(--otk-font-prose); font-size: var(--otk-size-note); font-style: italic; color: var(--otk-faint); }
+/* the picture being made: a dashed well with what is being done and the
+   time, the picture so far and a creeping rule; the verbs give way to stop */
+.otk-plate__drawing { display: none; position: absolute; inset: 0; align-items: center; justify-content: center; background: var(--otk-well); }
+.otk-plate__creep { position: absolute; left: 0; right: 0; bottom: 0; height: 2px; background: repeating-linear-gradient(90deg, var(--otk-accent) 0 6px, transparent 6px 22px); animation: otk-creep 1.4s linear infinite; }
+.otk-plate__verb--stop { display: none; }
+.otk-plate[data-drawing="true"] .otk-plate__pic { border-style: dashed; border-color: var(--otk-line); cursor: default; }
+.otk-plate[data-drawing="true"] .otk-plate__drawing { display: flex; }
+.otk-plate[data-drawing="true"] .otk-plate__corner,
+.otk-plate[data-drawing="true"] .otk-plate__verb { display: none; }
+.otk-plate[data-drawing="true"] .otk-plate__verb--stop { display: inline; }
+.otk-plate__time { font-variant-numeric: tabular-nums; }
+/* one that could not be made: the well stands, still, why written in it */
+.otk-plate__failure { display: none; position: relative; max-width: 80%; padding: 6px 10px; background: var(--otk-well); font-family: var(--otk-font-mono); font-size: var(--otk-size-label); letter-spacing: var(--otk-track-foot); line-height: 1.5; text-align: center; color: var(--otk-danger); text-wrap: pretty; }
+.otk-plate[data-failed="true"] .otk-plate__failure { display: block; }
+.otk-plate[data-failed="true"] .otk-plate__label,
+.otk-plate[data-failed="true"] .otk-plate__preview,
+.otk-plate[data-failed="true"] .otk-plate__creep,
+.otk-plate[data-failed="true"] .otk-plate__verb--stop { display: none; }
+/* the lightbox opened from a plate: wider, for a scene's wide picture, and
+   its caption in the foot, in the measure's place */
+@media (min-width: 601px) {
+  .otk-lightbox[data-plate] { max-width: calc(100vw - 96px); }
+  .otk-lightbox[data-plate] .otk-lightbox__frame { width: min(84vw, 1280px); max-width: min(84vw, 1280px); }
+}
+
+.otk-lightbox__title { display: none; flex: 1 1 auto; min-width: 0; font-family: var(--otk-font-prose); font-size: var(--otk-size-note); font-style: italic; color: var(--otk-muted); }
+.otk-lightbox[data-plate] .otk-lightbox__title { display: inline; }
+.otk-lightbox[data-plate] .otk-lightbox__meta { display: none; }
+/* the picture button: a vignette, a hill in an oval, bare like the clip
+   beside it; faint while a picture is made */
+.otk-illbtn:not([hidden]) { flex: none; align-self: stretch; display: inline-flex; align-items: center; justify-content: center; width: 36px; padding: 0; color: var(--otk-ink); cursor: pointer; }
+.otk-illbtn:hover, .otk-illbtn:focus-visible { color: var(--otk-accent); }
+.otk-illbtn[aria-busy="true"] { color: var(--otk-faint); pointer-events: none; }
 
 /* =============================================================================
    PANELS — an auxiliary tool the reader steps out to, never a page.
@@ -2437,6 +2548,22 @@ button.otk-toolruler__cell:hover .otk-toolruler__mark { border-color: var(--otk-
 .otk-pics__thumb.is-dragging, .otk-tile.is-dragging, .otk-charrow.is-dragging { opacity: 0.4; }
 .otk-pics__add { width: 50px; height: 50px; display: flex; align-items: center; justify-content: center; border: var(--otk-hair) dashed var(--otk-line); font-family: var(--otk-font-mono); font-size: 20px; color: var(--otk-muted); }
 .otk-pics__hint { font-family: var(--otk-font-mono); font-size: var(--otk-size-label); line-height: 1.5; color: var(--otk-faint); }
+/* Generate from card under the pictures. While a portrait is drawn the
+   time shows beside it — its slot always there, so showing it moves
+   nothing — and a pending thumbnail holds the new picture's place, the
+   segment sweeping along its foot as along the generation bar's rule */
+.otk-pics__genrow { display: flex; align-items: center; gap: 10px; margin-top: 6px; }
+.otk-pics__genrow > .otk-gen__elapsed { margin-left: 0; padding-right: 0; text-align: left; visibility: hidden; }
+.otk-pics[data-busy] .otk-pics__genrow > .otk-gen__elapsed { visibility: visible; }
+.otk-pics__pending { display: none; background: transparent; border: var(--otk-hair) dashed var(--otk-line); cursor: default; }
+.otk-pics[data-busy] .otk-pics__pending { display: block; }
+.otk-pics__pending::after {
+  content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 1px;
+  background: linear-gradient(var(--otk-accent), var(--otk-accent)) no-repeat 0 0 / 30% 100%;
+  animation: otk-sweep 1.5s cubic-bezier(0.45, 0, 0.55, 1) infinite;
+}
+/* the drawing presets' menu names them alone, with no code column */
+.otk-langs--names .otk-langs__code { display: none; }
 /* the cross shows while the picture is pointed at, or the cross has the
    keys, and always on a screen with no hover */
 .otk-pics__remove { top: calc(6px - var(--otk-hair)); opacity: 0; }

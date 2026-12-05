@@ -60,6 +60,7 @@ const ROUTES = {
   "PATCH /api/prompts/{prompt}": (p, q, b) => changed(store.updatePrompt(p.prompt, need(b, "text"))),
   "DELETE /api/prompts/{prompt}": (p) => changed(store.updatePrompt(p.prompt, "")),
   "GET /api/integrations/cards": () => items(store.cardSites()),
+  "GET /api/integrations/drawing-presets": () => items(store.drawingPresets()),
   "GET /api/integrations/web-search": () => store.webSearch(),
   "PATCH /api/integrations/web-search": (p, q, b) => changed(store.updateWebSearch(need(b, "api_key"))),
   "POST /api/integrations/support-requests": (p, q, b) => changed(store.supportRequest(need(b, "body"))),
@@ -157,6 +158,18 @@ const ROUTES = {
   "GET /api/stories/{story}/review": (p) => store.review(num(p.story)),
   "DELETE /api/stories/{story}/review": (p) => changed(store.stopReview(num(p.story))),
   "GET /api/state-schema": () => store.stateSchema(),
+  // illustrations
+  "POST /api/stories/{story}/illustrator": (p, q, b) => store.startIllustrator(num(p.story), integer(b, "message_id")),
+  "GET /api/stories/{story}/illustrator": (p) => store.illustrator(num(p.story)),
+  "DELETE /api/stories/{story}/illustrator": (p) => changed(store.stopIllustrator(num(p.story))),
+  "GET /api/stories/{story}/illustrator/preview": (p) => store.illustrator(num(p.story)),
+  "GET /api/stories/{story}/illustrations/{illustration}": (p) => store.illustration(num(p.story)),
+  "PATCH /api/stories/{story}/illustrations/{illustration}": (p, q, b) => {
+    flag(b, "selected");
+    return store.illustration(num(p.story));
+  },
+  "DELETE /api/stories/{story}/illustrations/{illustration}": (p) => store.illustration(num(p.story)),
+  "POST /api/stories/{story}/illustrations/{illustration}/redraws": (p) => store.illustration(num(p.story)),
   "GET /api/stories/{story}/context": (p) => store.context(num(p.story)),
   "GET /api/stories/{story}/context/fill": (p) => store.fill(num(p.story)),
   "POST /api/stories/{story}/cards": (p, q, b, ask) => card(num(p.story), q, b, ask),
@@ -208,6 +221,11 @@ const ROUTES = {
   "DELETE /api/cards/{card}/pictures/{name}": (p) => changed(store.removeCardPicture(num(p.card), p.name)),
   "POST /api/cards/{card}/generation": (p) => changed(store.generateCard(num(p.card))),
   "DELETE /api/cards/{card}/generation": (p) => changed(store.cancelGeneration(num(p.card))),
+  "POST /api/cards/{card}/portrait": (p, q, b) => {
+    need(b, "drawing_preset");
+    return changed(store.drawPortrait(num(p.card)));
+  },
+  "DELETE /api/cards/{card}/portrait": (p) => changed(store.cancelPortrait(num(p.card))),
   "GET /api/cards/{card}/export": (p) => store.exportCard(num(p.card)),
   "POST /api/cards/{card}/merges": (p, q, b) => changed(store.mergeCard(num(p.card), integer(b, "into"))),
   // a stored picture: a sample message's or a sample card's, shipped with
@@ -225,7 +243,7 @@ const STREAMS = {
 
 // The path parameters that are row ids, as `web.server._NUMERIC` declares
 // them. Every other parameter is a name and may be anything.
-const _NUMERIC = ["story", "message", "scene", "character", "journal", "card"];
+const _NUMERIC = ["story", "message", "scene", "character", "journal", "card", "illustration"];
 
 /* The templates, compiled once — longest first, as the server sorts them,
    so a literal segment is never eaten by a parameter. A row id matches

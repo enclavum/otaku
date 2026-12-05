@@ -245,7 +245,8 @@ class ExtractorRun:
         ids = self._store.stories.get_messages_ids(self._story_id)
         last_end = max(self._store.scenes.get_current_ends(self._story_id, ids), default=None)
         tail_ids = ids if last_end is None else [i for i in ids if i > last_end]
-        tail = [m for m in self._store.messages.list(tail_ids) if m.kind != "card"]
+        # a card's row and a /draw line are no story to extract
+        tail = [m for m in self._store.messages.list(tail_ids) if m.kind not in ("card", "draw")]
         settling = 0 if force else settings.settle
         settled_ids = {m.id for m in tail[: max(0, len(tail) - settling)]}
         rows = [m for m in tail if m.role != "tool"]

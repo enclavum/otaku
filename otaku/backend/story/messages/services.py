@@ -163,8 +163,9 @@ def set_pinned(app: App, story_id: int, message_id: int, pinned: bool) -> str:
 
 def can_pin(row: Message) -> bool:
     """Whether a row may be pinned: any but a card's, which is always
-    sent whole, and a tool's result, which is the model's alone."""
-    return row.kind != "card" and row.role != "tool"
+    sent whole, a tool's result, which is the model's alone, and a /draw
+    line, which is never sent."""
+    return row.kind not in ("card", "draw", "tool")
 
 
 def tool_label(row: Message) -> str | None:

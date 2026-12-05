@@ -7,6 +7,7 @@ from collections.abc import Generator, Iterator
 # Re-exported: what a picture is handed in as.
 from otaku.backend.app.pictures.services import RawFile as RawFile
 from otaku.backend.base import Report, Schema
+from otaku.backend.story.illustrations.schemas import Illustration, as_illustration
 from otaku.backend.story.messages import services as domain_messages
 from otaku.backend.story.messages.services import Actor
 from otaku.context.prompt import JoinType
@@ -72,11 +73,12 @@ def _as_message(
     reply_start_id: int,
     *,
     discarded: bool = False,
+    illustrations: tuple[schema.Illustration, ...] = (),
 ) -> Message:
-    """A stored row as the message a client draws: its body split, how
-    it joins `previous` (the row before it), a tool message's label, the
-    id of the first row of the reply it stands in, and whether it is off
-    the current chain."""
+    """A stored row as the message a client draws: its `illustrations`,
+    its body split, how it joins `previous` (the row before it), a tool
+    message's label, the id of the first row of the reply it stands in,
+    and whether it is off the current chain."""
     return Message(
         id=row.id,
         role=row.role,
@@ -87,6 +89,7 @@ def _as_message(
         provider=row.provider,
         model=row.model,
         attachments=row.attachments,
+        illustrations=tuple(as_illustration(each) for each in illustrations),
         mode=row.mode,
         pinned=row.pinned,
         can_pin=domain_messages.can_pin(row),
@@ -103,19 +106,20 @@ class Message(Schema):
     stored (fences and all), the kind the language stored it as, the
     speaker (None until extraction names one), who made it (`provider`
     and `model` — a card's file, a tool's name), the template it was
-    played with, its pictures, the mode it was written in, whether it is
-    pinned (sent whole even where its scene is summarized) — and what a
-    client would otherwise parse or decide: whether it may be pinned
-    (`can_pin`), the body split (`segments`:
-    prose, and each tool call as its tool's facts; a user's line its
-    story and its words with the model; a chapter its heading, numbered
-    along the chain), how it joins the message before it (`join_type`),
-    a tool message's label (None on every other), the first message
-    of the reply it stands in (`reply_start_id`: an undo or a regenerate
-    takes the reply whole — a tool's call, its result and the reply
-    going on after it), and whether it is off the story's current chain
-    (`discarded`: left by an undo, a regenerate or a head move — its join
-    and its reply's start read along its own branch)."""
+    played with, its pictures, its illustrations (in the order they were
+    drawn, one of them selected; none for a message never pictured), the
+    mode it was written in, whether it is pinned (sent whole even where
+    its scene is summarized) — and what a client would otherwise parse or
+    decide: whether it may be pinned (`can_pin`), the body split
+    (`segments`: prose, and each tool call as its tool's facts; a user's
+    line its story and its words with the model; a chapter its heading,
+    numbered along the chain), how it joins the message before it
+    (`join_type`), a tool message's label (None on every other), the
+    first message of the reply it stands in (`reply_start_id`: an undo or
+    a regenerate takes the reply whole — a tool's call, its result and
+    the reply going on after it), and whether it is off the story's
+    current chain (`discarded`: left by an undo, a regenerate or a head
+    move — its join and its reply's start read along its own branch)."""
 
     id: int
     role: str
@@ -126,6 +130,7 @@ class Message(Schema):
     provider: str | None
     model: str | None
     attachments: tuple[Attachment, ...]
+    illustrations: tuple[Illustration, ...]
     mode: StoryMode
     pinned: bool
     can_pin: bool

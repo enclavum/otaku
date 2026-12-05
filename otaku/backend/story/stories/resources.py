@@ -19,6 +19,8 @@ from otaku.backend.base import UNCHANGED, Changed, Resource, Unchanged, streams
 from otaku.backend.errors import Invalid
 from otaku.backend.story.cards.resources import StoryCardsResource
 from otaku.backend.story.context.resources import ContextResource
+from otaku.backend.story.illustrations import services as domain_illustrations
+from otaku.backend.story.illustrations.resources import IllustrationsResource, IllustratorResource
 from otaku.backend.story.lore.resources import (
     CharactersResource,
     ExtractionResource,
@@ -63,6 +65,8 @@ class StoriesResource(Resource):
         self.context = ContextResource(app)
         self.state = StoryStateResource(app)
         self.review = ReviewResource(app)
+        self.illustrator = IllustratorResource(app)
+        self.illustrations = IllustrationsResource(app)
 
     def list(self, *, query: str = "") -> list[StorySummary]:
         """Every story, most recently played first — or the ones `query`
@@ -259,6 +263,7 @@ def _story(app: App, record: StoryRecord) -> Story:
         next_join=domain_messages.next_join(record.newest, layout),
         completion_type=layout.completion_type(facts.can_complete_text),
         can_attach=domain_settings.can_attach(facts, layout),
+        can_illustrate=domain_illustrations.can_illustrate(app, record.story.id, record.newest),
         is_on_cloud=domain_settings.is_on_cloud(app, record.story.id, facts),
         question=Question(asked.text, asked.question, asked.options) if asked else None,
         shown_tools=record.shown_tools,

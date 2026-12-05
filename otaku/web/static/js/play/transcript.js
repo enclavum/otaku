@@ -28,6 +28,7 @@ import { thumbs } from "../kit/pictures.js";
 import { typesetBody } from "../kit/prose.js";
 import { complain, settle, tell, working } from "../kit/status.js";
 import { isToken } from "./language.js";
+import { makeReplyPlate, whenPlatesChange } from "./plates.js";
 
 /* What the backend says with nothing to take again — COPIED, as the page
    has no story to ask (`backend.story.stories.services.NOTHING_TO_REGENERATE`). */
@@ -867,6 +868,12 @@ function atTail() {
   return transcript.scrollHeight - empty - transcript.scrollTop - transcript.clientHeight < 120;
 }
 
+// A plate's change to the flow, with the reader's place kept: one giving
+// up room holds it open as an undo does.
+whenPlatesChange((change, { shrinking = false } = {}) =>
+  shrinking ? holdSpace(change) : keepingPlace(change),
+);
+
 /** Run `change` — a reflow of the whole flow, as a layout switched is —
     with the reader's place kept: the turn under the top of the view stays
     where it was, and a reader at the end stays at the end. Anchoring is
@@ -997,6 +1004,10 @@ function drawnTurn(turn, position, { posed = false } = {}) {
     // The pictures that rode the line, under it: the row's own facts,
     // the tiles asked for by address ([] on a turn without any).
     if (turn.attachments?.length) article.append(thumbs(turn.attachments));
+    // a /draw line's pictures, set under it as a plate — a block, which
+    // the canvas draws none of
+    const plate = isOneText() ? null : makeReplyPlate(turn);
+    if (plate) article.append(plate);
     return article;
   }
   if (turn.role === "tool") {
@@ -1017,6 +1028,10 @@ function drawnTurn(turn, position, { posed = false } = {}) {
   }
   const article = joined(element("article", "otk-reply"));
   article.append(replyRubric(position), replyReader(turn, { posed }));
+  // the picture its message shows, set after it as a plate — a block,
+  // which the canvas draws none of
+  const plate = isOneText() ? null : makeReplyPlate(turn);
+  if (plate) article.append(plate);
   return article;
 }
 

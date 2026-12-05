@@ -573,6 +573,8 @@ class TestInterface:
             "DictationResource.create",
             "CardGenerationResource.create",
             "CardGenerationResource.delete",
+            "CardPortraitResource.create",
+            "CardPortraitResource.delete",
             "CardsResource.create",
             "CardFetchesResource.create",
             "StoryCardsResource.create",
@@ -831,6 +833,10 @@ _PAGE = {
     # The story this page plays: read by every screen that acts on one,
     # drawn by none.
     "held": {"api"},
+    # A reply's illustrations as a plate set after it, and the illustrator
+    # followed while it draws: `browser` for the delete's confirm,
+    # `pictures` for the lightbox a plate opens in.
+    "plates": {"api", "browser", "dom", "held", "pictures", "status"},
     # `browser` for the kit's editor: a stored turn is corrected where it
     # is read, as the dossier corrects one; `format` for how long a reply's
     # thinking took.
@@ -842,6 +848,7 @@ _PAGE = {
         "held",
         "language",
         "pictures",
+        "plates",
         "prose",
         "status",
     },
@@ -851,8 +858,19 @@ _PAGE = {
     "state": {"api", "dom", "faces", "format", "held", "status"},
     # The frame around the transcript — the layout switch, the facts, the
     # watch — `format` for the runhead's story name, `browser` for `guard`,
-    # `state` told what the agents' heartbeat says of the supervisor.
-    "shell": {"api", "browser", "dom", "format", "held", "state", "status", "transcript"},
+    # `state` told what the agents' heartbeat says of the supervisor, and
+    # `plates` what it says of the illustrator.
+    "shell": {
+        "api",
+        "browser",
+        "dom",
+        "format",
+        "held",
+        "plates",
+        "state",
+        "status",
+        "transcript",
+    },
     # ---- screens: what opens over the page
     # Help and the support docket its footer opens.
     "help": {"api", "browser", "dom", "language"},
@@ -936,6 +954,7 @@ _PAGE = {
         "held",
         "language",
         "login",
+        "plates",
         "shell",
         "state",
         "transcript",

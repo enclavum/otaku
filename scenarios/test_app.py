@@ -57,6 +57,7 @@ from otaku.store.migrations import v12 as store_v12
 from otaku.store.migrations import v13 as store_v13
 from otaku.store.migrations import v14 as store_v14
 from otaku.store.migrations import v15 as store_v15
+from otaku.store.migrations import v17 as store_v17
 from otaku.store.pictures import Attachment, CardPicture, CardPictureKind
 from otaku.store.schema import SCHEMA_DDL, SCHEMA_VERSION, Message
 from otaku.store.story import StoryMode, StorySettingDB
@@ -1060,6 +1061,29 @@ class TestSchemaMigration:
         finally:
             store.close()
 
+    def test_step_17_admits_a_draw_line(self, tmp_path) -> None:
+        # A version-16 database refused the kind; the step widens the kinds
+        # its messages may be, every row kept.
+        paths = _state(tmp_path)
+        store = _open(paths)
+        try:
+            story = store.stories.add("A")
+            said = _say(store, story, "The keeper waits at the gate.")
+        finally:
+            store.close()
+        _taken_back(paths, 16)
+        conn = sqlite3.connect(paths.database_file)
+        with pytest.raises(sqlite3.IntegrityError):
+            _insert_kind(conn, "draw")  # version 16 refuses it — the CHECK is live
+        conn.close()
+        store = _open(paths)
+        try:
+            line = Message(role="user", kind="draw", body="/draw the gate")
+            store.stories.append(story, line, after=said)
+            assert [m.kind for m in store.stories.get_messages(story)] == ["dialogue", "draw"]
+        finally:
+            store.close()
+
     def test_step_17_leaves_a_story_played_before_it_with_no_illustration(self, tmp_path) -> None:
         # A version-16 database had no illustrations: the step makes their
         # table and no row — a story played before has no picture until one
@@ -1536,17 +1560,11 @@ class TestConfigMigration:
         load_config(paths)
         # every configurable integration's section with no key: web
         # search's, one key and no engine named; drawing's, a subsection
-        # per engine, each as it is founded
+        # per engine, each as it is founded — ComfyUI's with no workflow of
+        # the reader's own, and no preset named
         assert tomllib.loads(paths.integrations_file.read_text(encoding="utf-8")) == {
             "web_search": {"api_key": ""},
-            "drawing": {
-                "comfyui": {
-                    "url": "http://127.0.0.1:8188",
-                    "api_key": "",
-                    "workflow": "klein",
-                    "model": "",
-                }
-            },
+            "drawing": {"comfyui": {"url": "http://127.0.0.1:8188", "api_key": "", "workflow": ""}},
         }
 
     def test_a_missing_integration_section_is_founded_and_a_plain_key_sealed(
@@ -2751,7 +2769,8 @@ def _taken_back(paths: Paths, version: int) -> None:
     steps 16 and 17 create dropped, and the stamp set: what the ladder
     takes up."""
     undo = {
-        17: (),  # rewrote none: the table it created is dropped below
+        # the table it created is dropped below; the kinds it widened narrowed
+        17: (("messages", store_v17._V16_MESSAGES),),
         16: (),  # rewrote none: the table it created is dropped below
         15: (("cards", store_v15._V14_CARDS),),
         14: (("messages", store_v14._V13_MESSAGES),),

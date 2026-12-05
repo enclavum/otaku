@@ -98,7 +98,8 @@ control and words for, and no other. A settings write moves no head, so
 it names none. The terminal's Agents & Tools tab and the page's Tools
 and Agents tabs keep one caption table, `_ABOUT`, in the same order, and
 the agents' own lines (`_INTRO`) — `terminal/screens/dossier/tools.py`
-and `web/static/js/screens/tools.js`: change one, change both. The
+and `web/static/js/screens/tools.js`: change one, change both — but for
+the illustrator's, the page's alone: the terminal has no door to it. The
 page's tabs draw no groups: they are laid out as Scenes and Cast, an
 index and the setting picked read in full, where the setting's ruler
 moves its text — the Tools tab's margin drawing the request as a

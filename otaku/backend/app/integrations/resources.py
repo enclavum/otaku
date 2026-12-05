@@ -1,6 +1,7 @@
 """The integrations as a frontend reaches them (`IntegrationsResource`):
 the sites a card is fetched from by a link, which a frontend lists as
-it takes one; web search, its ONE key in either frontend — sealed into
+it takes one; the drawing presets, which a frontend offers where a
+picture is drawn; web search, its ONE key in either frontend — sealed into
 its section of integrations.toml and live in the app at once, never
 read back out — and otaku's own support desk, a reader's request sent
 through the site. The work is the domain's (`app.integrations.services`)."""
@@ -9,7 +10,12 @@ from __future__ import annotations
 
 from otaku.backend.app.core.services import App
 from otaku.backend.app.integrations import services as domain_integrations
-from otaku.backend.app.integrations.schemas import CardSite, WebSearch
+from otaku.backend.app.integrations.schemas import (
+    CardSite,
+    DrawingPreset,
+    WebSearch,
+    as_drawing_preset,
+)
 from otaku.backend.base import Changed, Resource
 
 
@@ -19,6 +25,7 @@ class IntegrationsResource(Resource):
     def __init__(self, app: App) -> None:
         super().__init__(app)
         self.cards = CardSitesResource(app)
+        self.drawing_presets = DrawingPresetsResource(app)
         self.web_search = WebSearchResource(app)
         self.support_requests = SupportRequestsResource(app)
 
@@ -31,6 +38,17 @@ class CardSitesResource(Resource):
         alphabetically: each its hosts, the main one first."""
         sites = domain_integrations.get_card_sites(self._app)
         return tuple(CardSite(name, hosts) for name, hosts in sites.items())
+
+
+class DrawingPresetsResource(Resource):
+    """/integrations/drawing-presets — the ways a picture is drawn."""
+
+    def list(self) -> tuple[DrawingPreset, ...]:
+        """The drawing presets in the order a frontend offers them, each
+        with why it cannot draw as configured, read from its engine's
+        settings and files — never asking the service."""
+        presets = domain_integrations.list_drawing_presets(self._app)
+        return tuple(as_drawing_preset(name, info) for name, info in presets)
 
 
 class WebSearchResource(Resource):

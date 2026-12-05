@@ -10,8 +10,8 @@ summaries are replaced by the story-so-far through the last replaced
 scene. Case 5: still over, the tail target
 steps down to its floor; past the floor the assembly refuses. Across all
 of them the wire promise holds: the model sees the stored messages and
-nothing the code invented but the recap — and the injections it was
-handed, each where it was told to go, a stored reply's tool calls as the
+nothing the code invented but the recap, no /draw line among them —
+and the injections it was handed, each where it was told to go, a stored reply's tool calls as the
 story's tool set has them, a tool's turn as the reader's, framed. The
 join rule (`get_join_type`, its write side `join`) decides how a row
 joins the text before it — off the two rows' modes and the line breaks
@@ -690,6 +690,13 @@ class TestWhereEachPieceComesFrom:
             ("tool", PromptPieceMetadata(Provenance.MESSAGE, message_id=4)),
         ]
 
+    def test_a_draw_line_is_left_out_as_if_it_were_not_there(self) -> None:
+        rows = [user("One."), assistant("Two."), drawn("a lantern"), user("Three.")]
+        rows = [replace(row, id=at) for at, row in enumerate(rows, start=1)]
+        prompt = assemble("", rows, 8192)
+        assert [p.metadata.message_id for p in prompt.pieces] == [1, 2, 4]
+        assert all("lantern" not in p.text for p in prompt.pieces)
+
     def test_a_card_is_a_card_under_its_name_wherever_it_rides(self) -> None:
         rows = turns(220)
         rows[2] = replace(card(3, "Elara joins."), speaker="Elara")  # in the head
@@ -954,6 +961,12 @@ class TestTheJoin:
         heading = story(chapter("The Weir"))
         assert get_join_type(story(user("One")), heading) is JoinType.PARAGRAPH
         assert get_join_type(heading, story(assistant("Rain."))) is JoinType.PARAGRAPH
+
+    def test_a_draw_line_stands_alone_in_any_mode(self) -> None:
+        # no text of the story's: nothing runs into it, nor it into anything
+        line = story(drawn("a lantern"))
+        assert get_join_type(story(user("One")), line) is JoinType.PARAGRAPH
+        assert get_join_type(line, story(user("I go on."))) is JoinType.PARAGRAPH
 
     def test_a_tool_turn_runs_on_in_story_mode_as_any_row(self) -> None:
         # story mode draws no tool's turn, so the reply after it goes on in
@@ -1264,6 +1277,11 @@ def pinned(row: Message) -> Message:
 def chapter(title: str) -> Message:
     """A chapter's row: its body the `/chapter` line."""
     return Message(role="user", kind="chapter", body=f"/chapter {title}")
+
+
+def drawn(prompt: str) -> Message:
+    """A /draw line's row: its body the line as typed."""
+    return Message(role="user", kind="draw", body=f"/draw {prompt}")
 
 
 def tool(body: str, name: str = "search") -> Message:

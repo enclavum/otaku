@@ -65,17 +65,17 @@ and the page's api client (`web/static/js/api/`) — in three groups, `app` for 
 holds:
 
     app/                                    story/
-      core           the app itself           stories    the stories, the actions on one
-      machine        the memory a model fills settings   a story's settings
-      settings       the installation's       messages   its messages, a line played
-      providers      the providers            lore       its memory
-      models         a provider's models,     cards      a character card brought in
-                     a model's settings       context    its next request
-      integrations   web search, support      transfer   the story in and out as a document
-      history        the lines submitted      prompts    what its settings send
-      pictures       a picture in, and back   language   the story's language
-      reports        the tokens, the run,
-                     the accounts
+      core           the app itself           stories        the stories, the actions on one
+      machine        the memory a model fills settings       a story's settings
+      settings       the installation's       messages       its messages, a line played
+      providers      the providers            lore           its memory
+      models         a provider's models,     cards          a character card brought in
+                     a model's settings       context        its next request
+      integrations   web search, support      state          its state, and the review
+      history        the lines submitted      illustrations  its pictures, the illustrator
+      pictures       a picture in, and back   transfer       the story in and out as a document
+      reports        the tokens, the run,     prompts        what its settings send
+                     the accounts             language       the story's language
 
     library/
       cards          a character card, kept across stories

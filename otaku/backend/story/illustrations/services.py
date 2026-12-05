@@ -1,0 +1,240 @@
+"""A story's illustrations as a frontend reaches them: whether the story
+can be illustrated (`can_illustrate`), and the refusal where it cannot
+(`validate_illustrator`); the illustrator asked for a picture of a
+message (`illustrate`), its work read as it stands — its progress and
+the picture so far among it (`get_illustrator_work`, `get_preview`) —
+and stopped (`stop_illustrator`); and the illustrations: each
+message's (`list_message_illustrations`), one (`get_illustration`),
+drawn again (`redraw`), selected (`select_illustration`) and deleted
+(`delete_illustration`). The work is the illustrator's, through the
+orchestrator (`backend.story.agents`)."""
+
+from collections import defaultdict
+from dataclasses import dataclass
+
+from otaku.agents.base.job import AgentJobFuture, AgentJobState, AgentJobStatus, status_of
+from otaku.agents.illustrator.job import (
+    IllustratorDrawJob,
+    IllustratorPromptJob,
+    IllustratorResult,
+    IllustratorStatus,
+)
+from otaku.agents.runner import ILLUSTRATOR
+from otaku.backend.app.core.services import App
+from otaku.backend.errors import NO_SUCH_MESSAGE, NO_SUCH_STORY, Conflict, Invalid, NotFound
+from otaku.backend.story.agents.illustrator import choose_drawing_preset, find_drawing_issue
+from otaku.backend.story.agents.orchestrator import AgentOrchestrator
+from otaku.backend.story.settings.services import settings_of
+from otaku.integrations import DrawingProgress
+from otaku.store.schema import Illustration, Message
+
+NO_SUCH_ILLUSTRATION = "No such illustration in this story."
+_OFF = "The illustrator is off for this story."
+_CANNOT_RUN = (
+    "The illustrator cannot picture this message: there is no model, or the story does not fit."
+)
+_NOT_AT_WORK = "The illustrator is not at work on this story."
+_NOTHING_DRAWN = "Nothing is drawn: the story's drawing engine cannot draw."
+# What a run says once it ends, by how it ended; a failure says why.
+_REPORTS = {
+    IllustratorStatus.DRAWN: "The picture is drawn.",
+    IllustratorStatus.NOTHING_PLAYED: "Nothing was played to picture.",
+    IllustratorStatus.NO_ROOM: (
+        "The story does not fit the model's window with the illustrator's prompt."
+    ),
+    IllustratorStatus.NOT_LOADED: "The model is not loaded.",
+    IllustratorStatus.NOT_FOUND: "The illustrator's model is not found.",
+    IllustratorStatus.CANCELLED: "The illustrator was stopped.",
+}
+
+
+@dataclass(frozen=True)
+class IllustratorWork:
+    """The story's illustrator at work, or the work it last did: how it
+    stands (`status`), the message it pictures, whether it is writing
+    what to draw or drawing it (`is_drawing`), and how far the drawing
+    is — None before it reports, and once it is over."""
+
+    status: AgentJobStatus
+    message_id: int
+    is_drawing: bool
+    progress: DrawingProgress | None
+
+
+# ---------- whether the story can be illustrated ----------
+
+
+def can_illustrate(app: App, story_id: int, newest: Message | None) -> bool:
+    """Whether the story's newest message — `newest`, the head — can be
+    pictured: a reply, the story's illustrator on, and the engine it draws
+    by able to draw."""
+    if newest is None or newest.role != "assistant":
+        return False
+    settings = settings_of(app, story_id)
+    return settings.illustrator.enabled and choose_drawing_preset(app, settings) is not None
+
+
+def validate_illustrator(app: App, story_id: int) -> None:
+    """Refuse — Conflict — where the story's illustrator is off, or its
+    engine cannot draw, saying why: a picture asked, drawn again, or a
+    `/draw` line played (`play.submit_line`)."""
+    settings = settings_of(app, story_id)
+    if not settings.illustrator.enabled:
+        raise Conflict(_OFF)
+    issue = find_drawing_issue(app, settings)
+    if issue:
+        raise Conflict(f"The story's drawing engine cannot draw: {issue}")
+
+
+# ---------- the illustrator at work ----------
+
+
+def illustrate(app: App, story_id: int, message_id: int) -> tuple[IllustratorWork, str]:
+    """Ask the illustrator for a picture of a message on the story's chain,
+    now — what is at work stopped first (`AgentOrchestrator.illustrate`) —
+    the work as it stands, and the sentence, naming the message by its
+    number along the chain. Raises NotFound for a story that is not there
+    and a message not on its chain, Conflict where the story's illustrator
+    is off or cannot run there."""
+    if not app._store.stories.exists(story_id):
+        raise NotFound(NO_SUCH_STORY)
+    chain = app._store.stories.get_messages_ids(story_id)
+    if message_id not in chain:
+        raise NotFound(NO_SUCH_MESSAGE)
+    validate_illustrator(app, story_id)
+    future = AgentOrchestrator(app).illustrate(story_id, message_id)
+    if future is None:
+        raise Conflict(_CANNOT_RUN)
+    number = chain.index(message_id) + 1
+    return _read_work(app, future), f"The illustrator is picturing message {number}…"
+
+
+def get_illustrator_work(app: App, story_id: int) -> IllustratorWork:
+    """The story's illustrator at work, or the work it last did this
+    launch. Raises NotFound where it did none."""
+    future = app._agents_runner.future(ILLUSTRATOR, story_id)
+    if future is None:
+        raise NotFound("The illustrator has not been asked for a picture of this story.")
+    return _read_work(app, future)
+
+
+def get_preview(app: App, story_id: int) -> tuple[bytes, str]:
+    """The picture so far of the story's drawing at work, and its media
+    type. Raises NotFound where there is none yet."""
+    progress = AgentOrchestrator(app).drawing_progress(story_id)
+    if progress is None or progress.preview is None:
+        raise NotFound("The drawing has no picture to show yet.")
+    preview = progress.preview
+    return preview, "image/png" if preview.startswith(b"\x89PNG") else "image/jpeg"
+
+
+def stop_illustrator(app: App, story_id: int) -> str:
+    """Stop the story's illustrator — what it writes or draws, and the
+    drawing that would have followed — nothing kept; the sentence that
+    says so. Refused where nothing is at work: a drawing can end between
+    the asking and this."""
+    future = app._agents_runner.future(ILLUSTRATOR, story_id)
+    if future is None or _read_work(app, future).status.state is not AgentJobState.RUNNING:
+        raise Conflict(_NOT_AT_WORK)
+    if not AgentOrchestrator(app).stop_illustrator(story_id):
+        raise Conflict(_NOT_AT_WORK)
+    return "The illustrator is stopped."
+
+
+def _read_work(app: App, future: AgentJobFuture) -> IllustratorWork:
+    """The work of `future`, the story's newest illustrator job: a prompt
+    job that wrote what to draw reads as running, the drawing following
+    it — but where the story's engine can draw it no more."""
+    job = future.job
+    status = status_of(future, _report)
+    if isinstance(job, IllustratorDrawJob):
+        message_id = job.subject.message_id or 0
+        progress = AgentOrchestrator(app).drawing_progress(job.story_id)
+        return IllustratorWork(status, message_id, True, progress if not future.done() else None)
+    assert isinstance(job, IllustratorPromptJob)  # the agent's two kinds of job
+    if future.done():
+        result = future.result()
+        assert isinstance(result, IllustratorResult)
+        if result.status is IllustratorStatus.WRITTEN:
+            if choose_drawing_preset(app, settings_of(app, job.story_id)) is not None:
+                status = AgentJobStatus(AgentJobState.RUNNING, None)
+            else:
+                status = AgentJobStatus(AgentJobState.FAILED, _NOTHING_DRAWN)
+    return IllustratorWork(status, job.message_id, False, None)
+
+
+def _report(result: IllustratorResult) -> str:
+    """How a run ended, as the work's report says it: a failure with why."""
+    if result.status is IllustratorStatus.FAILED:
+        return f"The illustrator failed: {result.error}"
+    return _REPORTS.get(result.status, "")
+
+
+# ---------- the illustrations ----------
+
+
+def list_message_illustrations(app: App, story_id: int) -> dict[int, list[Illustration]]:
+    """The story's illustrations of its messages, by message, each
+    message's in the order they were drawn."""
+    found: dict[int, list[Illustration]] = defaultdict(list)
+    for each in app._store.illustrations.list(story_id):
+        if each.message_id is not None:
+            found[each.message_id].append(each)
+    return dict(found)
+
+
+def get_illustration(app: App, story_id: int, illustration_id: int) -> Illustration:
+    """One illustration of the story. Raises NotFound for one not the
+    story's."""
+    return _find(app, story_id, illustration_id)
+
+
+def redraw(
+    app: App, story_id: int, illustration_id: int, prompt: str | None
+) -> tuple[IllustratorWork, str]:
+    """Draw an illustration of the story again — what was sent sent again
+    with a new seed, `prompt` in place of its positive prompt where given
+    (`AgentOrchestrator.redraw`) — the work as it stands, and the sentence.
+    Raises NotFound for an illustration not the story's, Conflict where
+    the story's illustrator is off or its engine cannot draw."""
+    _find(app, story_id, illustration_id)
+    validate_illustrator(app, story_id)
+    future = AgentOrchestrator(app).redraw(story_id, illustration_id, prompt)
+    if future is None:
+        raise Conflict(_CANNOT_RUN)
+    return _read_work(app, future), "The illustrator is drawing the picture again…"
+
+
+def select_illustration(
+    app: App, story_id: int, illustration_id: int, selected: bool
+) -> tuple[Illustration, str]:
+    """Select an illustration — what its subject shows from now on, the
+    one selected before it no longer — and the sentence. Raises NotFound
+    for one not the story's, Invalid for `selected` false: another is
+    selected in its place."""
+    _find(app, story_id, illustration_id)
+    if not selected:
+        raise Invalid("An illustration is deselected by selecting another.")
+    app._store.illustrations.set_selected(illustration_id)
+    return _find(app, story_id, illustration_id), "The picture is shown."
+
+
+def delete_illustration(app: App, story_id: int, illustration_id: int) -> str:
+    """Delete an illustration of the story, its file with it — its
+    neighbour selected where it was the one selected — and the sentence.
+    Raises NotFound for one not the story's."""
+    _find(app, story_id, illustration_id)
+    app._store.illustrations.delete(illustration_id)
+    app._store.sweep_files()
+    return "The picture is deleted."
+
+
+def _find(app: App, story_id: int, illustration_id: int) -> Illustration:
+    """The story's illustration `illustration_id`. Raises NotFound."""
+    if not app._store.stories.exists(story_id):
+        raise NotFound(NO_SUCH_STORY)
+    listed = app._store.illustrations.list(story_id)
+    found = next((each for each in listed if each.id == illustration_id), None)
+    if found is None:
+        raise NotFound(NO_SUCH_ILLUSTRATION)
+    return found

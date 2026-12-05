@@ -248,7 +248,7 @@ class StoryOps:
             # fmt: off
             cur = conn.execute(
                 "INSERT INTO messages (story_id, parent_id, role, kind, speaker_id, speaker, body, template, provider, model, created_at, updated_at, attachments, mode, pinned, word_count) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                (story_id, parent, message.role, message.kind, message.speaker_id, self._db.seal_opt(message.speaker), self._db.seal(message.body), self._db.seal_opt(message.template), message.provider, message.model, now, now, Attachment.to_json(message.attachments), message.mode.value, int(message.pinned), 0 if message.role == "tool" else _count_words(message.body)),
+                (story_id, parent, message.role, message.kind, message.speaker_id, self._db.seal_opt(message.speaker), self._db.seal(message.body), self._db.seal_opt(message.template), message.provider, message.model, now, now, Attachment.to_json(message.attachments), message.mode.value, int(message.pinned), _count_words(message.body, message.kind)),
             )
             message_id = int(cur.lastrowid or 0)
             moved = conn.execute(
@@ -506,8 +506,9 @@ class StoryOps:
                 chain.add(node)
                 parent, role, kind, provider, model, word_count = tree[node]
                 words[story_id] += word_count or 0  # uncounted: an encrypted row from before v14
-                # a card's line and a chapter's heading are no line played
-                if role == "user" and kind not in ("card", "chapter"):
+                # a card's line, a chapter's heading and a /draw line are no
+                # line played
+                if role == "user" and kind not in ("card", "chapter", "draw"):
                     first_user_ids[story_id] = node  # last user seen = root-most
                 if role == "assistant" and model and story_id not in models:
                     models[story_id] = f"{provider}/{model}" if provider else model
@@ -631,11 +632,14 @@ class MessagesOps:
         """The author's correction of one message's text — the one deliberate
         rewrite of source prose, recounted. Derivatives built from the old
         text stay; they are corrected in the lore browser."""
+        message = self.get(message_id)
+        if message is None:
+            return
         with self._db.conn as conn:
             # fmt: off
             conn.execute(
-                "UPDATE messages SET body = ?, updated_at = ?, word_count = CASE role WHEN 'tool' THEN 0 ELSE ? END WHERE id = ?",
-                (self._db.seal(body), self._db.now(), _count_words(body), message_id),
+                "UPDATE messages SET body = ?, updated_at = ?, word_count = ? WHERE id = ?",
+                (self._db.seal(body), self._db.now(), _count_words(body, message.kind), message_id),
             )
             # fmt: on
 
@@ -767,9 +771,12 @@ def unique_title(base: str, taken: Container[str]) -> str | None:
     return f"{stem} - {n}"
 
 
-def _count_words(text: str) -> int:
-    """The words of a body as stored: each Chinese or Japanese character,
-    then every run between spaces that holds a letter or a digit."""
+def _count_words(text: str, kind: str) -> int:
+    """The words of a body as stored — each Chinese or Japanese character,
+    then every run between spaces that holds a letter or a digit — and
+    none in a tool's result or a /draw line."""
+    if kind in ("tool", "draw"):
+        return 0
     characters = len(_CHARACTER_WORDS.findall(text))
     rest = _CHARACTER_WORDS.sub(" ", text)
     return characters + sum(1 for run in rest.split() if _WORD_CHARACTER.search(run))

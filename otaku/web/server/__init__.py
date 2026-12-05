@@ -35,10 +35,12 @@ the head it stands at as the `ETag`, and a write that moves the head
 names the one it moves from in `If-Match` — 428 where it does not, 412
 where the head has moved.
 
-The document, the stylesheet and the scripts are `no-store` — they are
-small, they are local, and a stale one costs more than the bytes ever
-will; the fonts are immutable and long-lived, which is why they carry
-version numbers in their names instead.
+No browser keeps the reader's content: every answer is `no-store` — a
+JSON answer, a picture, the reader's own files — and so are the
+document, the stylesheet and the scripts, small, local, and costlier
+stale than the bytes ever are. The third-party files the page carries,
+its typefaces and what it vendors, are kept a year: their versions are
+in their paths.
 
 `custom.css` is the one asset that is NOT packaged: it comes from the
 home folder (`web/custom.css`), is absent by default, and is loaded last so
@@ -67,7 +69,7 @@ from otaku.web.api import App, Refused, StoppingError
 from otaku.web.api.app.settings import WebSettings
 from otaku.web.api.request import plain
 from otaku.web.server import assets
-from otaku.web.server.assets import ASSETS, CSS, CUSTOM_FONTS, NO_STORE, PRIVATE_IMMUTABLE
+from otaku.web.server.assets import ASSETS, CSS, CUSTOM_FONTS
 from otaku.web.server.base import LOOPBACK, RETRY_AFTER, Hooks, Server
 from otaku.web.server.guards import LOGIN, Guards
 from otaku.web.server.streams import WATCH, Streams
@@ -87,7 +89,7 @@ _READING = "GET"
 # number that is not one. Every other parameter is a NAME — a provider, a
 # model, a setting, a picture — and names may be anything a segment can
 # hold.
-_NUMERIC = ("story", "message", "scene", "character", "journal", "card")
+_NUMERIC = ("story", "message", "scene", "character", "journal", "card", "illustration")
 
 
 def _pattern(template: str) -> "re.Pattern[str]":
@@ -214,9 +216,9 @@ class Handler(Guards, Streams):
             self._route()
         elif path in ASSETS:
             name, content_type, cache = ASSETS[path]
-            self._send(assets.asset(name), content_type, cache)
+            self._send(assets.asset(name), content_type, cache=cache)
         elif path == "/custom.css":
-            self._send(assets.custom_css(self.server.custom_web_dir), CSS, NO_STORE)
+            self._send(assets.custom_css(self.server.custom_web_dir), CSS)
         elif path.startswith(CUSTOM_FONTS):
             # Decoded like every path parameter (`_match`): the name on
             # disk is what iterdir lists, and "My%20Font.woff2" is not it.
@@ -410,9 +412,7 @@ class Handler(Guards, Streams):
                 headers=(*headers, ("Location", payload.location)),
             )
         elif isinstance(payload, api.Blob):
-            # A file never changes once written: kept for a year, like
-            # the fonts — by this browser alone, as it is behind the sign-in.
-            self._send(payload.data, payload.media_type, PRIVATE_IMMUTABLE, headers=headers)
+            self._send(payload.data, payload.media_type, headers=headers)
         else:
             self._json(payload, headers=headers)
 
@@ -423,4 +423,4 @@ class Handler(Guards, Streams):
             self._fault(404)
             return
         data, media_type = found
-        self._send(data, media_type, NO_STORE)
+        self._send(data, media_type)

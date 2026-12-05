@@ -105,6 +105,7 @@ from otaku.web.api.request import (
 from otaku.web.api.story import (
     cards,
     context,
+    illustrations,
     language,
     lore,
     messages,
@@ -216,6 +217,7 @@ ROUTES: dict[tuple[str, str], Route] = _merged(
     stories.ROUTES,
     story_settings.ROUTES,
     story_state.ROUTES,
+    illustrations.ROUTES,
     messages.ROUTES,
     lore.ROUTES,
     cards.ROUTES,

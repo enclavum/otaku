@@ -205,6 +205,14 @@ class Prompts:
     card_from_picture_prompt: str = template(
         "card_from_picture_prompt", optional=("name", "language")
     )
+    # What the model in use is asked for a library card's portrait, from the
+    # card's text: how the character looks, which the drawing engine is sent
+    # as the picture in words — `{{name}}` the card's name, and the fields
+    # that tell how they look and carry themselves: `{{tagline}}`,
+    # `{{description}}`, `{{personality}}`.
+    picture_from_card_prompt: str = template(
+        "picture_from_card_prompt", optional=("name", "tagline", "description", "personality")
+    )
     # The line over the recap's summaries — the story so far, the scene
     # summaries — that stand in for the middle of the story (`context.assembler`).
     recap_header: str = template("recap_header")

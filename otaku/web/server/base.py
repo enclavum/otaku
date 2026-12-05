@@ -274,7 +274,7 @@ class Wire(BaseHTTPRequestHandler):
         if detail is not None:
             problem["detail"] = detail
         problem.update(extra or {})
-        self._send(json.dumps(problem).encode(), PROBLEM, NO_STORE, status=status, headers=headers)
+        self._send(json.dumps(problem).encode(), PROBLEM, status=status, headers=headers)
 
     def _outcome(self, refused: Refused) -> None:
         """What the backend declined, as the status that says why, its own
@@ -370,7 +370,7 @@ class Wire(BaseHTTPRequestHandler):
         status: int = 200,
         headers: tuple[tuple[str, str], ...] = (),
     ) -> None:
-        self._send(json.dumps(payload).encode(), JSON, NO_STORE, status=status, headers=headers)
+        self._send(json.dumps(payload).encode(), JSON, status=status, headers=headers)
 
     def _frame(self, data: str | None, *, retry: int | None = None) -> None:
         """One server-sent event, flushed — a stream nobody flushes is a
@@ -393,14 +393,15 @@ class Wire(BaseHTTPRequestHandler):
         self,
         body: bytes,
         content_type: str,
-        cache: str,
         *,
+        cache: str = NO_STORE,
         status: int = 200,
         headers: tuple[tuple[str, str], ...] = (),
     ) -> None:
         self.send_response(status)
         self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(len(body)))
+        # kept by no browser, but a third-party file the asset table names
         self.send_header("Cache-Control", cache)
         for name, value in headers:
             self.send_header(name, value)

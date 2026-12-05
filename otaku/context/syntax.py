@@ -78,8 +78,8 @@ class Line:
     # The side the named character speaks: "request" (/me — the line IS
     # their words), "reply" (/you — it asks them to answer), "" for none.
     speaks: ClassVar[str] = ""
-    # Whether the model answers the line once it is played: /chapter
-    # alone is recorded and left for what follows.
+    # Whether the model answers the line once it is played: /chapter and
+    # /draw are recorded and left for what follows.
     needs_answer: ClassVar[bool] = True
     needs_name: ClassVar[bool] = False
     needs_text: ClassVar[bool] = False
@@ -302,9 +302,24 @@ class _Chapter(Line):
         return [(number, "chapter_number"), (_CHAPTER_JOIN, "prose"), (self.text, "chapter_title")]
 
 
+class _Draw(Line):
+    """`/draw PROMPT` — a picture of PROMPT drawn now, the story's own
+    addition after it: a row of its own kind, which no model reads, the
+    picture attached to it (`backend.story.agents.illustrator`). Played
+    without an answer, as /chapter is."""
+
+    token = "/draw"
+    args = "PROMPT"
+    request_kind = "draw"
+    needs_answer = False
+    needs_text = True
+
+
 # Every direction, keyed by the token that opens it — the one registry;
 # iterating it yields exactly the tokens the menus may offer.
-DIRECTIONS: dict[str, type[Line]] = {cls.token: cls for cls in (_Me, _You, _Ooc, _Chapter, _Roll)}
+DIRECTIONS: dict[str, type[Line]] = {
+    cls.token: cls for cls in (_Me, _You, _Ooc, _Chapter, _Roll, _Draw)
+}
 
 
 def read(line: str) -> Line:

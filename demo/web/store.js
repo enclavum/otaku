@@ -220,6 +220,8 @@ function storyOf(story) {
     // a picture rides where the model sees, the chat wire having room for
     // one (`ModelFacts.can_attach`)
     can_attach: MODEL_CAPABILITIES.vision,
+    // the demo has no drawing engine: no story of it can be illustrated
+    can_illustrate: false,
     // the demo's models run in the visitor's browser: nothing leaves it
     is_on_cloud: false,
     question: questionOf(story),
@@ -1055,6 +1057,8 @@ export function record(id, role, body, extra = {}) {
     provider: role === "assistant" ? PROVIDER : null,
     model: role === "assistant" ? state.model : null,
     attachments: [],
+    // the demo draws no picture: no message of it has an illustration
+    illustrations: [],
     mode: modeOf(layoutOf(story)),
     pinned: false,
     can_pin: true,
@@ -1065,8 +1069,8 @@ export function record(id, role, body, extra = {}) {
     discarded: false,
     ...extra,
   };
-  // every row but a card's and a tool's (`messages.services.can_pin`)
-  row.can_pin = row.kind !== "card" && row.role !== "tool";
+  // every row but a card's, a /draw line and a tool's (`messages.services.can_pin`)
+  row.can_pin = !["card", "draw", "tool"].includes(row.kind);
   row.join_type = joinOf(previous, row);
   row.reply_start_id = row.id;
   story.messages.push(row);
@@ -1517,6 +1521,30 @@ export function review(id) {
 export function stopReview(id) {
   held(id);
   throw conflict("The supervisor is not at work on this story.");
+}
+
+/* The illustrator: the demo has no drawing engine, so a picture is
+   refused as the product refuses one its engine cannot draw — what the
+   demo cannot do saying so — and there is no illustration to reach. */
+export function startIllustrator(id, messageId) {
+  const story = held(id);
+  if (!story.messages.some((row) => row.id === messageId)) throw notFound(NO_SUCH_MESSAGE);
+  throw conflict(`The story's drawing engine cannot draw: ${NOT_IN_DEMO("Drawing")}`);
+}
+
+export function illustrator(id) {
+  held(id);
+  throw notFound("The illustrator has not been asked for a picture of this story.");
+}
+
+export function stopIllustrator(id) {
+  held(id);
+  throw conflict("The illustrator is not at work on this story.");
+}
+
+export function illustration(id) {
+  held(id);
+  throw notFound("No such illustration in this story.");
 }
 
 /* The state schema a state is laid out by: the same for every
@@ -2072,6 +2100,32 @@ export function generateCard(id) {
 export function cancelGeneration(id) {
   cardRow(id);
   throw conflict("No generation is running.");
+}
+
+/** A card's portrait drawn from its text (`draw_portrait`): the demo has
+    no drawing engine, so it is refused as the product refuses an engine
+    that cannot draw — what the demo cannot do saying so. */
+export function drawPortrait(id) {
+  cardRow(id);
+  throw conflict(`The drawing engine cannot draw: ${NOT_IN_DEMO("Drawing")}`);
+}
+
+/** A card's portrait given up (`cancel_portrait`): none is ever drawn in
+    the demo. */
+export function cancelPortrait(id) {
+  cardRow(id);
+  throw conflict("No portrait is being drawn.");
+}
+
+/** The drawing presets (`list_drawing_presets`): ComfyUI's shipped
+    workflows, none of which can draw here. */
+export function drawingPresets() {
+  const engine = { engine: "comfyui", engine_label: "ComfyUI", issue: NOT_IN_DEMO("Drawing") };
+  return [
+    { name: "comfyui/klein", label: "Klein 4B", ...engine },
+    { name: "comfyui/qwen-fp8", label: "Qwen Image Edit (fp8)", ...engine },
+    { name: "comfyui/qwen-gguf", label: "Qwen Image Edit (GGUF)", ...engine },
+  ];
 }
 
 /** A card file into the library (`CardImport`): one the library holds already

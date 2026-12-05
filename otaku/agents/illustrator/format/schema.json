@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$comment": "The structured prompt the illustrator's prompt job returns, as the illustrations table stores it (`prompt_response`). The shapes in `aspect` are `DrawingAspect`'s, in its order, checked as the file is read. What the code adds — every key required, no other key allowed — is `prompt.py`'s. The example beside this file (`example.jsonc`) shows the shape and changes with it.",
+  "$comment": "The structured prompt the illustrator's prompt job returns, as the illustrations table stores it (`prompt_response`). What the code adds — every key required, no other key allowed — is `prompt.py`'s. The example beside this file (`example.jsonc`) shows the shape and changes with it.",
   "type": "object",
   "properties": {
     "caption": {
@@ -10,11 +10,6 @@
     "prompt": {
       "type": "string",
       "description": "the picture in plain sentences - who is in frame, where each stands and what they do, their faces and clothes as the story has them at this moment, the place around them, the light and the mood. Call each character in frame by their name in \"characters\"."
-    },
-    "aspect": {
-      "type": "string",
-      "enum": ["square", "portrait", "landscape"],
-      "description": "\"portrait\" for one or two figures close, \"landscape\" for a place or a group, \"square\" otherwise."
     },
     "characters": {
       "type": "array",

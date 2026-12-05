@@ -1,8 +1,8 @@
 """All characters: the library's cards — made by hand, from a card file or
 a bare picture, or from a story's character; read, listed, corrected,
-given pictures, written from them by the model in use, exported as a
-card file, merged and deleted — and the stories' characters no card
-claims.
+given pictures, written from them by the model in use, given a portrait
+drawn from their text, exported as a card file, merged and deleted — and
+the stories' characters no card claims.
 
 A card is the library's own: a story's character links to one and holds a
 copy of its fields, so nothing here changes what a story sends. The
@@ -23,12 +23,14 @@ import pytest
 from PIL import Image
 
 from otaku.backend.api import Conflict, Invalid, NotFound, Refused
+from otaku.backend.app.paths import Paths
 from otaku.backend.formats.cards import pack_charx, read_assets, read_card
 from otaku.backend.library.cards.schemas import RawFile
 from otaku.backend.library.cards.services import NEW_CARD_NAME
 from otaku.store.pictures import CardPictureKind
 from otaku.store.schema import Message
 from scenarios.support import server as scripted
+from scenarios.support.drawing import DrawingServer, inputs_of, texts_of
 from scenarios.support.harness import App, launch, set_config_provider
 from scenarios.support.server import ModelServer
 from scenarios.support.site import Site, serving
@@ -47,6 +49,8 @@ CARD = {
     "scenario": "On a sill.",
     "greeting": "Mrrp.",
 }
+# The card typed by hand, its tagline one line: what a portrait is drawn from.
+TYPED = {**CARD, "tagline": "A cat of few words"}
 
 
 class TestCards:
@@ -556,6 +560,95 @@ class TestGeneration:
             running.join(timeout=30)
         assert "refused" in outcome
         assert seeing.api.cards.get(card.id).name == NEW_CARD_NAME
+
+
+class TestPortrait:
+    """A portrait drawn from a card's text: the model in use asked how the
+    character looks, from its name, tagline, description and personality —
+    never its scenario or its greeting — then the preset named asked to
+    draw it upright; the picture added after the card's portraits. One at
+    a time, given up by its cancel, nothing added; a card with none of that
+    text, and a preset there is none of, refused."""
+
+    @pytest.fixture
+    def drawn(self, server: ModelServer, drawing: DrawingServer, tmp_path: Path) -> Iterator[App]:
+        """The app on the scripted server, drawing by the scripted ComfyUI."""
+        root = tmp_path / "state"
+        set_config_provider(root, server, name="llamacpp")
+        Paths.resolve(root).integrations_file.write_text(
+            f'[drawing.comfyui]\nurl = "{drawing.url}"\napi_key = ""\n', encoding="utf-8"
+        )
+        app = launch(root, server, spec="llamacpp/test-model")
+        try:
+            yield app
+        finally:
+            app.close()
+
+    def test_its_look_is_asked_from_the_cards_text_then_drawn_upright(
+        self, drawn: App, drawing: DrawingServer
+    ) -> None:
+        card = drawn.api.cards.create(**TYPED).value
+        answer = drawn.api.cards.portrait.create(card.id, drawing_preset="comfyui/klein")
+        assert answer.notice == "Portrait drawn."
+        asked = scripted.content_text(drawn.server.requests[-1]["messages"][-1])
+        for read in ("Whiskers", "of few words", "Description: A grey cat.", "Personality: Aloof."):
+            assert read in asked
+        assert "On a sill." not in asked and "Mrrp." not in asked
+        (queued,) = drawing.prompts
+        assert scripted.CHAT_REPLY in texts_of(queued)
+        for size in inputs_of(queued, "EmptyFlux2LatentImage"):
+            assert (size["width"], size["height"]) == (864, 1152)
+        assert [picture.kind for picture in answer.value.pictures] == [CardPictureKind.PORTRAIT]
+
+    def test_one_is_added_after_the_portraits_the_card_has(self, drawn: App) -> None:
+        # the scripted ComfyUI draws Seraphina: the card is another picture's
+        card = drawn.api.cards.create(data=CAT.read_bytes(), file_name="cat.jpg").value.card
+        before = [picture.file for picture in card.pictures]
+        drawn.api.cards.update(card.id, description="A grey cat on a sill.")
+        drawn_card = drawn.api.cards.portrait.create(card.id, drawing_preset="comfyui/klein").value
+        files = [picture.file for picture in drawn_card.pictures]
+        assert files[: len(before)] == before and len(files) == len(before) + 1
+
+    def test_a_card_with_no_text_and_a_preset_there_is_none_of_are_refused(
+        self, drawn: App
+    ) -> None:
+        bare = drawn.api.cards.create(name="Nobody").value
+        with pytest.raises(Conflict, match="Nobody's card has nothing to draw from"):
+            drawn.api.cards.portrait.create(bare.id, drawing_preset="comfyui/klein")
+        card = drawn.api.cards.create(**TYPED).value
+        with pytest.raises(Conflict, match="there is no drawing preset 'nope'"):
+            drawn.api.cards.portrait.create(card.id, drawing_preset="nope")
+        assert drawn.api.cards.get(card.id).pictures == ()
+
+    def test_one_at_a_time_and_its_cancel_adds_nothing(
+        self, drawn: App, drawing: DrawingServer
+    ) -> None:
+        card = drawn.api.cards.create(**TYPED).value
+        with pytest.raises(Conflict, match="No portrait is being drawn"):
+            drawn.api.cards.portrait.delete(card.id)
+        drawing.hold.set()
+        outcome: dict[str, Any] = {}
+
+        def run() -> None:
+            try:
+                outcome["drawn"] = drawn.api.cards.portrait.create(
+                    card.id, drawing_preset="comfyui/klein"
+                )
+            except Refused as e:
+                outcome["refused"] = e
+
+        running = threading.Thread(target=run)
+        running.start()
+        try:
+            assert drawing.queued.wait(10)
+            with pytest.raises(Conflict, match="being drawn already"):
+                drawn.api.cards.portrait.create(card.id, drawing_preset="comfyui/klein")
+            assert drawn.api.cards.portrait.delete(card.id).notice == "Portrait cancelled."
+        finally:
+            running.join(timeout=30)
+            drawing.release()
+        assert str(outcome["refused"]) == "Portrait cancelled."
+        assert drawn.api.cards.get(card.id).pictures == ()
 
 
 class TestFetches:

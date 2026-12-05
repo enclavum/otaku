@@ -14,8 +14,7 @@ from typing import Any
 from otaku.agents.base.job import AgentJob, AgentJobResult
 from otaku.agents.completion import AgentContextMode, AgentStoryCompletionJob
 from otaku.agents.illustrator.prompt import IllustratorStructuredPrompt
-from otaku.integrations import Drawing as DrawingIntegration
-from otaku.integrations import DrawingProgress, DrawingRequest, DrawingResult
+from otaku.integrations import DrawingHub, DrawingProgress, DrawingRequest, DrawingResult
 from otaku.logging import LogLevel
 
 
@@ -50,8 +49,8 @@ class IllustratorPromptJob(IllustratorBaseJob, AgentStoryCompletionJob):
 
 @dataclass(frozen=True, kw_only=True)
 class IllustratorDrawJob(IllustratorBaseJob):
-    """One drawing of `subject`, by the engine named `drawing_engine` of the
-    drawing integration (`drawing_integration`): what is sent to it
+    """One drawing of `subject`, by the preset named `drawing_preset` of
+    the drawing integration (`drawing_integration`): what is sent to it
     (`drawing_request`), its pictures read from the files named
     (`reference_files`, in order), and what the prompt job returned for
     it (`prompt_response`), which the illustration keeps. Told its
@@ -59,8 +58,8 @@ class IllustratorDrawJob(IllustratorBaseJob):
     and model are "" — so a reader's turn never stops it."""
 
     subject: IllustratorSubject
-    drawing_integration: DrawingIntegration
-    drawing_engine: str
+    drawing_integration: DrawingHub
+    drawing_preset: str
     drawing_request: DrawingRequest
     reference_files: tuple[str, ...] = ()
     prompt_response: Mapping[str, Any]

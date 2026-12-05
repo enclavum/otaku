@@ -1,13 +1,12 @@
 """ComfyUI as a drawing engine: a picture drawn by a workflow in
-ComfyUI's API format — one otaku ships, by its name (`workflows/`), or
-the reader's own file — the same code reading both
-(`comfyui.workflow`). Its subsection of integrations.toml,
+ComfyUI's API format, each workflow a preset — those otaku ships, by
+their names (`workflows/`), and the reader's own file — the same code
+reading both (`comfyui.workflow`). Its subsection of integrations.toml,
 `[drawing.comfyui]`, holds the url, a key where ComfyUI sits behind one,
-the workflow, and the model's file where it is to replace the
-workflow's own. While the url is the one the subsection was founded
-with, ComfyUI is looked for on both ports it listens on locally — its
-own and its desktop app's — before every call; a url the reader wrote
-is asked as written.
+and the reader's workflow (`workflow`, a file's path, "" for none).
+While the url is the one the subsection was founded with, ComfyUI is
+looked for on both ports it listens on locally — its own and its desktop
+app's — before every call; a url the reader wrote is asked as written.
 
 One picture is: the references uploaded (`/upload/image`), the workflow
 filled and the reference branches not used pruned, the prompt queued
@@ -21,6 +20,8 @@ an upload's picture by its name, type and size; what ComfyUI is only
 asked to read (the history polled, a probe, a class's inputs, the
 picture fetched) is not."""
 
+from __future__ import annotations
+
 import contextlib
 import hashlib
 import json
@@ -29,6 +30,7 @@ import threading
 import time
 import uuid
 from collections.abc import Callable
+from dataclasses import dataclass
 from importlib.resources import files
 from pathlib import Path
 from typing import Any
@@ -42,7 +44,7 @@ from otaku.integrations.base import (
 )
 from otaku.integrations.drawing.base import (
     DrawingEngine,
-    DrawingFacts,
+    DrawingPresetInfo,
     DrawingProgress,
     DrawingReference,
     DrawingRequest,
@@ -50,8 +52,8 @@ from otaku.integrations.drawing.base import (
     DrawingStoppedError,
 )
 from otaku.integrations.drawing.comfyui.workflow import (
+    Graph,
     Slots,
-    Workflow,
     WorkflowError,
     area_of,
     fill,
@@ -61,7 +63,12 @@ from otaku.integrations.drawing.comfyui.workflow import (
 from otaku.integrations.drawing.websocket import WebSocket, WebSocketError, WebSocketMessage
 from otaku.settings.integrations import IntegrationConfig
 
-SHIPPED_WORKFLOWS = ("klein", "qwen-fp8", "qwen-gguf")  # by name
+# The workflows otaku ships, each a preset by its name, with its label.
+_SHIPPED_WORKFLOWS = {
+    "klein": "Klein 4B",
+    "qwen-fp8": "Qwen Image Edit (fp8)",
+    "qwen-gguf": "Qwen Image Edit (GGUF)",
+}
 _TIMEOUT = 30.0  # the longest one HTTP call is waited on
 _IDLE = 15 * 60.0  # the longest a drawing may go without a word: a big model loads for minutes
 _TICK = 0.5  # how often a wait looks at the stop
@@ -75,73 +82,90 @@ _PROBE_TIMEOUT = 2.0  # a local server answers at once or is not there
 
 
 class ComfyUI(DrawingEngine):
-    """ComfyUI, bound to its subsection: its url, its key, the workflow
-    (`workflow`: a shipped one's name or a file's path) and the model
-    file replacing the workflow's (`model`, "" for its own)."""
+    """ComfyUI, bound to its subsection: its url, its key, and the
+    reader's workflow (`workflow`, a file's path). Its presets are its
+    workflows, each read once as it is bound: the shipped ones, then the
+    reader's, named after its file — taking a shipped one's place where
+    it has that one's name."""
 
     id = "comfyui"
     label = "ComfyUI"
     endpoint = _LOCAL_URLS[0]
-    defaults = {"workflow": "klein", "model": ""}  # noqa: RUF012 — read, never written
+    defaults = {"workflow": ""}  # noqa: RUF012 — read, never written
 
     def __init__(
         self, config: IntegrationConfig, *, integration_sink: IntegrationSink | None = None
     ) -> None:
         super().__init__(config, integration_sink=integration_sink)
         self._at = self.url  # where the call in hand asks: `_server`'s answer
+        self._headers = {"Authorization": f"Bearer {self.api_key}"} if self.api_key else {}
         self._optional: dict[str, frozenset[str]] = {}  # a class's optional inputs, as asked
-        self._workflow: Workflow = {}
-        self._slots: Slots | None = None
-        self._problem = ""
-        try:
-            self._workflow = read_workflow(self.value("workflow"))
-            self._slots = find_slots(self._workflow)
-        except WorkflowError as e:
-            self._problem = f"the workflow {self.value('workflow')!r} cannot be used: {e}"
+        self._workflows = {
+            name: _Workflow.read(name, label) for name, label in _SHIPPED_WORKFLOWS.items()
+        }
+        own = self.value("workflow")
+        # a shipped one's name, as a file of 0.12.0's development wrote it, is offered already
+        if own and own not in _SHIPPED_WORKFLOWS:
+            name = Path(own).expanduser().stem
+            self._workflows[name] = _Workflow.read(own, name)
 
-    def facts(self) -> DrawingFacts:
-        slots = self._slots
-        if slots is None:
-            return DrawingFacts(0, False, False, False, problem=self._problem)
-        return DrawingFacts(
-            references=len(slots.references),
-            can_take_negative_prompt=slots.negative_prompt is not None,
-            can_set_size=bool(slots.sizes),
-            can_set_seed=slots.seed is not None,
+    def presets(self) -> tuple[str, ...]:
+        return tuple(self._workflows)
+
+    def describe(self, preset: str) -> DrawingPresetInfo:
+        workflow = self._workflow(preset)
+        slots = workflow.slots  # none where the workflow cannot be used, which says why
+        return DrawingPresetInfo(
+            label=workflow.label,
+            engine=self.id,
+            engine_label=self.label,
+            references=len(slots.references) if slots is not None else 0,
+            can_take_negative_prompt=slots is not None and slots.negative_prompt is not None,
+            can_set_size=slots is not None and bool(slots.sizes),
+            can_set_seed=slots is not None and slots.seed is not None,
+            issue=workflow.issue,
         )
 
     def draw(
         self,
+        preset: str,
         request: DrawingRequest,
         *,
         cancelled: threading.Event,
         on_progress: Callable[[DrawingProgress], None],
     ) -> DrawingResult:
-        slots = self._slots
+        workflow = self._workflow(preset)
+        graph, slots = workflow.graph, workflow.slots
         if slots is None:
-            raise IntegrationError(self._problem)
+            raise IntegrationError(workflow.issue)
         self._at = self._server()
         sent = request.references[: len(slots.references)]
         client_id = uuid.uuid4().hex
-        socket = self._open_socket(client_id)
+        socket: WebSocket | None = None
+        with contextlib.suppress(WebSocketError):  # none: the history is polled instead
+            socket = WebSocket(
+                f"{self._at}/ws?clientId={client_id}", headers=self._headers, timeout=_TIMEOUT
+            )
         prompt_id = ""
         try:
             names = tuple(self._upload(reference) for reference in sent)
             _stop_if(cancelled)
-            area = area_of(self._workflow, slots)
+            area = area_of(graph, slots)
             flow = fill(
-                self._workflow,
+                graph,
                 slots,
                 positive_prompt=request.positive_prompt,
                 negative_prompt=request.negative_prompt,
                 seed=request.seed,
                 size=request.aspect.size(area) if area else None,
-                model=self.value("model"),
                 references=names,
             )
             unused = slots.references[len(names) :]
             if unused:
-                flow = self._prune(flow, slots, unused)
+                try:
+                    flow = prune(flow, slots, unused, self._is_optional)
+                except WorkflowError as e:
+                    raise IntegrationError(f"the workflow cannot draw this picture: {e}") from e
             prompt_id = self._queue(flow, client_id)
             if socket is not None:
                 self._follow(socket, prompt_id, cancelled, on_progress)
@@ -163,6 +187,14 @@ class ComfyUI(DrawingEngine):
         if not reply.is_success:
             raise IntegrationError(f"ComfyUI answered {reply.status_code}")
 
+    def _workflow(self, name: str) -> _Workflow:
+        """Its workflow named `name`, a preset. Raises IntegrationError for
+        a name none of its presets has."""
+        found = self._workflows.get(name)
+        if found is None:
+            raise IntegrationError(f"ComfyUI has no preset {name!r}")
+        return found
+
     def _server(self) -> str:
         """The url ComfyUI is asked at: the subsection's own; while it keeps
         the default, the first local port a ComfyUI answers on — the
@@ -172,7 +204,15 @@ class ComfyUI(DrawingEngine):
         if self.url != self.endpoint:
             return self.url
         for url in _LOCAL_URLS:
-            if _is_comfyui(url, self._headers()):
+            # ComfyUI's system report, read as ComfyUI writes it
+            try:
+                reply = httpx.get(
+                    f"{url}/system_stats", headers=self._headers, timeout=_PROBE_TIMEOUT
+                )
+                report = reply.json() if reply.is_success else None
+            except (httpx.HTTPError, httpx.InvalidURL, ValueError):
+                continue
+            if isinstance(report, dict) and isinstance(report.get("system"), dict):
                 return url
         raise IntegrationError(
             f"ComfyUI answers at neither {' nor '.join(_LOCAL_URLS)}: start it, "
@@ -180,16 +220,6 @@ class ComfyUI(DrawingEngine):
         )
 
     # ---------- one picture ----------
-
-    def _open_socket(self, client_id: str) -> WebSocket | None:
-        """The websocket ComfyUI reports this client's prompts on; None
-        where it cannot be opened — the history is polled then."""
-        try:
-            return WebSocket(
-                f"{self._at}/ws?clientId={client_id}", headers=self._headers(), timeout=_TIMEOUT
-            )
-        except WebSocketError:
-            return None
 
     def _upload(self, reference: DrawingReference) -> str:
         """The reference uploaded to ComfyUI's input folder, named by its
@@ -209,24 +239,18 @@ class ComfyUI(DrawingEngine):
         subfolder = answer.get("subfolder")
         return f"{subfolder}/{stored}" if isinstance(subfolder, str) and subfolder else stored
 
-    def _prune(self, flow: Workflow, slots: Slots, unused: tuple[str, ...]) -> Workflow:
-        try:
-            return prune(flow, slots, unused, self._is_optional)
-        except WorkflowError as e:
-            raise IntegrationError(f"the workflow cannot draw this picture: {e}") from e
-
     def _is_optional(self, class_type: str, name: str) -> bool:
         """Whether a node of `class_type` takes the input `name` as
         optional — asked of ComfyUI once per class."""
         if class_type not in self._optional:
-            answer = self._get(f"/object_info/{class_type}")
+            answer = _json_of(self._get(f"/object_info/{class_type}"), "describe a node")
             info = answer.get(class_type) if isinstance(answer, dict) else None
             inputs = info.get("input") if isinstance(info, dict) else None
             optional = inputs.get("optional") if isinstance(inputs, dict) else None
             self._optional[class_type] = frozenset(optional or ())
         return name in self._optional[class_type]
 
-    def _queue(self, flow: Workflow, client_id: str) -> str:
+    def _queue(self, flow: Graph, client_id: str) -> str:
         """Queue the prompt; its id. Raises IntegrationError with what
         ComfyUI found wrong where it refused it."""
         body: dict[str, object] = {
@@ -271,9 +295,10 @@ class ComfyUI(DrawingEngine):
                 continue
             heard = time.monotonic()
             if not message.is_text:
-                preview = _preview_of(message)
-                if preview is not None:
-                    on_progress(DrawingProgress(step, total, preview))
+                # a preview: the picture after its event and its format, four bytes each
+                frame = message.data
+                if len(frame) > 8 and int.from_bytes(frame[:4], "big") == _PREVIEW_EVENT:
+                    on_progress(DrawingProgress(step, total, frame[8:]))
                 continue
             event = _event_of(message)
             if event is None or event[1].get("prompt_id") not in (None, prompt_id):
@@ -287,7 +312,12 @@ class ComfyUI(DrawingEngine):
             ):
                 return
             elif kind == "execution_error":
-                raise IntegrationError(_failure(data))
+                # the failing node's class and its first line
+                lines = str(data.get("exception_message", "")).strip().splitlines()
+                node = data.get("node_type") or data.get("node_id") or "a node"
+                raise IntegrationError(
+                    f"ComfyUI failed in {node}: {lines[0] if lines else 'no reason given'}"
+                )
             elif kind == "execution_interrupted":
                 _stop_if(cancelled)
                 raise IntegrationError("ComfyUI interrupted the drawing")
@@ -320,7 +350,7 @@ class ComfyUI(DrawingEngine):
             images = node.get("images") if isinstance(node, dict) else None
             for image in images if isinstance(images, list) else ():
                 if isinstance(image, dict) and isinstance(image.get("filename"), str):
-                    data = self._get_bytes(
+                    reply = self._get(
                         "/view",
                         {
                             "filename": image["filename"],
@@ -328,13 +358,17 @@ class ComfyUI(DrawingEngine):
                             "type": str(image.get("type", "output")),
                         },
                     )
+                    if not reply.is_success or not reply.content:
+                        raise IntegrationError(
+                            f"ComfyUI answered {reply.status_code} for the picture"
+                        )
                     media_type = mimetypes.guess_type(image["filename"])[0] or "image/png"
-                    return data, media_type
+                    return reply.content, media_type
         raise IntegrationError("ComfyUI answered without a picture")
 
     def _history(self, prompt_id: str) -> dict[str, Any] | None:
         """The prompt's entry in ComfyUI's history; None until it has one."""
-        answer = self._get(f"/history/{prompt_id}")
+        answer = _json_of(self._get(f"/history/{prompt_id}"), "answer")
         entry = answer.get(prompt_id) if isinstance(answer, dict) else None
         return entry if isinstance(entry, dict) else None
 
@@ -352,26 +386,16 @@ class ComfyUI(DrawingEngine):
 
     # ---------- HTTP ----------
 
-    def _headers(self) -> dict[str, str]:
-        return {"Authorization": f"Bearer {self.api_key}"} if self.api_key else {}
-
-    def _get(self, path: str) -> object:
+    def _get(self, path: str, params: dict[str, str] | None = None) -> httpx.Response:
+        """GET from ComfyUI — a read, never logged; the response, whatever
+        its status. Raises IntegrationError where ComfyUI cannot be
+        reached."""
         try:
-            reply = httpx.get(f"{self._at}{path}", headers=self._headers(), timeout=_TIMEOUT)
-        except (httpx.HTTPError, httpx.InvalidURL) as e:
-            raise IntegrationError(f"could not reach ComfyUI at {self._at} ({e})") from e
-        return _json_of(reply, "answer")
-
-    def _get_bytes(self, path: str, params: dict[str, str]) -> bytes:
-        try:
-            reply = httpx.get(
-                f"{self._at}{path}", params=params, headers=self._headers(), timeout=_TIMEOUT
+            return httpx.get(
+                f"{self._at}{path}", params=params, headers=self._headers, timeout=_TIMEOUT
             )
         except (httpx.HTTPError, httpx.InvalidURL) as e:
             raise IntegrationError(f"could not reach ComfyUI at {self._at} ({e})") from e
-        if not reply.is_success or not reply.content:
-            raise IntegrationError(f"ComfyUI answered {reply.status_code} for the picture")
-        return reply.content
 
     def _post(
         self,
@@ -409,7 +433,7 @@ class ComfyUI(DrawingEngine):
                     json=body,
                     data=form,
                     files=files,
-                    headers=self._headers(),
+                    headers=self._headers,
                     timeout=_TIMEOUT,
                 )
                 recorder.record_response(
@@ -420,37 +444,41 @@ class ComfyUI(DrawingEngine):
         return reply
 
 
-def read_workflow(name: str) -> Workflow:
-    """The workflow `name` stands for: a shipped one by its name, else a
-    file's path, `~` taken as home. Raises WorkflowError."""
-    if name in SHIPPED_WORKFLOWS:
-        text = (files(__name__) / "workflows" / f"{name}.json").read_text(encoding="utf-8")
-    else:
-        path = Path(name).expanduser()
+@dataclass(frozen=True)
+class _Workflow:
+    """A workflow as ComfyUI holds it, one of its presets: its label, its
+    graph and the slots found in it — none where it cannot be used, and
+    why (`issue`)."""
+
+    label: str
+    graph: Graph
+    slots: Slots | None
+    issue: str = ""
+
+    @classmethod
+    def read(cls, source: str, label: str) -> _Workflow:
+        """The workflow `source` names — a shipped one by its name, else a
+        file's path, `~` taken as home — under `label`; one that cannot be
+        read or drawn with says why (`issue`)."""
         try:
-            text = path.read_text(encoding="utf-8")
-        except FileNotFoundError as e:
-            raise WorkflowError("there is no such file") from e
+            if source in _SHIPPED_WORKFLOWS:
+                shipped = files(__name__) / "workflows" / f"{source}.json"
+                text = shipped.read_text(encoding="utf-8")
+            else:
+                text = Path(source).expanduser().read_text(encoding="utf-8")
+            graph = json.loads(text)
+            slots = find_slots(graph)
+        except FileNotFoundError:
+            why = "there is no such file"
         except (OSError, UnicodeDecodeError) as e:
-            raise WorkflowError(f"it could not be read ({e})") from e
-    try:
-        workflow = json.loads(text)
-    except ValueError as e:
-        raise WorkflowError(f"it is not JSON ({e})") from e
-    if not isinstance(workflow, dict):
-        raise WorkflowError("it is not a ComfyUI workflow in the API format")
-    return {str(node_id): node for node_id, node in workflow.items()}
-
-
-def _is_comfyui(url: str, headers: dict[str, str]) -> bool:
-    """Whether a ComfyUI answers at `url`: its system report, read as
-    ComfyUI writes it."""
-    try:
-        reply = httpx.get(f"{url}/system_stats", headers=headers, timeout=_PROBE_TIMEOUT)
-        report = reply.json() if reply.is_success else None
-    except (httpx.HTTPError, httpx.InvalidURL, ValueError):
-        return False
-    return isinstance(report, dict) and isinstance(report.get("system"), dict)
+            why = f"it could not be read ({e})"
+        except WorkflowError as e:
+            why = str(e)
+        except ValueError as e:
+            why = f"it is not JSON ({e})"
+        else:
+            return cls(label, graph, slots)
+        return cls(label, {}, None, f"the workflow {source!r} cannot be used: {why}")
 
 
 def _stop_if(cancelled: threading.Event) -> None:
@@ -484,14 +512,6 @@ def _event_of(message: WebSocketMessage) -> tuple[str, dict[str, Any]] | None:
     return event["type"], data if isinstance(data, dict) else {}
 
 
-def _preview_of(message: WebSocketMessage) -> bytes | None:
-    """A binary message's picture where it is a preview: after its event
-    and its format, four bytes each."""
-    if len(message.data) <= 8 or int.from_bytes(message.data[:4], "big") != _PREVIEW_EVENT:
-        return None
-    return message.data[8:]
-
-
 def _refusal(answer: dict[str, Any]) -> str:
     """What ComfyUI found wrong with a workflow it refused: each node's
     first error, its details cut before the long list of what it holds."""
@@ -508,11 +528,3 @@ def _refusal(answer: dict[str, Any]) -> str:
         error = answer.get("error")
         found.append(str(error.get("message", "")) if isinstance(error, dict) else str(error))
     return "; ".join(found)
-
-
-def _failure(data: dict[str, Any]) -> str:
-    """What failed in a drawing, as ComfyUI reported it: the node's class
-    and its first line."""
-    message = str(data.get("exception_message", "")).strip().splitlines()
-    node = data.get("node_type") or data.get("node_id") or "a node"
-    return f"ComfyUI failed in {node}: {message[0] if message else 'no reason given'}"

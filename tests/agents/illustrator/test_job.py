@@ -25,7 +25,7 @@ from otaku.agents.illustrator.job import (
     IllustratorStatus,
     IllustratorSubject,
 )
-from otaku.integrations import Drawing, DrawingAspect, DrawingReference, DrawingRequest
+from otaku.integrations import DrawingAspect, DrawingHub, DrawingReference, DrawingRequest
 from otaku.logging import LogLevel
 
 
@@ -148,8 +148,8 @@ def draw_job(
         provider="",
         model="",
         subject=IllustratorSubject(message_id=9),
-        drawing_integration=cast(Drawing, None),
-        drawing_engine="comfyui",
+        drawing_integration=cast(DrawingHub, None),
+        drawing_preset="comfyui/klein",
         drawing_request=request or DrawingRequest(positive_prompt="Mara."),
         reference_files=files,
         prompt_response={},

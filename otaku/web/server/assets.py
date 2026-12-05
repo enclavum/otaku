@@ -29,13 +29,13 @@ MANIFEST = "application/manifest+json"
 WASM = "application/wasm"
 BINARY = "application/octet-stream"
 
-# A local page is never worth a stale byte; the fonts change about once
-# per Plex release and their names change with them.
+# What every answer is sent with but a third-party file: the browser keeps
+# none of the reader's content — no story, no picture — nor the page,
+# which is never worth a stale byte.
 NO_STORE = "no-store, no-cache, must-revalidate, max-age=0"
+# A third-party file the page carries — a typeface, what it vendors — kept
+# a year: its version is in its path, so a new one is a new address.
 IMMUTABLE = "public, max-age=31536000, immutable"
-# A message's picture never changes either, but it sits behind the sign-in:
-# kept by the browser that asked for it, never by a cache between.
-PRIVATE_IMMUTABLE = "private, max-age=31536000, immutable"
 
 # Where the reader's own typefaces are asked for, and what may be one.
 # Under a prefix of its own rather than `/fonts/`, so a name of theirs can

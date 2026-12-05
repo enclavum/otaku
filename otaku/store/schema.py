@@ -68,7 +68,7 @@ CREATE TABLE messages (
     story_id    INTEGER NOT NULL REFERENCES stories(id) ON DELETE CASCADE,
     parent_id   INTEGER,
     role        TEXT NOT NULL CHECK (role IN ('user','assistant','tool')),
-    kind        TEXT NOT NULL DEFAULT 'dialogue' CHECK (kind IN ('dialogue','narration','ooc','card','tool','chapter')),
+    kind        TEXT NOT NULL DEFAULT 'dialogue' CHECK (kind IN ('dialogue','narration','ooc','card','tool','chapter','draw')),
     speaker_id  INTEGER REFERENCES characters(id) ON DELETE SET NULL,  -- extracted automatically
     speaker     BLOB,                    -- extracted automatically; name-at-the-time snapshot
     body        BLOB NOT NULL,           -- exactly what was typed/generated
@@ -272,7 +272,7 @@ class Message:
 
     id: int = 0  # until stored
     role: str  # 'user' | 'assistant' | 'tool'
-    kind: str = "dialogue"  # 'dialogue' | 'narration' | 'ooc' | 'card' | 'tool' | 'chapter'
+    kind: str = "dialogue"  # 'dialogue' | 'narration' | 'ooc', etc.
     speaker_id: int | None = None
     speaker: str | None = None
     body: str

@@ -147,6 +147,8 @@ const _BROWSER_LANGUAGES = {
 };
 // Where the language last picked is kept, as the view is.
 const _LANGUAGE_KEY = "otaku-card-language";
+// Where the drawing preset last picked for a portrait is kept, as the language is.
+const _PRESET_KEY = "otaku-portrait-preset";
 // What each format a card is exported as is, as the menu says it.
 const _EXPORT_LABELS = {
   png: "PNG image · V2 + V3",
@@ -179,6 +181,11 @@ const state = {
   generating: null,
   generatingSince: 0,
   cancelled: false,
+  /* the portrait being drawn from a card's text, while one is: the card,
+     since when (`performance.now()`), and whether the reader gave it up */
+  portrait: null,
+  // the drawing presets, as the card window last read them
+  presets: [],
   // whether the window is asking whether to keep generated text
   asking: false,
   // whether the model in use sees pictures, as the card window last read it
@@ -1551,7 +1558,11 @@ async function openCard(popup, cardId, { tab = "card", storyId = null, naming = 
      tab — pictures, fields, the stories it is in — and its Journals tab,
      a story's entries at a time. `naming`, its name open in its editor,
      selected whole: a card just made, to be named. */
-  const [card, app] = await Promise.all([api.cards.get(cardId), api.app.get()]);
+  const [card, app, presets] = await Promise.all([
+    api.cards.get(cardId),
+    api.app.get(),
+    api.integrations.drawingPresets.list(),
+  ]);
   if (card.refused) {
     if (popup.open) report(card.notice);
     return card;
@@ -1571,6 +1582,7 @@ async function openCard(popup, cardId, { tab = "card", storyId = null, naming = 
   if (state.generations?.cardId !== card.id) state.generations = null;
   state.shown = card.id;
   state.canSee = app.model?.capabilities?.vision === true;
+  state.presets = presets;
   if (opening) {
     asksBeforeClosing(sheet, () => mayCloseCard(popup));
     sheet.addEventListener(
@@ -1578,6 +1590,8 @@ async function openCard(popup, cardId, { tab = "card", storyId = null, naming = 
       () => {
         // a generation still running is given up with its window
         if (state.generating !== null) api.cards.generation.delete(state.generating).catch(() => {});
+        // and so is a portrait being drawn
+        if (state.portrait !== null) api.cards.portrait.delete(state.portrait.cardId).catch(() => {});
         state.shown = null;
         state.generations = null;
       },
@@ -2148,12 +2162,14 @@ function generatedFields(card) {
 function pictures(popup, card) {
   /* The card's pictures: the one shown large, the strip under it — a
      thumb picks, a thumb dragged reorders, the first is the main one —
-     and the two ways in: + to upload, images dropped. Built once for the
+     and the two ways in: + to upload, images dropped — and Generate from
+     card under them, where there is a drawing preset. Built once for the
      pictures the card holds — a write that changes them draws the card
      again — the one shown slid across for the next (`slideIn`). */
   const box = element("div", "otk-pics");
   // what it was built for, so a redraw of the same card can keep it
   box._card = card;
+  if (state.portrait?.cardId === card.id) box.dataset.busy = "";
   const count = card.pictures.length;
   let at = 0;
   const main = element("div", "otk-pics__main");
@@ -2204,7 +2220,10 @@ function pictures(popup, card) {
     show(0);
   }
   const strip = element("div", "otk-pics__thumbs");
-  strip.append(...thumbs, add);
+  // the new portrait's place while it is drawn, shown by the box's `data-busy`
+  const pending = span("otk-pics__thumb otk-pics__pending");
+  pending.setAttribute("aria-label", "Drawing a picture");
+  strip.append(...thumbs, pending, add);
   reorderable(strip, thumbs, _THUMB, (order) =>
     reopenAfter(
       popup,
@@ -2218,7 +2237,110 @@ function pictures(popup, card) {
     strip,
     span("otk-pics__hint", "drop images here, or + to upload · drag to reorder"),
   );
+  if (state.presets.length) box.append(portraitRow(popup, card));
   return box;
+}
+
+// ---------- a portrait drawn from the card's text ----------
+
+function portraitRow(popup, card) {
+  /* Generate from card, split: its main part draws a portrait from the
+     card's text with the drawing preset in force, off — why, over the
+     row — where that preset cannot draw; its arrow opens the menu of
+     presets, and a pick draws at once and is the preset from then on.
+     While it draws, the box is busy: the main part is Cancel, its size
+     kept, the arrow takes nothing, and the time runs beside it. */
+  const preset = readPreset();
+  const busy = state.portrait?.cardId === card.id;
+  const row = element("div", "otk-pics__genrow");
+  row.title = preset.issue;
+  const go = actionButton("", {
+    kind: "otk-swap",
+    off: !busy && Boolean(preset.issue),
+    onclick: guard(() =>
+      state.portrait?.cardId === card.id ? cancelPortrait(card) : drawPortrait(popup, card, preset.name),
+    ),
+  });
+  go.replaceChildren(span("otk-swap__idle", "Generate from card"), span("otk-swap__busy", "Cancel"));
+  const menu = choiceMenu("Draw with", (picked) => {
+    keep(_PRESET_KEY, picked);
+    split._closeMenu();
+    guard(() => drawPortrait(popup, card, picked))();
+  });
+  menu.classList.add("otk-langs--wide", "otk-langs--names");
+  for (const each of state.presets) {
+    menu._add(each.name, each.label, each.name === preset.name);
+    menu.lastElementChild.title = each.issue;
+  }
+  const split = splitButton(go, menu, { label: "Drawing preset" });
+  split.dataset.preset = preset.name;
+  const time = span("otk-gen__elapsed", busy ? elapsed(state.portrait.since) : "0:00");
+  time.setAttribute("aria-live", "polite");
+  row.append(split, time);
+  return row;
+}
+
+function readPreset() {
+  /* The drawing preset in force: the last picked, kept in this browser,
+     while it is still one; else the first that can draw, else the first. */
+  let kept = null;
+  try {
+    kept = localStorage.getItem(_PRESET_KEY);
+  } catch {
+    // nothing kept: the presets decide
+  }
+  return (
+    state.presets.find((each) => each.name === kept) ??
+    state.presets.find((each) => !each.issue) ??
+    state.presets[0]
+  );
+}
+
+function drawPortraitRow(popup, card) {
+  // The row alone drawn again where it stands, the box busy while a
+  // portrait is being drawn for the card: the rest of the window as it was.
+  const box = $(".otk-pics", sheetOf("card"));
+  if (!box) return;
+  if (state.portrait?.cardId === card.id) box.dataset.busy = "";
+  else delete box.dataset.busy;
+  $(".otk-pics__genrow", box)?.replaceWith(portraitRow(popup, card));
+}
+
+async function drawPortrait(popup, card, preset) {
+  /* A portrait drawn for the card from its text by `preset`, the box busy
+     meanwhile, its time running: added to the card's portraits, the
+     library and the card drawn again, where the window still shows it. */
+  const run = { cardId: card.id, since: performance.now(), cancelled: false };
+  state.portrait = run;
+  drawPortraitRow(popup, card);
+  const clock = setInterval(() => {
+    const time = state.shown === card.id && $(".otk-pics__genrow > .otk-gen__elapsed", sheetOf("card"));
+    if (time) time.textContent = elapsed(run.since);
+  }, _CLOCK_MS);
+  let answer;
+  try {
+    answer = await api.cards.portrait.create(card.id, { drawing_preset: preset });
+  } finally {
+    clearInterval(clock);
+    state.portrait = null;
+  }
+  if (!answer.refused) {
+    await redraw(popup, answer);
+    if (state.shown === card.id) await openCard(popup, card.id);
+    return;
+  }
+  if (state.shown !== card.id) return;
+  drawPortraitRow(popup, card);
+  if (run.cancelled) return; // the cancel said what happened
+  footnote(sheetOf("card"), answer.notice, true);
+}
+
+async function cancelPortrait(card) {
+  /* The portrait given up — nothing added — the sentence said in the
+     card's foot; the run's own answer, its refusal, then said nowhere. */
+  if (state.portrait) state.portrait.cancelled = true;
+  const answer = await api.cards.portrait.delete(card.id);
+  footnote(sheetOf("card"), answer.notice, Boolean(answer.refused));
 }
 
 /** Items put in order by dragging one among the others — a card's

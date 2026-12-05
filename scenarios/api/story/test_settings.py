@@ -539,9 +539,23 @@ class TestSettingsRefused:
         for model in ("test-model", "nowhere/test-model"):
             with pytest.raises(Refused):
                 app.api.stories.settings.update(story, "supervisor", values={"model": model})
+        # A drawing preset there is none of — an engine's bare name included.
+        for preset in ("nope", "comfyui", "comfyui/nope"):
+            with pytest.raises(Refused, match="is not a drawing preset"):
+                app.api.stories.settings.update(
+                    story, "illustrator", values={"drawing_preset": preset}
+                )
         # Nothing was written by a refusal.
         assert not any(each.enabled for each in switches(app))
         assert value_of(setting(app, "supervisor"), "model") == ""
+        assert value_of(setting(app, "illustrator"), "drawing_preset") == ""
+
+    def test_the_illustrator_draws_by_one_of_the_presets(self, app: App) -> None:
+        story = app.ensure_story()
+        app.api.stories.settings.update(
+            story, "illustrator", values={"drawing_preset": " comfyui/qwen-fp8 "}
+        )
+        assert value_of(setting(app, "illustrator"), "drawing_preset") == "comfyui/qwen-fp8"
 
     def test_a_value_a_setting_does_not_declare_is_a_callers_mistake(self, app: App) -> None:
         # A frontend draws the values each setting declares, and no other:

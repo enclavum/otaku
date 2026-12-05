@@ -15,6 +15,7 @@ import time
 import tomllib
 import urllib.error
 import urllib.request
+from collections.abc import Callable
 from http.client import HTTPConnection
 from pathlib import Path
 from typing import Any
@@ -31,6 +32,7 @@ from otaku.settings import models as models_file
 from otaku.store.files import FileType
 from otaku.store.schema import Message
 from scenarios.support import server as scripted
+from scenarios.support.drawing import PREVIEW, DrawingServer
 from scenarios.support.harness import MODEL, set_config, set_config_provider
 from scenarios.support.server import ModelServer
 from scenarios.web.conftest import Page, serving
@@ -1545,22 +1547,19 @@ class TestPictures:
         body = json.dumps({"line": "look", "files": [{"name": "x", "data": "@@@"}]}).encode()
         assert page.status(f"/api/stories/{story}/messages", method="POST", data=body) == 400
 
-    def test_a_stored_picture_and_its_thumbnail_are_kept_by_this_browser_alone(
-        self, page: Page
-    ) -> None:
-        # A file never changes once written, so the browser keeps it — but
-        # it sits behind the sign-in, so no cache between may.
+    def test_a_stored_picture_and_its_thumbnail_are_kept_by_no_browser(self, page: Page) -> None:
+        # The reader's content is never cached: a story's picture is never
+        # left in a browser's cache, whatever the store's encryption.
         name = page.store.files.add_picture(
             FileType.STORY, 1, CAT.read_bytes(), "image/jpeg", thumb=b"thumb"
         )
         status, headers, body = _fetch(page, f"/api/pictures/{name}")
         assert (status, body) == (200, CAT.read_bytes())
         assert headers["Content-Type"] == "image/jpeg"
-        assert "immutable" in headers["Cache-Control"]
-        assert "private" in headers["Cache-Control"] and "public" not in headers["Cache-Control"]
+        assert "no-store" in headers["Cache-Control"]
         status, headers, body = _fetch(page, f"/api/pictures/{name}/thumbnail")
         assert (status, headers["Content-Type"], body) == (200, "image/jpeg", b"thumb")
-        assert "private" in headers["Cache-Control"]
+        assert "no-store" in headers["Cache-Control"]
 
     def test_a_name_nothing_is_stored_under_is_404(self, page: Page) -> None:
         assert page.status("/api/pictures/pic-0001-20260101-deadbeef.jpg") == 404
@@ -1764,6 +1763,79 @@ class TestCardGenerationOverTheWire:
                 writing.join(timeout=30)
             assert answered["generation"][0] == 409
             assert page.get(f"/api/cards/{card}")["description"] == ""
+
+
+class TestDrawingOverTheWire:
+    """The drawing presets listed; the illustrator asked over the wire —
+    answered at once with where it is polled, its picture so far served
+    and never kept — and a card's portrait drawn off the app's thread, so
+    nothing waits behind it, and given up."""
+
+    def test_the_presets_are_listed_each_with_its_engine(self, page: Page) -> None:
+        items = page.get("/api/integrations/drawing-presets")["items"]
+        assert [each["name"] for each in items] == [
+            "comfyui/klein",
+            "comfyui/qwen-fp8",
+            "comfyui/qwen-gguf",
+        ]
+        assert items[0] == {
+            "name": "comfyui/klein",
+            "label": "Klein 4B",
+            "engine": "comfyui",
+            "engine_label": "ComfyUI",
+            "issue": "",
+        }
+
+    def test_the_illustrator_says_where_it_is_polled_and_its_preview_is_never_kept(
+        self, server: ModelServer, drawing: DrawingServer, tmp_path: Path
+    ) -> None:
+        server.script = _answering_the_illustrator
+        drawing.pause.set()
+        with serving(server, tmp_path, prepare=_drawing_by(drawing)) as page:
+            story = page.made()
+            page.patch(f"/api/stories/{story}/settings/supervisor", {"enabled": False})
+            page.play("I climb the stairs.")
+            reply = page.messages()[-1]["id"]
+            path = f"/api/stories/{story}/illustrator"
+            status, headers, answer = page.answer("POST", path, {"message_id": reply})
+            assert (status, headers["location"]) == (202, path)
+            assert answer["value"]["status"] == "running"
+            _waited(lambda: page.get(path)["can_preview"])
+            status, served, data = _fetch(page, f"{path}/preview")
+            assert (status, data) == (200, PREVIEW)
+            assert "no-store" in served["Cache-Control"]
+            drawing.resume()
+            _waited(lambda: page.get(path)["status"] == "done")
+            (shown,) = page.messages()[-1]["illustrations"]
+            assert shown["selected"] and shown["message_id"] == reply
+
+    def test_a_portrait_holds_up_nothing_and_its_cancel_cuts_it(
+        self, server: ModelServer, drawing: DrawingServer, tmp_path: Path
+    ) -> None:
+        drawing.hold.set()
+        with serving(server, tmp_path, prepare=_drawing_by(drawing)) as page:
+            card = _bare_card(page)
+            page.patch(f"/api/cards/{card}", {"description": "A grey cat on a sill."})
+            path = f"/api/cards/{card}/portrait"
+            assert page.status(path, method="POST") == 400  # no preset named
+            answered: dict[str, Any] = {}
+            drawing_it = threading.Thread(
+                target=lambda: answered.update(
+                    portrait=page.answer("POST", path, {"drawing_preset": "comfyui/klein"})
+                )
+            )
+            drawing_it.start()
+            try:
+                assert drawing.queued.wait(10)
+                started = time.monotonic()
+                assert page.patch("/api/app", {"models": {"extraction": None}})["notice"]
+                assert page.delete(path)["notice"] == "Portrait cancelled."
+                assert time.monotonic() - started < 1.0
+            finally:
+                drawing_it.join(timeout=30)
+                drawing.release()
+            assert answered["portrait"][0] == 409
+            assert len(page.get(f"/api/cards/{card}")["pictures"]) == 1  # its own alone
 
 
 class TestTheNovelOverTheWire:
@@ -1973,6 +2045,34 @@ def _bare_card(page: Page) -> int:
         "name": "New card",
     }
     return int(page.post("/api/cards", body)["value"]["card"]["id"])
+
+
+def _drawing_by(drawing: DrawingServer) -> Callable[[Path], None]:
+    """What a home folder holds to draw by the scripted ComfyUI."""
+
+    def prepare(root: Path) -> None:
+        Paths.resolve(root).integrations_file.write_text(
+            f'[drawing.comfyui]\nurl = "{drawing.url}"\napi_key = ""\n', encoding="utf-8"
+        )
+
+    return prepare
+
+
+def _answering_the_illustrator(body: dict[str, Any]) -> str:
+    """The illustrator's prompt job — told apart by the role its shipped
+    prompts give the model — answered with what to draw; anything else as
+    the script answers it."""
+    messages = body.get("messages") or []
+    if any("the story's illustrator" in scripted.content_text(each) for each in messages):
+        return json.dumps({"caption": "The stairs", "prompt": "Mara.", "characters": []})
+    return scripted.default_script(body)
+
+
+def _waited(condition: Callable[[], object], timeout: float = 30.0) -> None:
+    deadline = time.monotonic() + timeout
+    while not condition():
+        assert time.monotonic() < deadline, "it never got there"
+        time.sleep(0.1)
 
 
 def _has_pictures(body: dict[str, Any]) -> bool:

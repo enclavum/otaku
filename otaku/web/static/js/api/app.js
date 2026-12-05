@@ -74,12 +74,16 @@ export const models = {
 
 // ---------- integrations ----------
 
-/* The integrations: the sites a card is fetched from by a link; web
+/* The integrations: the sites a card is fetched from by a link; the
+   presets a picture is drawn by, each with why it cannot draw; web
    search — whether it holds a key, and its key saved ("" forgets it) — and
    a support request sent to otaku's author. */
 export const integrations = {
   cards: {
     list: () => get("/api/integrations/cards").then(items),
+  },
+  drawingPresets: {
+    list: () => get("/api/integrations/drawing-presets").then(items),
   },
   webSearch: {
     get: () => get("/api/integrations/web-search"),
@@ -103,7 +107,7 @@ export const history = {
 
 /* The stored pictures, a message's and a card's alike: where each is
    served, and its thumbnail, by the name its row carries — an address, not
-   a request: an `img` asks for it, and the answer is immutable. */
+   a request: an `img` asks for it. */
 export const pictures = {
   url: (name) => `/api/pictures/${segment(name)}`,
   thumbnail: { url: (name) => `/api/pictures/${segment(name)}/thumbnail` },

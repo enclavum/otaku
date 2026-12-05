@@ -81,10 +81,13 @@ updates this file in the same commit.
 ## The illustrations
 
 - An engine draws a picture for a request; what it hands back is a
-  drawing. The drawing integration asks the engine a story chose, by
-  its name.
+  drawing. A preset is a way an engine draws, which the engine offers
+  and understands as it needs — ComfyUI's are its workflows — named by
+  the engine and its own name for it (`comfyui/klein`) and chosen by
+  that name: a story's, or a card portrait's. The configuration holds
+  engines alone.
 - The illustrator's prompt job returns a structured prompt: the picture
-  in words, its caption and shape, and who is in frame.
+  in words, its caption, and who is in frame.
   The drawing made of it is sent as a drawing request: a positive and a
   negative prompt, a seed, a shape, and the reference pictures sent
   along.
@@ -95,6 +98,10 @@ updates this file in the same commit.
 - A redraw sends the drawing request again with a new seed, and adds an
   illustration of the same subject. One of a subject's illustrations is
   selected: the one it shows.
+- The page sets a message's selected illustration after its reply as a
+  plate, as a book sets one; the terminal shows none.
+- A `/draw` line is a picture asked in the reader's own words: a message
+  no model reads, its illustration drawn without a prompt job.
 - Every request an integration sends, and the response to it, goes to
   the integrations log, beside the models' request log.
 

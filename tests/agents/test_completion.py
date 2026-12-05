@@ -3,7 +3,8 @@ from, tested from the module's contract.
 
 The story's rows are composed as a request composes them
 (`compose_messages`): a tool's call and result left out — the story, not
-how a tool was asked — and a card's row too, its character in the cast.
+how a tool was asked — a card's row too, its character in the cast, and
+a /draw line, which no model reads.
 A prompt is its template cut at its split marks (`split_prompt`): each
 text between them injected as the reader's and filed as the agent's, the
 messages a mark names placed there as turns of their own — the first
@@ -30,13 +31,14 @@ class TestComposeMessages:
         ]
         assert all(p.metadata.provenance is Provenance.MESSAGE for p in pieces)
 
-    def test_a_tools_row_and_a_cards_row_are_left_out(self) -> None:
+    def test_a_tools_row_a_cards_row_and_a_draw_line_are_left_out(self) -> None:
         pieces = compose_messages(
             [
                 Message(id=1, role="user", kind="card", body="/card mara.json"),
                 Message(id=2, role="user", body="I knock."),
                 Message(id=3, role="tool", kind="tool", body="the result"),
                 Message(id=4, role="assistant", body="A door."),
+                Message(id=5, role="user", kind="draw", body="/draw the door"),
             ]
         )
         assert [p.metadata.message_id for p in pieces] == [2, 4]

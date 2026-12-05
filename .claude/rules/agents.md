@@ -44,7 +44,8 @@ back so by the runner after a user call — and releasing that agent's
 alone once its time is up — the user gone idle, a review's
 delay over (whoever defers a job releases it); its direct agent calls, a service asking an agent to act now
 — a forced extraction pass, a forced review, the author's answer to a
-review's question, a picture asked for, drawn again or stopped; and its
+review's question, a picture asked for, drawn again, drawn from a
+`/draw` line, or stopped; and its
 agent hooks, what follows a job's end, one agent triggering another, as
 a pass triggers the warm-up, or one agent's job its next, as the
 illustrator's prompt job its drawing. Every job it submits has its
@@ -77,7 +78,10 @@ that no longer fits reads short instead, as a review does. Its answer is
 held to the structured prompt's schema,
 `agents/illustrator/format/schema.json`, every key required by code
 (`prompt.build_response_schema`), an answer beside it (`example.jsonc`)
-that changes with it.
+that changes with it. The page alone reaches the illustrator
+(`api.stories.illustrator`, `api.stories.illustrations`, a message's
+`illustrations`, `Story.can_illustrate`), drawing a message's picture as
+a plate (`js/play/plates.js`); the terminal has no door to it.
 
 The warm-up has ONE rule (`AgentOrchestrator._warm_up_decision`): the
 story's next request, as a turn would send it, is warmed where it first

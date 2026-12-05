@@ -1,6 +1,7 @@
 """Drawing, whatever the engine: an engine that draws (`DrawingEngine`),
-bound to its subsection of the drawing section; what it can take
-(`DrawingFacts`); what it is asked for a picture — its positive and
+bound to its subsection of the drawing section, and the presets it
+offers, each a way it draws — what one is and what it can take
+(`DrawingPresetInfo`); what it is asked for a picture — its positive and
 negative prompts, a shape (`DrawingAspect`), a seed and the pictures sent
 along (`DrawingReference`) — as one request (`DrawingRequest`); what it
 reports while it draws (`DrawingProgress`); and how a drawing ends: with
@@ -20,19 +21,25 @@ from typing import ClassVar
 from otaku.integrations.base import IntegrationError, IntegrationSink
 from otaku.settings.integrations import IntegrationConfig
 
-_SIZE_STEP = 64  # every engine's latent takes a multiple of this
-_LONG_SIDE_RATIO = 4 / 3  # a portrait's height to its width, a landscape's width to its height
+# Every side a multiple of this: the latents of the engines otaku drives
+# take one (Flux 2's 16; Qwen's 8, read in 2x2 patches).
+_SIZE_STEP = 16
+# Each shape's width to its height, exact: a landscape's 16:9, the ratio
+# the page sets a scene's picture in; a portrait's 3:4, upright.
+_RATIOS = {"square": (1, 1), "landscape": (16, 9), "portrait": (3, 4)}
 
 
 class DrawingEngine:
     """One engine, declared by its class — its `id` (its subsection's
-    name, and the word a story chooses it by), its `label`, its fixed
+    name, and the first part of its presets'), its `label`, its fixed
     `endpoint` and the values its subsection is founded with
     (`defaults`) — and bound, as an instance, to its subsection: the
     `url` in force, the `api_key` and the `values` — and to the log its
     requests are written to (`integration_sink`), under its integration
-    and its own `id`. What it takes (`facts`), a picture for a request
-    (`draw`), and the memory it holds given back (`release`)."""
+    and its own `id`. The presets it offers, each a way it draws as it
+    understands one (`presets`); what a preset is and takes
+    (`describe`), a picture drawn by one (`draw`), and the memory it
+    holds given back (`release`)."""
 
     id: ClassVar[str] = ""
     label: ClassVar[str] = ""
@@ -59,22 +66,31 @@ class DrawingEngine:
         else ""."""
         return self.values.get(name, self.defaults.get(name, "")).strip()
 
-    def facts(self) -> DrawingFacts:
-        """What the engine takes as bound — read from its settings and
-        files, never from the service."""
+    def presets(self) -> tuple[str, ...]:
+        """Its presets by its own names for them (`klein`), in the order a
+        frontend offers them — read from its settings and files, never
+        from the service."""
+        raise NotImplementedError
+
+    def describe(self, preset: str) -> DrawingPresetInfo:
+        """What its preset named `preset` is and takes as bound — read
+        from its settings and files, never from the service. Raises
+        IntegrationError for a name none of its presets has."""
         raise NotImplementedError
 
     def draw(
         self,
+        preset: str,
         request: DrawingRequest,
         *,
         cancelled: threading.Event,
         on_progress: Callable[[DrawingProgress], None],
     ) -> DrawingResult:
-        """The picture `request` asks for, `on_progress` told as it goes.
-        Raises DrawingStoppedError once `cancelled` is set, the engine
-        told to stop where it can be; IntegrationError where it could not
-        draw."""
+        """The picture `request` asks for, drawn by its preset named
+        `preset`, `on_progress` told as it goes. Raises
+        DrawingStoppedError once `cancelled` is set, the engine told to
+        stop where it can be; IntegrationError for a name none of its
+        presets has, and where it could not draw."""
         raise NotImplementedError
 
     def release(self) -> None:
@@ -84,17 +100,22 @@ class DrawingEngine:
 
 
 @dataclass(frozen=True)
-class DrawingFacts:
-    """What an engine takes, as bound: how many reference pictures
-    (`references`, 0 for none), and whether it takes a negative prompt,
-    a size and a seed — what it lacks is warned about, never refused —
-    and why it cannot draw at all (`problem`, "" where it can)."""
+class DrawingPresetInfo:
+    """A preset as bound: what to call it (`label`), the engine it draws
+    on by its id and what to call that (`engine`, `engine_label`); what
+    it takes — how many reference pictures (`references`, 0 for none),
+    and whether a negative prompt, a size and a seed, what it lacks
+    warned about, never refused — and why it cannot draw at all
+    (`issue`, "" where it can)."""
 
+    label: str
+    engine: str
+    engine_label: str
     references: int
     can_take_negative_prompt: bool
     can_set_size: bool
     can_set_seed: bool
-    problem: str = ""
+    issue: str = ""
 
 
 class DrawingAspect(enum.Enum):
@@ -106,14 +127,16 @@ class DrawingAspect(enum.Enum):
     LANDSCAPE = "landscape"
 
     def size(self, area: int) -> tuple[int, int]:
-        """The width and height of this shape at about `area` pixels, each
-        a multiple of 64 — the long side four thirds of the short."""
-        if self is DrawingAspect.SQUARE:
-            side = _round_to_step(math.sqrt(area))
-            return side, side
-        short = _round_to_step(math.sqrt(area / _LONG_SIDE_RATIO))
-        long = _round_to_step(math.sqrt(area * _LONG_SIDE_RATIO))
-        return (short, long) if self is DrawingAspect.PORTRAIT else (long, short)
+        """The width and height of this shape nearest `area` pixels, in its
+        exact ratio, each side a multiple of 16 — at a megapixel, a
+        landscape 1280x720, a portrait 864x1152, a square 1024x1024."""
+        width, height = _RATIOS[self.value]
+        # the smallest size of the ratio whose sides are both multiples
+        unit = math.lcm(
+            _SIZE_STEP // math.gcd(_SIZE_STEP, width), _SIZE_STEP // math.gcd(_SIZE_STEP, height)
+        )
+        times = max(1, round(math.sqrt(area / (width * height)) / unit))
+        return width * unit * times, height * unit * times
 
 
 @dataclass(frozen=True)
@@ -161,8 +184,3 @@ class DrawingResult:
 
 class DrawingStoppedError(IntegrationError):
     """The drawing was stopped by its asker before it ended."""
-
-
-def _round_to_step(length: float) -> int:
-    """`length` to the nearest multiple of 64, at least 64."""
-    return max(_SIZE_STEP, round(length / _SIZE_STEP) * _SIZE_STEP)
