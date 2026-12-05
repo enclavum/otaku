@@ -735,10 +735,8 @@ class MessagesOps:
         return int(row[0]) if row else None
 
     def get_parent(self, message_id: int) -> int | None:
-        """One message's parent in the tree. No feature reads this — it is
-        the door the SUITE observes the sibling promise through ("nothing
-        is deleted; undone turns stay in the tree"), which no other
-        public surface can show."""
+        """One message's parent in the tree — None for a first message, and
+        for an id the tree does not hold."""
         row = self._db.conn.execute(
             "SELECT parent_id FROM messages WHERE id = ?", (message_id,)
         ).fetchone()

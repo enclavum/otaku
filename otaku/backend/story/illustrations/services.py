@@ -21,18 +21,30 @@ from otaku.agents.illustrator.job import (
 )
 from otaku.agents.runner import ILLUSTRATOR
 from otaku.backend.app.core.services import App
-from otaku.backend.errors import NO_SUCH_MESSAGE, NO_SUCH_STORY, Conflict, Invalid, NotFound
+from otaku.backend.errors import (
+    NO_MODEL_HINT,
+    NO_SUCH_MESSAGE,
+    NO_SUCH_STORY,
+    Conflict,
+    Invalid,
+    NotFound,
+)
 from otaku.backend.story.agents.illustrator import choose_drawing_preset, find_drawing_issue
 from otaku.backend.story.agents.orchestrator import AgentOrchestrator
 from otaku.backend.story.settings.services import settings_of
 from otaku.integrations import DrawingProgress
+from otaku.settings.state import ModelRole
 from otaku.store.schema import Illustration, Message
 
 NO_SUCH_ILLUSTRATION = "No such illustration in this story."
 _OFF = "The illustrator is off for this story."
-_CANNOT_RUN = (
-    "The illustrator cannot picture this message: there is no model, or the story does not fit."
+_DOES_NOT_FIT = (
+    "The story does not fit the model's context, even summarized, "
+    "so the illustrator cannot read it."
 )
+# A redraw built of nothing once it was checked: the illustration or the
+# engine gone meanwhile.
+_CANNOT_REDRAW = "The illustrator cannot draw this picture again."
 _NOT_AT_WORK = "The illustrator is not at work on this story."
 _NOTHING_DRAWN = "Nothing is drawn: the story's drawing engine cannot draw."
 # What a run says once it ends, by how it ended; a failure says why.
@@ -52,12 +64,15 @@ _REPORTS = {
 class IllustratorWork:
     """The story's illustrator at work, or the work it last did: how it
     stands (`status`), the message it pictures, whether it is writing
-    what to draw or drawing it (`is_drawing`), and how far the drawing
-    is — None before it reports, and once it is over."""
+    what to draw or drawing it (`is_drawing`), what the picture shows in
+    a few words once the prompt job wrote it (`caption`, "" before, and
+    for a `/draw` line's), and how far the drawing is — None before it
+    reports, and once it is over."""
 
     status: AgentJobStatus
     message_id: int
     is_drawing: bool
+    caption: str
     progress: DrawingProgress | None
 
 
@@ -66,9 +81,9 @@ class IllustratorWork:
 
 def can_illustrate(app: App, story_id: int, newest: Message | None) -> bool:
     """Whether the story's newest message — `newest`, the head — can be
-    pictured: a reply, the story's illustrator on, and the engine it draws
-    by able to draw."""
-    if newest is None or newest.role != "assistant":
+    pictured: a reply, the story's illustrator on, a model in use to write
+    what to draw, and the engine it draws by able to draw."""
+    if newest is None or newest.role != "assistant" or app._model(ModelRole.WRITING) is None:
         return False
     settings = settings_of(app, story_id)
     return settings.illustrator.enabled and choose_drawing_preset(app, settings) is not None
@@ -94,17 +109,21 @@ def illustrate(app: App, story_id: int, message_id: int) -> tuple[IllustratorWor
     now — what is at work stopped first (`AgentOrchestrator.illustrate`) —
     the work as it stands, and the sentence, naming the message by its
     number along the chain. Raises NotFound for a story that is not there
-    and a message not on its chain, Conflict where the story's illustrator
-    is off or cannot run there."""
+    and a message not on its chain; Conflict where the story's illustrator
+    is off or its engine cannot draw, where no model is in use to write
+    what to draw, and where the story does not fit that model's context
+    even summarized."""
     if not app._store.stories.exists(story_id):
         raise NotFound(NO_SUCH_STORY)
     chain = app._store.stories.get_messages_ids(story_id)
     if message_id not in chain:
         raise NotFound(NO_SUCH_MESSAGE)
     validate_illustrator(app, story_id)
+    if app._model(ModelRole.WRITING) is None:
+        raise Conflict(NO_MODEL_HINT)
     future = AgentOrchestrator(app).illustrate(story_id, message_id)
     if future is None:
-        raise Conflict(_CANNOT_RUN)
+        raise Conflict(_DOES_NOT_FIT)
     number = chain.index(message_id) + 1
     return _read_work(app, future), f"The illustrator is picturing message {number}…"
 
@@ -144,23 +163,30 @@ def stop_illustrator(app: App, story_id: int) -> str:
 def _read_work(app: App, future: AgentJobFuture) -> IllustratorWork:
     """The work of `future`, the story's newest illustrator job: a prompt
     job that wrote what to draw reads as running, the drawing following
-    it — but where the story's engine can draw it no more."""
+    it — but where the story's engine can draw it no more — its caption
+    known from then on."""
     job = future.job
     status = status_of(future, _report)
     if isinstance(job, IllustratorDrawJob):
         message_id = job.subject.message_id or 0
+        caption = str(job.prompt_response.get("caption", ""))
         progress = AgentOrchestrator(app).drawing_progress(job.story_id)
-        return IllustratorWork(status, message_id, True, progress if not future.done() else None)
+        return IllustratorWork(
+            status, message_id, True, caption, progress if not future.done() else None
+        )
     assert isinstance(job, IllustratorPromptJob)  # the agent's two kinds of job
+    caption = ""
     if future.done():
         result = future.result()
         assert isinstance(result, IllustratorResult)
         if result.status is IllustratorStatus.WRITTEN:
+            if result.structured_prompt is not None:
+                caption = result.structured_prompt.caption
             if choose_drawing_preset(app, settings_of(app, job.story_id)) is not None:
                 status = AgentJobStatus(AgentJobState.RUNNING, None)
             else:
                 status = AgentJobStatus(AgentJobState.FAILED, _NOTHING_DRAWN)
-    return IllustratorWork(status, job.message_id, False, None)
+    return IllustratorWork(status, job.message_id, False, caption, None)
 
 
 def _report(result: IllustratorResult) -> str:
@@ -201,7 +227,7 @@ def redraw(
     validate_illustrator(app, story_id)
     future = AgentOrchestrator(app).redraw(story_id, illustration_id, prompt)
     if future is None:
-        raise Conflict(_CANNOT_RUN)
+        raise Conflict(_CANNOT_REDRAW)
     return _read_work(app, future), "The illustrator is drawing the picture again…"
 
 

@@ -1,8 +1,8 @@
-"""Drawing (`integrations.Drawing`) against a ComfyUI on this machine — at
-either port it listens on locally — skipping where none answers: the
-shipped workflow draws a picture of the shape asked, a reference sent
-along, its progress told; and a drawing stopped midway is stopped,
-ComfyUI told."""
+"""The drawing hub (`integrations.DrawingHub`) against a ComfyUI on this
+machine — at either port it listens on locally — skipping where none
+answers: a shipped workflow's preset draws a picture of the shape asked,
+at its exact size, a reference sent along, its progress told; and a
+drawing stopped midway is stopped, ComfyUI told."""
 
 import struct
 import threading
@@ -12,8 +12,8 @@ import httpx
 import pytest
 
 from otaku.integrations import (
-    Drawing,
     DrawingAspect,
+    DrawingHub,
     DrawingProgress,
     DrawingReference,
     DrawingRequest,
@@ -27,17 +27,17 @@ CARD = (Path(__file__).resolve().parent.parent / "fixtures" / "seraphina.png").r
 
 
 @pytest.fixture
-def drawing() -> Drawing:
-    """The drawing integration as first run founds it — the shipped
-    workflow, ComfyUI looked for locally — where a ComfyUI answers."""
+def drawing() -> DrawingHub:
+    """The drawing hub as first run founds it — the shipped workflows,
+    ComfyUI looked for locally — where a ComfyUI answers."""
     if not any(_answers(url) for url in LOCAL):
         pytest.skip("no ComfyUI answers on this machine")
-    return Drawing(Drawing.default_section())
+    return DrawingHub(DrawingHub.default_section())
 
 
 class TestComfyUI:
     def test_the_shipped_workflow_draws_the_shape_asked_with_a_reference(
-        self, drawing: Drawing
+        self, drawing: DrawingHub
     ) -> None:
         told: list[DrawingProgress] = []
         request = DrawingRequest(
@@ -47,14 +47,14 @@ class TestComfyUI:
             references=(DrawingReference(CARD, "image/png"),),
         )
         result = drawing.draw(
-            "comfyui", request, cancelled=threading.Event(), on_progress=told.append
+            "comfyui/klein", request, cancelled=threading.Event(), on_progress=told.append
         )
         assert result.media_type == "image/png" and result.references == 1
-        width, height = struct.unpack(">II", result.data[16:24])  # the PNG's header
-        assert height > width
+        size = struct.unpack(">II", result.data[16:24])  # the PNG's header
+        assert size == (864, 1152)  # a portrait, 3:4
         assert told and told[-1].step == told[-1].total > 0
 
-    def test_a_drawing_stopped_midway_is_stopped(self, drawing: Drawing) -> None:
+    def test_a_drawing_stopped_midway_is_stopped(self, drawing: DrawingHub) -> None:
         cancelled = threading.Event()
 
         def stop_at_the_first_step(progress: DrawingProgress) -> None:
@@ -63,7 +63,7 @@ class TestComfyUI:
 
         with pytest.raises(DrawingStoppedError):
             drawing.draw(
-                "comfyui",
+                "comfyui/klein",
                 DrawingRequest(positive_prompt="A lighthouse at dusk.", seed=8),
                 cancelled=cancelled,
                 on_progress=stop_at_the_first_step,

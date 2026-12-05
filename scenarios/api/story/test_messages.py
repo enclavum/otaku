@@ -814,6 +814,28 @@ class TestDiscarded:
             ("It came up six.", False),
         ]
 
+    def test_one_message_read_alone_is_the_message_the_list_holds(self, app: App) -> None:
+        # Read off the tree around it, never the whole story: its join, its
+        # reply's start through a tool's turn, its chapter and whether it is
+        # discarded are the list's, on the chain and on every branch.
+        story = app.ensure_story()
+        app.api.stories.settings.update(story, "system_info", enabled=True)
+        app.play("/chapter The Gate")
+        app.server.script = _after_the_tool("It is late.", first=TestToolsOtakuRuns.CALL)
+        app.play("What time is it?")
+        app.server.script = scripted.default_script
+        app.play("/chapter The Flood")
+        app.play("I wade in.")
+        app.play("/undo")  # the exchange, discarded
+        app.play("/undo")  # the second chapter too
+        app.play("I turn back.")
+        app.play("/regen")  # a take discarded
+        full = app.api.stories.messages.list(story, with_discarded=True)
+        assert any(m.discarded for m in full) and any(m.role == "tool" for m in full)
+        assert any(m.reply_start_id != m.id for m in full)  # a reply through a tool's turn
+        for listed in full:
+            assert app.api.stories.messages.get(story, listed.id) == listed, listed.id
+
     def test_a_discarded_chapter_is_numbered_along_its_own_branch(self, app: App) -> None:
         app.play("/chapter The Gate")
         app.play("I enter the hall.")

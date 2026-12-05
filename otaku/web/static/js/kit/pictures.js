@@ -35,8 +35,8 @@ export function openPicture(attachments, at, { onShow = null, titles = null } = 
      the picture's sides or the arrow keys, clamped at the ends — in a
      window as wide as the widest of them and as tall as the tallest
      needs, so a flip never changes its size. From a plate (`titles`,
-     each picture's caption): the caption in the foot in the measure's
-     place, and `onShow` told the place of each picture stepped to, the
+     each picture's caption): the caption in the foot after the measure,
+     and `onShow` told the place of each picture stepped to, the
      one shown selected (`plates.js`). */
   const dialog = $('dialog[data-dialog="picture"]');
   const frame = $(".otk-lightbox__frame", dialog);

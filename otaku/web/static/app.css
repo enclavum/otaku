@@ -901,6 +901,10 @@ textarea.otk-editable { margin: 0; padding: 0; border: 0; }
    the toggle at its right edge, where a long reply's lines end. */
 .otk-transcript[data-transcript="chat"] .otk-tool,
 .otk-transcript[data-transcript="chat"] .otk-reply:has(> .otk-call) { width: 100%; }
+/* so does one holding a picture: a plate has no width of its own, and
+   sized by a short line's words it would be a thumbnail */
+.otk-transcript[data-transcript="chat"] .otk-reply:has(> .otk-plate),
+.otk-transcript[data-transcript="chat"] .otk-turn:has(> .otk-plate) { width: 100%; }
 .otk-transcript[data-transcript="chat"] .otk-turn {
   width: fit-content; max-width: 75%; margin-left: auto; align-items: stretch; gap: 7px;
   padding-right: 22px;
@@ -1011,7 +1015,7 @@ textarea.otk-editable { margin: 0; padding: 0; border: 0; }
 .otk-generating__text { position: relative; padding-right: 14px; background: var(--otk-paper); }
 .otk-generating__text:last-of-type { padding-right: 18px; }
 .otk-generating__rule {
-  position: absolute; inset: 50% 0 auto 0; height: 1px;
+  position: absolute; inset: 50% 0 auto 0; height: 2px; margin-top: -1px;
   background: repeating-linear-gradient(90deg, var(--otk-accent) 0 6px, transparent 6px 22px);
   animation: otk-creep 1.4s linear infinite;
 }
@@ -1289,61 +1293,63 @@ textarea.otk-editable { margin: 0; padding: 0; border: 0; }
    a plate after the reply they show, on request from the picture button
    beside Send (`plates.js`). The canvas draws none: a plate is a block.
 
-   A pile: one picture shows at a time, the rest lie behind it as sheet edges,
-   two at most, the count in the caption. Tabs inside the picture's edges and
-   the edges themselves step through it; on hover the corner holds the pencil,
+   A pile: one picture shows at a time, the rest lie behind it as sheets on
+   either side — those before it on the left, those after on the right, three
+   a side at most, each deeper one 6px further out and 6px shorter at top and
+   at bottom, the corners on a 45° line — reaching past the column, so the picture keeps its place and
+   its size whatever the pile holds; the count in the caption. Tabs inside
+   the picture's edges step through it; on hover the corner holds the pencil,
    which turns the picture over to its prompt, and the library's cross. A
    redraw adds to the pile: the picture being made shows on top, a dashed well
    with what is being done and the time, the picture so far and a creeping
    rule, the verbs giving way to stop. Data on the figure: data-many,
-   data-behind (0–2), data-drawing, data-prompting.
+   data-drawing, data-failed, data-cancelled, data-prompting.
    ========================================================================== */
 .otk-plate { margin: 0; display: flex; flex-direction: column; gap: 9px; }
+/* a /draw line's plate as wide as a reply's: the played line centres its
+   words, never its picture */
+.otk-turn > .otk-plate { align-self: stretch; }
 .otk-plate:focus { outline: none; }
 .otk-plate__frame { position: relative; }
-.otk-plate__pile { position: relative; isolation: isolate; margin: 0 12px 12px 0; }
-.otk-plate__pile::before, .otk-plate__pile::after { content: ""; position: absolute; inset: 0; z-index: -1; background: var(--otk-paper); border: var(--otk-hair) solid var(--otk-line); }
-.otk-plate__pile::before { translate: 6px 6px; }
-.otk-plate__pile::after { translate: 12px 12px; z-index: -2; }
-.otk-plate[data-behind="1"] .otk-plate__pile { margin: 0 6px 6px 0; }
-.otk-plate[data-behind="1"] .otk-plate__pile::after { display: none; }
-.otk-plate[data-behind="0"] .otk-plate__pile { margin: 0; }
-.otk-plate[data-behind="0"] .otk-plate__pile::before, .otk-plate[data-behind="0"] .otk-plate__pile::after { display: none; }
+.otk-plate__pile { position: relative; isolation: isolate; }
+/* a sheet: the picture's own size, moved 6px further out a depth and cut
+   6px shorter at top and at bottom a depth — its corners stepping out on a
+   45° line — under the one before it */
+.otk-plate__sheet { position: absolute; inset: 0; background: var(--otk-paper); border: var(--otk-hair) solid var(--otk-line); pointer-events: none; }
+.otk-plate__sheet[hidden] { display: none; }
+.otk-plate__sheet[data-depth="1"] { inset-block: 6px; z-index: -1; }
+.otk-plate__sheet[data-depth="2"] { inset-block: 12px; z-index: -2; }
+.otk-plate__sheet[data-depth="3"] { inset-block: 18px; z-index: -3; }
+.otk-plate__sheet[data-side="before"][data-depth="1"] { translate: -6px 0; }
+.otk-plate__sheet[data-side="before"][data-depth="2"] { translate: -12px 0; }
+.otk-plate__sheet[data-side="before"][data-depth="3"] { translate: -18px 0; }
+.otk-plate__sheet[data-side="after"][data-depth="1"] { translate: 6px 0; }
+.otk-plate__sheet[data-side="after"][data-depth="2"] { translate: 12px 0; }
+.otk-plate__sheet[data-side="after"][data-depth="3"] { translate: 18px 0; }
 /* 16:9, the ratio a scene's picture is drawn in
    (`integrations.drawing.base._RATIOS`) */
 .otk-plate__pic { position: relative; display: flex; align-items: center; justify-content: center; aspect-ratio: 16 / 9; overflow: hidden; border: var(--otk-hair) solid var(--otk-line-soft); background: repeating-linear-gradient(135deg, var(--otk-band) 0 7px, var(--otk-well) 7px 14px); cursor: zoom-in; }
 .otk-plate__image, .otk-plate__preview { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .otk-plate__image[hidden], .otk-plate__preview[hidden], .otk-plate__loading[hidden] { display: none; }
 .otk-plate__label { position: relative; padding: 2px 7px; background: var(--otk-well); font-family: var(--otk-font-mono); font-size: var(--otk-size-label); letter-spacing: var(--otk-track-foot); color: var(--otk-faint); }
-/* the edges turn the pile forward */
-.otk-plate__edge { position: absolute; top: 6px; right: -12px; bottom: -12px; left: 6px; z-index: -1; padding: 0; background: none; border: 0; cursor: pointer; }
-.otk-plate__pile:has(.otk-plate__edge:hover)::before, .otk-plate__pile:has(.otk-plate__edge:hover)::after { border-color: var(--otk-ink); }
 /* the steps: small see-through tabs inside the picture's edges, shown as
    the pointer rests on the picture — always, on a screen without one —
    solid under it, greyed at either end; none for one picture alone */
 .otk-plate__chev { display: block; width: 13px; height: 13px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-.otk-plate__step { position: absolute; top: 50%; translate: 0 -50%; z-index: 2; display: flex; align-items: center; justify-content: center; width: 26px; height: 40px; margin-top: -6px; padding: 0; background: color-mix(in oklch, var(--otk-paper) 62%, transparent); backdrop-filter: blur(4px); border: var(--otk-hair) solid color-mix(in oklch, var(--otk-line) 70%, transparent); color: var(--otk-ink); cursor: pointer; opacity: 0; transition: opacity 0.12s; }
+.otk-plate__step { position: absolute; top: 50%; translate: 0 -50%; z-index: 2; display: flex; align-items: center; justify-content: center; width: 26px; height: 40px; padding: 0; background: color-mix(in oklch, var(--otk-paper) 62%, transparent); backdrop-filter: blur(4px); border: var(--otk-hair) solid color-mix(in oklch, var(--otk-line) 70%, transparent); color: var(--otk-ink); cursor: pointer; opacity: 0; transition: opacity 0.12s; }
 .otk-plate__frame:hover .otk-plate__step, .otk-plate__frame:focus-within .otk-plate__step { opacity: 1; }
 @media (hover: none) { .otk-plate__step { opacity: 1; } }
 .otk-plate__step:hover { background: var(--otk-paper); border-color: var(--otk-ink); }
 .otk-plate__step:disabled { color: var(--otk-line); cursor: default; }
 .otk-plate__step:disabled:hover { background: color-mix(in oklch, var(--otk-paper) 62%, transparent); border-color: color-mix(in oklch, var(--otk-line) 70%, transparent); }
 .otk-plate__step--prev { left: 10px; }
-.otk-plate__step--next { right: 22px; }
-.otk-plate[data-behind="1"] .otk-plate__step--next { right: 16px; }
-.otk-plate[data-behind="0"] .otk-plate__step--next { right: 10px; }
-.otk-plate[data-behind="1"] .otk-plate__step { margin-top: -3px; }
-.otk-plate[data-behind="0"] .otk-plate__step { margin-top: 0; }
+.otk-plate__step--next { right: 10px; }
 /* the corner: the library's buttons, on hover — the pencil and the cross */
 /* held over the library's own placing of its cross, which comes later */
-.otk-plate .otk-plate__corner { z-index: 3; top: calc(8px - var(--otk-hair)); right: 20px; cursor: pointer; }
-.otk-plate .otk-plate__corner--edit { right: 44px; }
+.otk-plate .otk-plate__corner { z-index: 3; top: calc(8px - var(--otk-hair)); right: 8px; cursor: pointer; }
+.otk-plate .otk-plate__corner--edit { right: 32px; }
 .otk-plate__corner svg { display: block; }
 .otk-plate__frame:hover .otk-plate__corner, .otk-plate__frame:focus-within .otk-plate__corner { opacity: 1; }
-.otk-plate[data-behind="1"] .otk-plate__corner { right: 14px; }
-.otk-plate[data-behind="1"] .otk-plate__corner--edit { right: 38px; }
-.otk-plate[data-behind="0"] .otk-plate__corner { right: 8px; }
-.otk-plate[data-behind="0"] .otk-plate__corner--edit { right: 32px; }
 /* the caption: what it shows, in the prose voice, the count and the verbs */
 .otk-plate__cap { display: flex; align-items: baseline; gap: 12px; }
 .otk-plate__title { flex: 1 1 auto; min-width: 0; font-family: var(--otk-font-prose); font-size: var(--otk-size-note); font-style: italic; line-height: 1.4; color: var(--otk-muted); text-wrap: pretty; }
@@ -1351,7 +1357,7 @@ textarea.otk-editable { margin: 0; padding: 0; border: 0; }
 .otk-plate__verb { flex: none; padding: 0; background: none; border: 0; border-bottom: var(--otk-hair) dotted var(--otk-line); font-family: var(--otk-font-mono); font-size: var(--otk-size-label); letter-spacing: var(--otk-track-foot); text-transform: uppercase; color: var(--otk-faint); cursor: pointer; }
 .otk-plate__verb:hover, .otk-plate__verb:focus-visible { color: var(--otk-ink); border-bottom-color: currentColor; }
 .otk-plate__verb--go { color: var(--otk-accent-ink); }
-.otk-plate[data-many="false"] .otk-plate__step, .otk-plate[data-many="false"] .otk-plate__edge, .otk-plate[data-many="false"] .otk-plate__count { display: none; }
+.otk-plate[data-many="false"] .otk-plate__step, .otk-plate[data-many="false"] .otk-plate__count { display: none; }
 /* the back of the print: the pencil turns the picture over to its prompt */
 .otk-plate__back { display: none; position: absolute; inset: 0; z-index: 2; flex-direction: column; gap: 8px; padding: 14px 16px 12px; background: var(--otk-paper); border: var(--otk-hair) solid var(--otk-line); }
 .otk-plate[data-prompting="true"] .otk-plate__back { display: flex; }
@@ -1362,9 +1368,12 @@ textarea.otk-editable { margin: 0; padding: 0; border: 0; }
 /* the picture being made: a dashed well with what is being done and the
    time, the picture so far and a creeping rule; the verbs give way to stop */
 .otk-plate__drawing { display: none; position: absolute; inset: 0; align-items: center; justify-content: center; background: var(--otk-well); }
+/* the running line a reply being written runs along (`.otk-generating__rule`) */
 .otk-plate__creep { position: absolute; left: 0; right: 0; bottom: 0; height: 2px; background: repeating-linear-gradient(90deg, var(--otk-accent) 0 6px, transparent 6px 22px); animation: otk-creep 1.4s linear infinite; }
 .otk-plate__verb--stop { display: none; }
 .otk-plate[data-drawing="true"] .otk-plate__pic { border-style: dashed; border-color: var(--otk-line); cursor: default; }
+/* while the line runs it stands in the dashed foot's place, the foot clear */
+.otk-plate[data-drawing="true"]:not([data-failed="true"], [data-cancelled="true"]) .otk-plate__pic { border-bottom-color: transparent; }
 .otk-plate[data-drawing="true"] .otk-plate__drawing { display: flex; }
 .otk-plate[data-drawing="true"] .otk-plate__corner,
 .otk-plate[data-drawing="true"] .otk-plate__verb { display: none; }
@@ -1377,6 +1386,10 @@ textarea.otk-editable { margin: 0; padding: 0; border: 0; }
 .otk-plate[data-failed="true"] .otk-plate__preview,
 .otk-plate[data-failed="true"] .otk-plate__creep,
 .otk-plate[data-failed="true"] .otk-plate__verb--stop { display: none; }
+/* one stopped: the well stands, still, the label saying so; the caption
+   stays, its stop reading "stopped". A verb said and done takes no click */
+.otk-plate[data-cancelled="true"] .otk-plate__creep { display: none; }
+.otk-plate__verb:disabled, .otk-plate__verb:disabled:hover { color: var(--otk-faint); border-bottom-color: var(--otk-line); cursor: default; }
 /* the lightbox opened from a plate: wider, for a scene's wide picture, and
    its caption in the foot, in the measure's place */
 @media (min-width: 601px) {
@@ -1385,8 +1398,10 @@ textarea.otk-editable { margin: 0; padding: 0; border: 0; }
 }
 
 .otk-lightbox__title { display: none; flex: 1 1 auto; min-width: 0; font-family: var(--otk-font-prose); font-size: var(--otk-size-note); font-style: italic; color: var(--otk-muted); }
-.otk-lightbox[data-plate] .otk-lightbox__title { display: inline; }
-.otk-lightbox[data-plate] .otk-lightbox__meta { display: none; }
+/* from a plate, the foot reads as any picture's — the count, the measure,
+   the picture in a tab of its own — its caption after them */
+.otk-lightbox[data-plate] .otk-lightbox__title { display: inline; order: 1; }
+.otk-lightbox[data-plate] .otk-lightbox__foot .otk-btn { order: 2; }
 /* the picture button: a vignette, a hill in an oval, bare like the clip
    beside it; faint while a picture is made */
 .otk-illbtn:not([hidden]) { flex: none; align-self: stretch; display: inline-flex; align-items: center; justify-content: center; width: 36px; padding: 0; color: var(--otk-ink); cursor: pointer; }
@@ -2363,7 +2378,7 @@ button.otk-toolruler__cell:hover .otk-toolruler__mark { border-color: var(--otk-
    picture's bottom corner; and a card's shown picture removed, by the cross
    in its top corner, boxed alike — each 6px off the picture's edge,
    measured inside its hairline */
-.otk-tick, .otk-pics__remove, .otk-tile__remove { position: absolute; z-index: 1; right: calc(6px - var(--otk-hair)); width: 18px; height: 18px; display: flex; align-items: center; justify-content: center; border: var(--otk-hair) solid var(--otk-line); background: var(--otk-paper); font-size: 13px; line-height: 1; color: var(--otk-ink); }
+.otk-tick, .otk-pics__remove, .otk-tile__remove { position: absolute; z-index: 1; right: calc(6px - var(--otk-hair)); width: 18px; height: 18px; display: flex; align-items: center; justify-content: center; background: var(--otk-paper); font-size: 13px; line-height: 1; color: var(--otk-ink); }
 .otk-tick, .otk-tile__remove { right: calc(8px - var(--otk-hair)); }
 .otk-tick { bottom: calc(8px - var(--otk-hair)); }
 .otk-tick[aria-checked="true"]::after { content: "\2713"; }

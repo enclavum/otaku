@@ -66,11 +66,18 @@ class MessagesResource(Resource):
         return drawn[-last:] if last else drawn
 
     def get(self, story_id: int, message_id: int) -> Message:
-        """One message of a story, on its chain or discarded. Raises
-        NotFound for one that is none of its."""
-        domain_messages.get_message(self._app, story_id, message_id)  # the story's, or NotFound
-        listed = self.list(story_id, with_discarded=True)
-        return next(found for found in listed if found.id == message_id)
+        """One message of a story, on its chain or discarded, as the list
+        would answer it — read off the tree around it, not the whole
+        story. Raises NotFound for one that is none of its."""
+        listed = domain_messages.get_listed_message(self._app, story_id, message_id)
+        pictured = domain_illustrations.list_message_illustrations(self._app, story_id)
+        return _as_message(
+            listed.row,
+            listed.previous,
+            listed.reply_start_id,
+            discarded=listed.discarded,
+            illustrations=tuple(pictured.get(message_id, ())),
+        )
 
     def update(
         self,

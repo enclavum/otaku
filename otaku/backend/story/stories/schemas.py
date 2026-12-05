@@ -47,8 +47,9 @@ class Story(Schema):
     while nothing is played — the story to be begun), on the model in
     use the wire its next request goes over and whether a picture may
     ride it, whether its illustrator can picture its newest message now —
-    a reply, the illustrator on, its engine able to draw
-    (`can_illustrate`) — whether what is typed in it leaves
+    a reply, the illustrator on, a model in use to write what to draw,
+    its engine able to draw (`can_illustrate`) — whether what is typed
+    in it leaves
     this machine — a role's model or its supervisor's own on a hosted
     catalog (`is_on_cloud`) — the question the story stands on (None for
     none: the next line played answers it), the tools whose calls a

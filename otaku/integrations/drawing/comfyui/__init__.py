@@ -214,9 +214,10 @@ class ComfyUI(DrawingEngine):
                 continue
             if isinstance(report, dict) and isinstance(report.get("system"), dict):
                 return url
+        # named by the desktop app's port alone: the one most readers run
         raise IntegrationError(
-            f"ComfyUI answers at neither {' nor '.join(_LOCAL_URLS)}: start it, "
-            "or set its url in integrations.toml's [drawing.comfyui]"
+            f"ComfyUI doesn't answer at {_LOCAL_URLS[-1]}. Start it, "
+            "or set the correct URL in integrations.toml."
         )
 
     # ---------- one picture ----------

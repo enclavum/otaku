@@ -28,15 +28,17 @@ class Illustrator(Schema):
     """A story's illustrator at work, or the work it last did this launch:
     the message it pictures, its `status` — "running", "done",
     "cancelled" or "failed" — whether it is drawing yet, not still
-    writing what to draw (`is_drawing`); the drawing's step of how many
-    (0 of 0 until the engine says), whether its picture so far may be
-    read (`can_preview`), and, once it is not running, its one-line
-    `report`."""
+    writing what to draw (`is_drawing`); what the picture shows in a few
+    words once that is written (`caption`, "" before, and for a `/draw`
+    line's); the drawing's step of how many (0 of 0 until the engine
+    says), whether its picture so far may be read (`can_preview`), and,
+    once it is not running, its one-line `report`."""
 
     story_id: int
     message_id: int
     status: str
     is_drawing: bool
+    caption: str
     step: int
     total: int
     can_preview: bool
@@ -65,6 +67,7 @@ def as_illustrator(story_id: int, work: IllustratorWork) -> Illustrator:
         message_id=work.message_id,
         status=work.status.state.value,
         is_drawing=work.is_drawing,
+        caption=work.caption,
         step=progress.step if progress is not None else 0,
         total=progress.total if progress is not None else 0,
         can_preview=progress is not None and progress.preview is not None,

@@ -203,9 +203,11 @@ def _fetch_chub(fetch: _Fetch, parts: SplitResult) -> FetchedCard:
 
 def _chub_tagline(fetch: _Fetch, creator: str, slug: str) -> str:
     """The line Chub shows a card under; "" where the API cannot say —
-    the card is there, and lacks nothing it needs."""
+    the card is there, and lacks nothing it needs. Asked of its gateway:
+    its API host refuses a request over HTTP/1.1, which is all httpx
+    speaks here."""
     try:
-        reply = fetch.get(f"https://api.chub.ai/api/characters/{creator}/{slug}?full=false")
+        reply = fetch.get(f"https://gateway.chub.ai/api/characters/{creator}/{slug}?full=false")
         node = json.loads(reply.data).get("node") if reply.status == 200 else None
     except (IntegrationError, ValueError, AttributeError):
         return ""
