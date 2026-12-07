@@ -42,15 +42,15 @@ from otaku.backend.story.agents.illustrator import (
     build_draw_job,
     build_prompt_job,
     build_redraw_job,
-    choose_drawing_preset,
+    build_retry_job,
+    find_drawing_issue,
     save_illustration,
 )
 from otaku.backend.story.agents.supervisor import build_supervisor_job
 from otaku.backend.story.agents.warm_up import build_warm_up_job
 from otaku.backend.story.settings.services import StorySettings, settings_of
 from otaku.context.prompt import AssembledPrompt, WireTurn, estimate_tokens
-from otaku.integrations import DrawingProgress
-from otaku.providers import Locality
+from otaku.providers import DrawingProgress, Locality
 from otaku.settings.state import ModelRef, ModelRole
 from otaku.store.schema import Message
 
@@ -141,8 +141,11 @@ class AgentOrchestrator:
       work stopped (`illustrate`); for an illustration drawn again: one
       drawing, at once, with what it was drawn with and a new seed
       (`redraw`); for a `/draw` line played: one drawing of its words, at
-      once, no prompt job (`draw_manual`); and stops the illustrator
-      (`stop_illustrator`).
+      once, no prompt job (`draw_manual`); for the illustrator's last
+      job, which failed or was stopped: that job again — a prompt job
+      asked again for its message, a drawing with a new seed with the
+      story's drawing model as it is now (`retry_illustrator`); and stops the
+      illustrator (`stop_illustrator`).
 
     Agent hooks — a job's end, handed to the app's thread, never waited
     on by the agents':
@@ -381,14 +384,14 @@ class AgentOrchestrator:
         not fit."""
         app = self._app
         settings = settings_of(app, story_id)
-        if not settings.illustrator.enabled or choose_drawing_preset(app, settings) is None:
+        if not settings.illustrator.enabled or find_drawing_issue(app, settings):
             return None
         story_packed = pack_story(
             app,
             story_id,
             message_id,
             settings,
-            settings.illustrator.model,
+            settings.illustrator.prompt_model,
             self._memory.turn_windows,
         )
         if story_packed is None:
@@ -401,12 +404,16 @@ class AgentOrchestrator:
         return self._submit(job, reason=reason, prioritized=True)
 
     def redraw(
-        self, story_id: int, illustration_id: int, prompt: str | None = None
+        self,
+        story_id: int,
+        illustration_id: int,
+        prompt: str | None = None,
+        negative_prompt: str | None = None,
     ) -> AgentJobFuture | None:
         """The reader asks for an illustration of the story drawn again: what
         was sent to draw it sent again as it was — `prompt` in place of its
-        positive prompt where given — with a new seed, by the story's
-        engine, at once; its future. The new illustration lands beside it,
+        positive prompt and `negative_prompt` of its negative one where
+        given — with a new seed, by the story's engine, at once; its future. The new illustration lands beside it,
         selected, with the same prompt response. Anything of the story's
         illustrator still at work is stopped first. None where the story
         has no such illustration, or its engine cannot draw."""
@@ -415,6 +422,7 @@ class AgentOrchestrator:
             story_id,
             illustration_id,
             prompt,
+            negative_prompt,
             on_progress=self._make_progress_hook(story_id),
         )
         if built is None:
@@ -446,6 +454,30 @@ class AgentOrchestrator:
             return None
         self.stop_illustrator(story_id, reason="the reader typed /draw")
         return self._submit(job, reason="the reader typed /draw", prioritized=True)
+
+    def retry_illustrator(self, story_id: int) -> AgentJobFuture | None:
+        """The reader asks for the story's illustrator's last job this
+        launch, which failed or was stopped, again, at once: a prompt job
+        asked again for its message, the story read as it stands now
+        (`illustrate`); a drawing sent again as it was asked, with a new
+        seed, with the story's drawing model as it is now
+        (`illustrator.build_retry_job`) — its future. None where that job
+        neither failed nor was stopped, or cannot be asked again."""
+        future = self._app._agents_runner.future(ILLUSTRATOR, story_id)
+        if future is None or not future.done():
+            return None
+        result = future.result()
+        if not (result.failed or result.cancelled):
+            return None
+        job = future.job
+        if isinstance(job, IllustratorPromptJob):
+            return self.illustrate(story_id, job.message_id)
+        assert isinstance(job, IllustratorDrawJob)  # the agent's two kinds of job
+        again = build_retry_job(self._app, job, on_progress=self._make_progress_hook(story_id))
+        if again is None:
+            return None
+        self.stop_illustrator(story_id, reason="the reader asked for it again")
+        return self._submit(again, reason="the reader asked for it again", prioritized=True)
 
     def stop_illustrator(self, story_id: int, *, reason: str = "the reader stopped it") -> bool:
         """The story's illustrator stopped — its prompt job or its drawing,
@@ -596,15 +628,15 @@ class AgentOrchestrator:
             )
             after = f"after {ILLUSTRATOR} ({job.label})"
             if draw_job is None:
-                self._record(f"{after}: nothing to draw — no engine can")
+                self._record(f"{after}: nothing to draw — no drawing model can")
             else:
                 self._submit(draw_job, reason=after, prioritized=prioritized)
             return
         assert isinstance(job, IllustratorDrawJob)  # the agent's two kinds of job
-        if result.drawing_result is None:
+        if result.drawing_result is None or result.drawing_request is None:
             return
         try:
-            save_illustration(self._app, job, result.drawing_result)
+            save_illustration(self._app, job, result.drawing_result, result.drawing_request)
         except (Refused, sqlite3.IntegrityError) as e:
             # a picture the intake refuses, or a subject gone meanwhile
             self._record(f"{ILLUSTRATOR} ({job.label}): not kept — {type(e).__name__}")

@@ -231,6 +231,18 @@ def set_config_provider(
         write_atomic(paths.config_file, _default_config().to_toml())
 
 
+def set_drawing_provider(root: Path, url: str) -> None:
+    """Point ComfyUI at `url` — a scripted one's (`support.drawing`) — set
+    into whatever files are there, keyless."""
+    paths = Paths.resolve(root)
+    paths.ensure_tree()
+    providers = providers_file.load(paths.providers_file) if paths.providers_file.exists() else {}
+    providers = {**_dead_locals(), **providers, "comfyui": ProviderConfig(name="comfyui", url=url)}
+    write_atomic(paths.providers_file, providers_file.render(providers))
+    if not paths.config_file.exists():
+        write_atomic(paths.config_file, _default_config().to_toml())
+
+
 def _default_config() -> config_file.Config:
     """App defaults with smoothing off (deterministic stream timing) and
     no sample seeding (a scenario's story is its own)."""
@@ -240,8 +252,14 @@ def _default_config() -> config_file.Config:
 def _dead_locals() -> dict[str, ProviderConfig]:
     """The local providers, pre-seeded on a dead port: the launch's
     ensure_providers finds them present and never writes sections that
-    point at the developer machine's real engines."""
+    point at the developer machine's real engines — the drawing ones too."""
     return {
-        kind: ProviderConfig(name=kind, url="http://127.0.0.1:9/v1")
-        for kind in ("llamacpp", "koboldcpp", "ollama", "omlx", "lmstudio")
+        **{
+            kind: ProviderConfig(name=kind, url="http://127.0.0.1:9/v1")
+            for kind in ("llamacpp", "koboldcpp", "ollama", "omlx", "lmstudio")
+        },
+        **{
+            kind: ProviderConfig(name=kind, url="http://127.0.0.1:9")
+            for kind in ("comfyui", "sdwebui")
+        },
     }

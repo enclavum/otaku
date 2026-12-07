@@ -5,8 +5,8 @@ story — a prompt job or a drawing — replaces the one waiting (`key`).
 The prompt job pictures the newest of its messages; a drawing is of one
 subject — a message, a character or a place — named in the agents log
 by ids, never by a name, and asks no provider's engine. What a drawing
-sends is kept as the illustration keeps it, its texts as sent and its
-pictures by file name (`drawing_request_json`). A run that failed, or a
+sent is kept as the illustration keeps it, its texts as sent and the
+pictures it sent by file name (`describe_request`). A run that failed, or a
 prompt job that found no room or its model, counts as failed — the last
 handled, so logged as a warning, a failure as an error — one stopped as
 cancelled, and its summary is its status, never the error.
@@ -25,8 +25,8 @@ from otaku.agents.illustrator.job import (
     IllustratorStatus,
     IllustratorSubject,
 )
-from otaku.integrations import DrawingAspect, DrawingHub, DrawingReference, DrawingRequest
 from otaku.logging import LogLevel
+from otaku.providers import DrawingAspect, DrawingReference, DrawingRequest, ProviderClient
 
 
 class TestKey:
@@ -60,14 +60,15 @@ class TestDrawJob:
             seed=42,
             references=(DrawingReference(b"jpeg", "image/jpeg"),),
         )
-        job = draw_job(story=3, request=request, files=("crd-0001-a.jpg",))
-        assert job.drawing_request_json == {
+        job = draw_job(story=3, request=request, files=("crd-0001-a.jpg", "crd-0002-b.jpg"))
+        assert job.describe_request(request, 1) == {
             "positive_prompt": "Mara on the stairs. oil",
             "negative_prompt": "blurry",
             "aspect": "landscape",
             "seed": 42,
             "references": ["crd-0001-a.jpg"],
         }
+        assert job.describe_request(request, 0)["references"] == []
 
 
 class TestSubject:
@@ -148,8 +149,8 @@ def draw_job(
         provider="",
         model="",
         subject=IllustratorSubject(message_id=9),
-        drawing_integration=cast(DrawingHub, None),
-        drawing_preset="comfyui/klein",
+        drawing_client=cast(ProviderClient, None),
+        drawing_model="klein.json",
         drawing_request=request or DrawingRequest(positive_prompt="Mara."),
         reference_files=files,
         prompt_response={},

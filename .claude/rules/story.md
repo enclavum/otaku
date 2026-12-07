@@ -10,7 +10,7 @@ paths:
   - "otaku/backend/app/models/*.py"
   - "otaku/backend/story/stories/*.py"
   - "otaku/context/assembler.py"
-  - "otaku/providers/openai/templates.py"
+  - "otaku/providers/base/templates.py"
   - "otaku/store/schema.py"
   - "otaku/store/story.py"
   - "otaku/prompts/**/*"
@@ -86,7 +86,7 @@ THE TEXT WIRE (`CompletionType.TEXT`) is the novel's alone: the same
 assembly as the chat wire's — the recap, the injected rows, a tool's
 rows — rendered as one text in the model's own turn markers
 (`AssembledPrompt.as_text`). The templates, and which one a model gets,
-are `providers.openai.templates`'.
+are `providers.base.templates`'.
 
 ## A setting as a frontend sees it
 

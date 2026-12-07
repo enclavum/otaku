@@ -593,6 +593,15 @@ export function provider(name) {
   return { id, label, locality, configured, url, key_source };
 }
 
+/* A provider's drawing model (`get_drawing_model`): one that draws nothing
+   says so, and none that draws can be reached from a browser tab. */
+export function drawingModel(name) {
+  const row = providers().providers.find((each) => each.id === name);
+  if (!row || !row.configured) throw notFound(`Unknown provider '${name}'.`);
+  if (!row.kinds.includes("drawing")) throw notFound(`${row.label} draws nothing.`);
+  throw unavailable(`Could not reach ${name}.`);
+}
+
 export function updateProvider(name) {
   provider(name);
   throw conflict(NOT_IN_DEMO("Saving a provider's settings"));
@@ -603,6 +612,7 @@ function demoProvider() {
     id: PROVIDER,
     label: "Demo",
     locality: "unknown",
+    kinds: ["completion", "dictation"],
     configured: true,
     url: "in this browser tab",
     asked: true,
@@ -1532,6 +1542,13 @@ export function startIllustrator(id, messageId) {
   throw conflict(`The story's drawing engine cannot draw: ${NOT_IN_DEMO("Drawing")}`);
 }
 
+/* The illustrator's last job asked again (`retry_illustrator`): refused as
+   asking it first is, the story's engine unable to draw. */
+export function retryIllustrator(id) {
+  held(id);
+  throw conflict(`The story's drawing engine cannot draw: ${NOT_IN_DEMO("Drawing")}`);
+}
+
 export function illustrator(id) {
   held(id);
   throw notFound("The illustrator has not been asked for a picture of this story.");
@@ -2115,17 +2132,6 @@ export function drawPortrait(id) {
 export function cancelPortrait(id) {
   cardRow(id);
   throw conflict("No portrait is being drawn.");
-}
-
-/** The drawing presets (`list_drawing_presets`): ComfyUI's shipped
-    workflows, none of which can draw here. */
-export function drawingPresets() {
-  const engine = { engine: "comfyui", engine_label: "ComfyUI", issue: NOT_IN_DEMO("Drawing") };
-  return [
-    { name: "comfyui/klein", label: "Klein 4B", ...engine },
-    { name: "comfyui/qwen-fp8", label: "Qwen Image Edit (fp8)", ...engine },
-    { name: "comfyui/qwen-gguf", label: "Qwen Image Edit (GGUF)", ...engine },
-  ];
 }
 
 /** A card file into the library (`CardImport`): one the library holds already

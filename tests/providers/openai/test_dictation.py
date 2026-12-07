@@ -4,7 +4,7 @@ says so — and which half each client builds."""
 
 import pytest
 
-from otaku.providers import ALL_CLIENTS, OpenAIDictation
+from otaku.providers import ALL_CLIENTS, OpenAIClient, OpenAIDictation
 from otaku.providers.clients.llamacpp import LlamaCppDictation
 from otaku.providers.clients.nanogpt import NanoGptDictation
 from otaku.providers.clients.openrouter import OpenRouterDictation
@@ -27,9 +27,12 @@ class TestFormats:
     ) -> None:
         assert half.formats == formats
 
-    @pytest.mark.parametrize("client", sorted(ALL_CLIENTS))
+    @pytest.mark.parametrize(
+        "client", sorted(name for name, cls in ALL_CLIENTS.items() if issubclass(cls, OpenAIClient))
+    )
     def test_every_engine_takes_a_wav(self, client: str) -> None:
-        assert "wav" in ALL_CLIENTS[client].dictation_class.formats
+        engine = ALL_CLIENTS[client]
+        assert issubclass(engine, OpenAIClient) and "wav" in engine.dictation_class.formats
 
 
 class TestHalves:
@@ -47,4 +50,5 @@ class TestHalves:
     def test_each_client_builds_its_engines_half(
         self, client: str, half: type[OpenAIDictation]
     ) -> None:
-        assert ALL_CLIENTS[client].dictation_class is half
+        engine = ALL_CLIENTS[client]
+        assert issubclass(engine, OpenAIClient) and engine.dictation_class is half

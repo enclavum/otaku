@@ -2,7 +2,7 @@
 
 Every integration is in the one registry, under its id — its section's
 name; `default_sections` founds a keyless section for each one a section
-configures — web search and drawing — and none for those that are not
+configures — web search — and none for those that are not
 configurable (the sky's facts, the support desk, the card sites).
 `Integrations.bind` binds EVERY integration: a configurable one to its
 section in the file, or to the one it is founded with where the file
@@ -50,13 +50,13 @@ class TestRegistry:
         for cls in ALL_INTEGRATIONS:
             assert re.fullmatch(r"[a-z]+(_[a-z]+)*", cls.id), cls.id
 
-    def test_only_web_search_and_drawing_are_configured_by_a_section(self) -> None:
+    def test_only_web_search_is_configured_by_a_section(self) -> None:
         configured = {cls.id for cls in ALL_INTEGRATIONS if cls.configurable}
-        assert configured == {"web_search", "drawing"}
+        assert configured == {"web_search"}
         assert not Astronomy.configurable and not SupportDesk.configurable
 
     def test_a_default_section_has_no_key(self) -> None:
-        assert set(default_sections()) == {"web_search", "drawing"}
+        assert set(default_sections()) == {"web_search"}
         assert all(not config.api_key for config in default_sections().values())
 
 
@@ -174,9 +174,7 @@ class Sink:
         self.requests: list[tuple[str, dict[str, object]]] = []
         self.statuses: list[str] = []
 
-    def record_request(
-        self, integration: str, request: dict[str, object], *, drawing_engine: str = ""
-    ) -> str:
+    def record_request(self, integration: str, request: dict[str, object]) -> str:
         self.requests.append((integration, request))
         return f"r{len(self.requests)}"
 

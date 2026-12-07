@@ -88,9 +88,9 @@ class AppResource(Resource):
         order — a refusal stops there, the role before it written — and
         what each write says. The writing one is played on from now on, its
         saved settings following it, and is never unpinned; None unpins
-        another — extraction follows the writing one again, dictation has
-        none. Raises Invalid with nothing to change, and whatever each
-        write refuses."""
+        another — extraction follows the writing one again, dictation and
+        drawing have none. Raises Invalid with nothing to change, and
+        whatever each write refuses."""
         app = self._app
         said: list[str] = []
         named = {} if isinstance(models, Unchanged) else models

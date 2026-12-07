@@ -28,7 +28,7 @@ class Supervisor(Agent):
 
     def run(self, job: SupervisorJob, context: AgentRunContext) -> SupervisorResult:
         """One review, said on the status line while it runs."""
-        client = context.providers.get(job.provider)
+        client = context.providers.get_openai_client(job.provider)
         if client is None:
             spec = f"{job.provider}/{job.model}"
             context.log(f"skipped (story {job.story_id}): {spec} is not found", LogLevel.WARNING)

@@ -10,6 +10,7 @@ from otaku.backend.base import Schema
 from otaku.providers import (
     KeySource,
     Locality,
+    ModelKind,
     ProviderCapabilities,
 )
 
@@ -40,12 +41,15 @@ class ListedProvider(Schema):
     the url it holds, whether it was asked and answered — the package's sentence for why
     where it was asked and could not (a dead server, a rejected key, an
     error status) — where the key it sends comes from (the key itself
-    never comes back out), and, where it answered, what it can do and
-    the models it serves."""
+    never comes back out), the kinds of model it can serve, known without
+    asking it (`kinds`, none for a section no supported provider is named
+    for), and, where it answered, what it can do and the models it
+    serves."""
 
     id: str
     label: str
     locality: Locality
+    kinds: frozenset[ModelKind]
     configured: bool
     url: str
     asked: bool

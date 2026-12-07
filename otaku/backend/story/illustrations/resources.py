@@ -1,7 +1,8 @@
 """A story's illustrations as a frontend reaches them: the story's
 illustrator, asked for a picture of a message, read as it stands until
-it is done, its picture so far among it, and stopped
-(`IllustratorResource`, `IllustratorPreviewResource`); and an
+it is done, its picture so far among it, stopped, and its last job, which
+failed or was stopped, asked again (`IllustratorResource`, `IllustratorPreviewResource`,
+`IllustratorRetriesResource`); and an
 illustration read, selected, deleted (`IllustrationsResource`) and drawn
 again (`RedrawsResource`). A message's illustrations ride the message
 (`story.messages`). The work is the domain's
@@ -26,6 +27,7 @@ class IllustratorResource(Resource):
     def __init__(self, app: App) -> None:
         super().__init__(app)
         self.preview = IllustratorPreviewResource(app)
+        self.retries = IllustratorRetriesResource(app)
 
     def create(self, story_id: int, *, message_id: int) -> Changed[Illustrator]:
         """Ask the illustrator for a picture of a message on the story's
@@ -62,6 +64,22 @@ class IllustratorPreviewResource(Resource):
         type. Raises NotFound where it has sent none yet."""
         data, media_type = domain_illustrations.get_preview(self._app, story_id)
         return ServedPicture(data, media_type)
+
+
+class IllustratorRetriesResource(Resource):
+    """/stories/{story}/illustrator/retries — the illustrator's last job,
+    which failed or was stopped, asked again."""
+
+    def create(self, story_id: int) -> Changed[Illustrator]:
+        """Ask the illustrator's last job on the story this launch, which
+        failed or was stopped, again: what to draw written again for its message, or the
+        drawing sent again with a new seed with the story's drawing model as it is
+        now — answered at once, running, as `create` on the illustrator
+        is. Raises NotFound for a story that is not there, Conflict where
+        the story's illustrator is off, its engine cannot draw, or its last
+        job neither failed nor was stopped, or cannot be asked again."""
+        work, said = domain_illustrations.retry_illustrator(self._app, story_id)
+        return Changed(as_illustrator(story_id, work), said)
 
 
 class IllustrationsResource(Resource):
@@ -105,13 +123,21 @@ class RedrawsResource(Resource):
     illustration drawn again."""
 
     def create(
-        self, story_id: int, illustration_id: int, *, prompt: str | None = None
+        self,
+        story_id: int,
+        illustration_id: int,
+        *,
+        prompt: str | None = None,
+        negative_prompt: str | None = None,
     ) -> Changed[Illustrator]:
         """Draw the illustration again: what was sent to draw it sent again
-        with a new seed — `prompt` in place of its positive prompt where
-        given — no model asked, answered at once as the illustrator's work,
+        with a new seed — `prompt` in place of its positive prompt and
+        `negative_prompt` of its negative one where given, "" for none — no
+        model asked, answered at once as the illustrator's work,
         running; the new picture lands beside it, selected. Raises
         NotFound for one not the story's, Conflict where the story's
         illustrator is off or its engine cannot draw."""
-        work, said = domain_illustrations.redraw(self._app, story_id, illustration_id, prompt)
+        work, said = domain_illustrations.redraw(
+            self._app, story_id, illustration_id, prompt, negative_prompt
+        )
         return Changed(as_illustrator(story_id, work), said)

@@ -45,8 +45,8 @@ alone once its time is up — the user gone idle, a review's
 delay over (whoever defers a job releases it); its direct agent calls, a service asking an agent to act now
 — a forced extraction pass, a forced review, the author's answer to a
 review's question, a picture asked for, drawn again, drawn from a
-`/draw` line, or stopped; and its
-agent hooks, what follows a job's end, one agent triggering another, as
+`/draw` line, asked again where it failed or was stopped, or stopped;
+and its agent hooks, what follows a job's end, one agent triggering another, as
 a pass triggers the warm-up, or one agent's job its next, as the
 illustrator's prompt job its drawing. Every job it submits has its
 end posted to the app's thread, never waited on by the agents', and

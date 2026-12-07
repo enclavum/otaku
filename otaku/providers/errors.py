@@ -16,8 +16,8 @@ Four kinds, by where the failure came from:
 - `DeclinedError` — the model itself answered with a refusal or an
   in-stream error frame instead of content.
 
-Nothing of the transport crosses this line: `http` maps every failure
-onto these, so a caller never imports httpx.
+Nothing of the transport crosses this line: `transport.http` maps every
+failure onto these, so a caller never imports httpx.
 """
 
 
@@ -38,15 +38,23 @@ class StatusError(ProviderError):
     reader is shown, cut to fit; `detail` is the server's whole
     explanation, for a decision that must not miss a word the cut took;
     `retry_after` the seconds the server asked for before the request
-    is sent again, None where it named none."""
+    is sent again, None where it named none; `answer` the refusal's JSON
+    as it came, None where it was none — for a server whose refusal says
+    more than an explanation carries (ComfyUI's, by node)."""
 
     def __init__(
-        self, message: str, status: int, detail: str = "", retry_after: float | None = None
+        self,
+        message: str,
+        status: int,
+        detail: str = "",
+        retry_after: float | None = None,
+        answer: object = None,
     ) -> None:
         super().__init__(message)
         self.status = status
         self.detail = detail
         self.retry_after = retry_after
+        self.answer = answer
 
 
 class DeclinedError(ProviderError):

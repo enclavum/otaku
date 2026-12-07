@@ -65,12 +65,9 @@ _ALLOWED = {
     # What a frontend draws in the terminal it was LAUNCHED from — a leaf,
     # handed what it draws.
     "console": {"envvars", "formatting"},
-    # `integrations` for the illustrator, whose drawing job asks the drawing
-    # integration.
     "agents": {
         "context",
         "providers",
-        "integrations",
         "store",
         "logging",
         "formatting",
@@ -571,6 +568,7 @@ class TestInterface:
             "ExtractionResource.get",
             "ReviewResource.get",
             "DictationResource.create",
+            "DrawingModelsResource.get",
             "CardGenerationResource.create",
             "CardGenerationResource.delete",
             "CardPortraitResource.create",

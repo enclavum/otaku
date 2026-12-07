@@ -14,6 +14,10 @@ model ask reading Ollama's card. Dictation: which models each provider
 files for it, and a recording sent up as a form and its text read back.
 Decisions: which models each provider files as decision models, and
 typed questions sent up and a probability for every option read back.
+Drawing: which models each provider files as drawing models — a
+catalog's drawing list beside its others, every model of a generic
+server that answers the images call — and the kinds each provider can
+serve, said by the panel.
 The counts, the loads, the keys, the
 probe, the balance, and the error family, each with its sentence — and
 the provider panel: a section's url and key saved where they live, the
@@ -38,6 +42,7 @@ from otaku.backend.api import Api, Refused
 from otaku.encryption import unseal
 from otaku.providers import (
     ALL_CLIENTS,
+    ALL_EFFORT_LEVELS,
     Chunk,
     DecisionQuestion,
     DecisionQuestionType,
@@ -70,7 +75,6 @@ from otaku.providers.clients.ollama import OllamaClient
 from otaku.providers.clients.omlx import OmlxClient
 from otaku.providers.clients.openrouter import OpenRouterClient
 from otaku.providers.openai.completion import PROTOCOL_PARAMS, SAMPLER_PARAMS
-from otaku.providers.openai.reasoning import ALL_EFFORT_LEVELS
 from otaku.terminal.screens import models as screen_models
 from otaku.terminal.tty import clipboard
 from otaku.web import cert
@@ -529,7 +533,9 @@ class TestChatCompletion:
         # where it holds one, the effort alone on the catalogs, Ollama
         # and LM Studio — and the turn plays in every case.
         client = ALL_CLIENTS[kind](_config(server, kind, api_key="k"))
-        _, text, _ = _drain(client.completion.chat("m", [Turn("user", "u")], {}, level="none"))
+        _, text, _ = _drain(
+            client.completion.chat("m", [Turn("user", "u")], {}, thinking_level="none")
+        )
         assert _knobs(_sent(server, "messages")) == expected
         assert text == scripted.CHAT_REPLY
 
@@ -542,7 +548,7 @@ class TestChatCompletion:
         # rides there, beside the flag, for the templates that grade
         # their reasoning.
         client = ALL_CLIENTS[kind](_config(server, kind))
-        _drain(client.completion.chat("m", [Turn("user", "u")], {}, level="high"))
+        _drain(client.completion.chat("m", [Turn("user", "u")], {}, thinking_level="high"))
         body = _sent(server, "messages")
         assert body["chat_template_kwargs"] == {"enable_thinking": True, "reasoning_effort": "high"}
         assert "reasoning_effort" not in body
@@ -553,12 +559,12 @@ class TestChatCompletion:
         # as both budgets too — the off that holds on a template that
         # reads neither — and the server drops what it does not read.
         client = GenericClient(_config(server, "generic"))
-        _drain(client.completion.chat("m", [Turn("user", "u")], {}, level="high"))
+        _drain(client.completion.chat("m", [Turn("user", "u")], {}, thinking_level="high"))
         assert _knobs(_sent(server, "messages")) == {
             "reasoning_effort": "high",
             "chat_template_kwargs": {"enable_thinking": True, "reasoning_effort": "high"},
         }
-        _drain(client.completion.chat("m", [Turn("user", "u")], {}, level="none"))
+        _drain(client.completion.chat("m", [Turn("user", "u")], {}, thinking_level="none"))
         assert _knobs(_sent(server, "messages")) == {
             **EFFORT_NONE,
             **TEMPLATE_OFF,
@@ -587,7 +593,9 @@ class TestChatCompletion:
         server.refusal = "Your prompt to x:thinking exceeds the model's context length"
         client = GenericClient(_config(server, "generic"))
         with pytest.raises(StatusError):
-            _drain(client.completion.chat("x:thinking", [Turn("user", "u")], {}, level="none"))
+            _drain(
+                client.completion.chat("x:thinking", [Turn("user", "u")], {}, thinking_level="none")
+            )
         assert len(server.requests) == 1
 
     def test_a_400_naming_the_knob_retries_once_without_it(self, server: ModelServer) -> None:
@@ -596,20 +604,22 @@ class TestChatCompletion:
         server.refuse = lambda body: 400 if "reasoning_effort" in body else None
         server.refusal = "unknown field: reasoning_effort"
         client = GenericClient(_config(server, "generic"))
-        _, text, _ = _drain(client.completion.chat("m", [Turn("user", "u")], {}, level="high"))
+        _, text, _ = _drain(
+            client.completion.chat("m", [Turn("user", "u")], {}, thinking_level="high")
+        )
         assert text == scripted.CHAT_REPLY
         knobbed, plain = server.requests[-2:]
         assert knobbed["reasoning_effort"] == "high" and "reasoning_effort" not in plain
         server.refusal = "bad request"
         with pytest.raises(StatusError):
-            _drain(client.completion.chat("m", [Turn("user", "u")], {}, level="high"))
+            _drain(client.completion.chat("m", [Turn("user", "u")], {}, thinking_level="high"))
         assert len(server.requests) == 3
 
     def test_a_400_after_words_arrived_is_a_failure_not_a_retry(self, server: ModelServer) -> None:
         # A second take would repeat what is already on someone's screen.
         server.fail_after = 1
         stream = GenericClient(_config(server, "generic")).completion.chat(
-            "m", [Turn("user", "u")], {}, level="high"
+            "m", [Turn("user", "u")], {}, thinking_level="high"
         )
         with pytest.raises(UnreachableError):
             list(stream)
@@ -928,7 +938,7 @@ class TestTextCompletion:
         self, server: ModelServer, kind: str, expected: dict[str, object]
     ) -> None:
         client = ALL_CLIENTS[kind](_config(server, kind, api_key="k"))
-        _drain(client.completion.text("m", "p", {}, level="none"))
+        _drain(client.completion.text("m", "p", {}, thinking_level="none"))
         assert _knobs(_sent(server, "prompt")) == expected
 
 
@@ -1828,11 +1838,9 @@ class TestDecisions:
         assert server.requests[-1]["state"] == state
         assert decided.input_tokens is None  # the engine did not say
 
-    def test_an_engine_without_the_endpoint_is_never_asked(self, server: ModelServer) -> None:
+    def test_an_engine_without_the_endpoint_has_no_decision_half(self, server: ModelServer) -> None:
         server.decisions = {"answers": {"asleep": {"type": "noul", "noul": 0.1}}}
-        client = GenericClient(_config(server, "generic"))
-        with pytest.raises(ProviderError):
-            client.decision.decide("judge", "A state.", {"asleep": _QUESTIONS["asleep"]})
+        assert GenericClient(_config(server, "generic")).decision is None
         assert server.posts == []
 
     def test_a_refusal_is_the_error_familys(self, server: ModelServer) -> None:
@@ -1864,6 +1872,52 @@ class TestDecisions:
         assert [json.loads(text) for text in sink.texts] == [server.decisions["answers"]] * 2
 
 
+class TestDrawing:
+    def test_openrouter_files_its_drawing_list_beside_its_other_models(
+        self, server: ModelServer
+    ) -> None:
+        # A model on both lists is both kinds.
+        server.models = ["chat", "both"]
+        server.drawing_models = ["google/nano", "both"]
+        client = ALL_CLIENTS["openrouter"](_config(server, "openrouter", api_key="k"))
+        rows = {r.name: r for r in client.models.list()}
+        assert rows["chat"].kinds == {ModelKind.COMPLETION}
+        assert rows["google/nano"].kinds == {ModelKind.DRAWING}
+        assert rows["both"].kinds == {ModelKind.COMPLETION, ModelKind.DRAWING}
+
+    def test_a_drawing_list_that_does_not_answer_costs_its_rows_alone(
+        self, server: ModelServer
+    ) -> None:
+        server.models = ["chat"]
+        server.drawing_models = None
+        rows = ALL_CLIENTS["openrouter"](_config(server, "openrouter", api_key="k")).models.list()
+        assert [(r.name, r.kinds) for r in rows] == [("chat", {ModelKind.COMPLETION})]
+
+    def test_a_generic_server_that_answers_the_images_call_draws_with_every_model(
+        self, server: ModelServer
+    ) -> None:
+        server.models = ["chat"]
+        server.can_draw = True
+        rows = GenericClient(_config(server, "generic")).models.list()
+        assert [(r.name, r.kinds) for r in rows] == [
+            ("chat", {ModelKind.COMPLETION, ModelKind.DRAWING})
+        ]
+        assert server.requests == []  # the images call asks no model
+
+    def test_one_that_does_not_draws_with_none(self, server: ModelServer) -> None:
+        server.models = ["chat"]
+        rows = GenericClient(_config(server, "generic")).models.list()
+        assert [(r.name, r.kinds) for r in rows] == [("chat", {ModelKind.COMPLETION})]
+
+    def test_the_panel_says_what_each_provider_can_serve(self, app: App) -> None:
+        kinds = {row.id: row.kinds for row in app.api.providers.list(probe=False).providers}
+        writes = {ModelKind.COMPLETION, ModelKind.DICTATION}
+        assert kinds["comfyui"] == kinds["sdwebui"] == {ModelKind.DRAWING}
+        assert kinds["koboldcpp"] == writes
+        assert kinds["generic"] == {*writes, ModelKind.DRAWING}
+        assert kinds["openrouter"] == {*writes, ModelKind.DECISION, ModelKind.DRAWING}
+
+
 class TestTokenCounts:
     def test_llamacpp_counts_the_chat_body_and_a_raw_prompt(self, server: ModelServer) -> None:
         server.token_count = 42
@@ -1880,7 +1934,7 @@ class TestTokenCounts:
         # Counted as the turn would send it: the knobs beside the body,
         # the pictures on their message — what the template renders.
         client.completion.count_chat_tokens(
-            "m", [Turn("user", "u", (Image(b"x", "image/png"),))], level="none"
+            "m", [Turn("user", "u", (Image(b"x", "image/png"),))], thinking_level="none"
         )
         counted = server.requests[-1]
         assert counted["chat_template_kwargs"] == {
@@ -2488,7 +2542,7 @@ class TestFailures:
         client = GenericClient(_config(server, "generic"), error_sink=errors)
         server.refuse = lambda body: 400 if "reasoning_effort" in body else None
         server.refusal = "unknown field: reasoning_effort"
-        _drain(client.completion.chat("m", [Turn("user", "u")], {}, level="low"))
+        _drain(client.completion.chat("m", [Turn("user", "u")], {}, thinking_level="low"))
         counting = LlamaCppClient(ProviderConfig(name="llamacpp", url=DEAD), error_sink=errors)
         assert counting.completion.count_text_tokens("m", "p") is None
         assert errors.filed == []

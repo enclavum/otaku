@@ -1,4 +1,5 @@
-"""A ComfyUI workflow as otaku reads it, tested from the module's contract.
+"""A workflow's graph in ComfyUI's API format, tested from the module's
+contract.
 
 Any workflow in ComfyUI's API format has its slots found by structure
 (`find_slots`) — the output, a SaveImage, else a PreviewImage; the sampler
@@ -15,17 +16,15 @@ its own — its size its first size node's (`area_of`), and the
 reference branches it is not sent pruned (`prune`): an input linked to a
 removed node dropped where its node takes it as optional, the node
 removed where it is required — refused where the output or the sampler
-would go. The shipped workflows are read as any other.
+would go.
 """
 
 import copy
-import json
-from importlib.resources import files
 from typing import Any
 
 import pytest
 
-from otaku.integrations.drawing.comfyui.workflow import (
+from otaku.providers.clients.comfyui.graph import (
     Slot,
     WorkflowError,
     area_of,
@@ -67,7 +66,6 @@ CLASSIC: dict[str, Any] = {
 }
 # What a class takes as optional, as ComfyUI says.
 OPTIONAL = {"ReferenceLatent": {"latent"}}
-SHIPPED = files("otaku.integrations.drawing.comfyui") / "workflows"
 
 
 class TestFindSlots:
@@ -206,25 +204,6 @@ class TestPrune:
         assert prune(CLASSIC, find_slots(CLASSIC), (), is_optional) == CLASSIC
 
 
-class TestShippedWorkflows:
-    @pytest.mark.parametrize(
-        ("name", "references"), [("klein", 4), ("qwen-fp8", 3), ("qwen-gguf", 3)]
-    )
-    def test_each_is_read_as_any_other(self, name: str, references: int) -> None:
-        flow = json.loads((SHIPPED / f"{name}.json").read_text(encoding="utf-8"))
-        slots = find_slots(flow)
-        assert len(slots.references) == references
-        assert slots.seed is not None and slots.sizes and slots.model is not None
-
-    @pytest.mark.parametrize("name", ["klein", "qwen-fp8", "qwen-gguf"])
-    def test_each_draws_with_no_reference_at_all(self, name: str) -> None:
-        flow = json.loads((SHIPPED / f"{name}.json").read_text(encoding="utf-8"))
-        slots = find_slots(flow)
-        pruned = prune(flow, slots, slots.references, comfyui_optional)
-        assert slots.output in pruned and slots.sampler in pruned
-        assert not any(node["class_type"] == "LoadImage" for node in pruned.values())
-
-
 def filled(workflow: dict[str, Any], **given: Any) -> dict[str, Any]:
     """`workflow` filled for one portrait picture, `given` laid over it."""
     values: dict[str, Any] = {
@@ -244,13 +223,3 @@ def is_optional(class_type: str, name: str) -> bool:
 
 def never_optional(class_type: str, name: str) -> bool:
     return False
-
-
-def comfyui_optional(class_type: str, name: str) -> bool:
-    """What ComfyUI takes as optional of the shipped workflows' classes."""
-    taken = {
-        "ReferenceLatent": {"latent"},
-        "TextEncodeQwenImageEditPlus": {"image1", "image2", "image3", "vae"},
-        "CLIPLoader": {"device"},
-    }
-    return name in taken.get(class_type, set())

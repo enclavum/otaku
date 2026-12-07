@@ -1,9 +1,10 @@
 """A model as otaku keeps and describes it. Its own settings, saved
 under its name in models.toml: the inference parameters /set knows and
 the thinking levels it takes — the vocabulary every menu is offered
-through (`api.providers.models.settings`) — how a model's entry reads in
-it (`read_entry`), what the vocabulary cannot read passed over and said
-once, when the model becomes current (`entry_notes`); then the settings
+through (`api.providers.models.settings`) — and a seed of otaku's own
+choosing, for a request it seeds (`generate_seed`); how a model's entry
+reads in it (`read_entry`), what the vocabulary cannot read passed over
+and said once, when the model becomes current (`entry_notes`); then the settings
 operated: a model's as they stand on a provider (`describe`), its
 thinking level and its parameters written, each write typed, held to
 its bounds and refused for what it declines. And its capabilities in a
@@ -15,6 +16,7 @@ warm-up decides by."""
 from __future__ import annotations
 
 import json
+import secrets
 import threading
 from collections.abc import Mapping
 from dataclasses import dataclass, fields, replace
@@ -24,11 +26,16 @@ from typing import TYPE_CHECKING
 from otaku.backend.errors import NO_MODEL_HINT, Conflict, Invalid, NotFound, Unavailable
 from otaku.context.prompt import WireTurn
 from otaku.providers import (
+    EFFORT_LEVELS,
+    SWITCH_LEVELS,
+    DrawingModelInfo,
     ModelCapabilities,
     ModelInfo,
     OpenAIClient,
+    ProviderClient,
     ProviderError,
-    reasoning,
+    budget_of,
+    is_level,
     templates,
 )
 from otaku.settings import models as models_file
@@ -44,12 +51,7 @@ if TYPE_CHECKING:
 # switch's two words instead, or a budget besides — and that is what a
 # menu offers (`api.providers.models.settings`).
 THINK_UNSET: str = models_file.THINK_UNSET
-THINK_MENU: tuple[str, ...] = (THINK_UNSET, *reasoning.EFFORT_LEVELS)
-
-# The ladder's rungs in the wire's order, weakest to strongest, and the
-# switch's two words, for a frontend listing what a model takes.
-EFFORT_LEVELS: tuple[str, ...] = reasoning.EFFORT_LEVELS
-SWITCH_LEVELS: tuple[str, ...] = reasoning.SWITCH_LEVELS
+THINK_MENU: tuple[str, ...] = (THINK_UNSET, *EFFORT_LEVELS)
 
 
 @dataclass(frozen=True)
@@ -82,6 +84,8 @@ PARAMETERS: dict[str, Parameter] = {
     # them back).
     "stop": Parameter(list),
 }
+# The seeds otaku chooses itself: every engine takes one this large.
+_SEED_LIMIT = 2**32
 
 
 @dataclass(frozen=True)
@@ -186,11 +190,16 @@ def parse_stops(raw: str) -> list[str]:
     return stops
 
 
+def generate_seed() -> int:
+    """A seed of otaku's own choosing, for a request it seeds."""
+    return secrets.randbelow(_SEED_LIMIT)
+
+
 def _is_think(value: object) -> bool:
     """A level the wire spells, or the way out — anything else is a hand
     edit the engine would refuse. A budget is digits, quoted or not."""
     return isinstance(value, str | int) and (
-        value == models_file.THINK_UNSET or reasoning.is_level(str(value))
+        value == models_file.THINK_UNSET or is_level(str(value))
     )
 
 
@@ -300,7 +309,7 @@ def set_think(app: App, provider: str, model: str, level: str) -> str:
     facts = get_model_settings(app, provider, model)
     listed = levels_text(facts.levels, facts.budget)
     value = level.strip().lower()
-    budget = reasoning.budget_of(value)
+    budget = budget_of(value)
     if budget is not None:
         if not facts.budget:
             raise Invalid(
@@ -363,7 +372,7 @@ def delete_parameter(app: App, provider: str, model: str, name: str) -> str:
 def think_word(level: str) -> str:
     """A level as a sentence says it: a budget as "20 token budget", a
     word as itself."""
-    return f"{level} token budget" if reasoning.budget_of(level) is not None else level
+    return f"{level} token budget" if budget_of(level) is not None else level
 
 
 def levels_text(levels: tuple[str, ...], budget: bool) -> str:
@@ -395,7 +404,7 @@ def _client_of(app: App, provider: str) -> OpenAIClient | None:
     selected). Raises NotFound for a name that is not configured."""
     if not provider:
         return None
-    client = app._providers.get(provider)
+    client = app._providers.get_openai_client(provider)
     if client is None:
         raise NotFound(f"Unknown provider {provider!r}.")
     return client
@@ -461,9 +470,7 @@ def reasoning_words(caps: ModelCapabilities | None) -> str:
         return "unknown"
     ways = []
     if caps.reasoning_efforts:
-        ways.append(
-            ", ".join(rung for rung in reasoning.EFFORT_LEVELS if rung in caps.reasoning_efforts)
-        )
+        ways.append(", ".join(rung for rung in EFFORT_LEVELS if rung in caps.reasoning_efforts))
     elif caps.reasoning_switch:
         ways.append("on / off")
     if caps.reasoning_budget:
@@ -564,6 +571,45 @@ def listed_name(app: App, model: ModelRef) -> str:
     return found.name if found is not None else model.name
 
 
+# ---------- a drawing model ----------
+
+
+def find_drawing_client(app: App, model: ModelRef | None) -> tuple[ProviderClient | None, str]:
+    """The client `model` is drawn by — its provider's, its drawing half
+    set — and why it cannot draw, read off the settings alone, nothing
+    asked: none chosen, its provider not configured or drawing nothing,
+    what the half itself says (a key missing). `(None, why)` where it
+    cannot, `(client, "")` where it may."""
+    if model is None:
+        return None, "No drawing model is chosen."
+    client = app._providers.get(model.provider)
+    if client is None:
+        return None, f"No provider is named {model.provider}."
+    if client.drawing is None:
+        return None, f"{client.label} draws nothing."
+    issue = client.drawing.find_issue(model.name)
+    return (None, issue) if issue else (client, "")
+
+
+def get_drawing_model(app: App, provider: str, model: str) -> DrawingModelInfo:
+    """A provider's drawing model, as its drawing half describes it —
+    asked of the engine where it says (ComfyUI reads the workflow) — and
+    why it cannot draw, the half's word or the settings'. Safe from any
+    thread, and slow on purpose: the engine is asked. Raises NotFound for
+    a provider that is not configured or draws nothing, Unavailable for
+    what the engine refuses."""
+    client = app._providers.get(provider)
+    if client is None:
+        raise NotFound(f"Unknown provider {provider!r}.")
+    if client.drawing is None:
+        raise NotFound(f"{client.label} draws nothing.")
+    try:
+        found = client.drawing.describe(model)
+    except ProviderError as e:
+        raise Unavailable(str(e)) from e
+    return replace(found, issue=found.issue or client.drawing.find_issue(model))
+
+
 # ---------- a provider's models ----------
 
 
@@ -634,7 +680,7 @@ def unload_model(app: App, provider: str, model: str) -> str:
     return f"Unloaded {model}."
 
 
-def _managed(app: App, provider: str) -> OpenAIClient:
+def _managed(app: App, provider: str) -> ProviderClient:
     client = app._providers.get(provider)
     if client is None:
         raise NotFound(f"Unknown provider {provider!r}.")

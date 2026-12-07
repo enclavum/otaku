@@ -1,5 +1,6 @@
-"""One module per engine; the registry's `ALL_CLIENTS` maps their ids to
-the classes in the panel's canonical order. Beside them, what a local
+"""One module per engine — a package for one too big for a module
+(`comfyui`); the registry's `ALL_CLIENTS` maps their ids to the classes
+in the panel's canonical order. Beside them, what a local
 engine's `autoconfigure` consults about this machine: an app's own
 config file, the command lines of the engines running now, and the host
 its section names."""

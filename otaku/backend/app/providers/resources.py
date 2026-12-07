@@ -1,19 +1,19 @@
 """The providers as a frontend reaches them: the picker's listing and a
 provider's own section (its url and key). The work is the domain's
-(`app.providers.services`); a provider's models and a model's own
-settings are `api.app.models`', the model in use and the one lore
+(`app.providers.services`); a provider's models, a model's own
+settings and a drawing model are `api.app.models`', the model in use and the one lore
 extraction asks the app's (`api.app`)."""
 
 from __future__ import annotations
 
 from otaku.backend.app.core.services import App
-from otaku.backend.app.models.resources import ModelsResource
+from otaku.backend.app.models.resources import DrawingModelsResource, ModelsResource
 from otaku.backend.app.models.schemas import as_model
-from otaku.backend.app.models.services import EFFORT_LEVELS, PARAMETERS
+from otaku.backend.app.models.services import PARAMETERS
 from otaku.backend.app.providers import services as domain_providers
 from otaku.backend.app.providers.schemas import ListedProvider, Provider, ProviderListing
 from otaku.backend.base import UNCHANGED, Changed, Resource, Unchanged, any_thread
-from otaku.providers import ALL_CLIENTS, Locality
+from otaku.providers import ALL_CLIENTS, EFFORT_LEVELS, Locality
 
 
 class ProvidersResource(Resource):
@@ -23,6 +23,7 @@ class ProvidersResource(Resource):
     def __init__(self, app: App) -> None:
         super().__init__(app)
         self.models = ModelsResource(app)
+        self.drawing_models = DrawingModelsResource(app)
 
     @any_thread
     def list(self, *, scope: str = "", probe: bool = True) -> ProviderListing:
@@ -49,6 +50,7 @@ class ProvidersResource(Resource):
                     id=name,
                     label=cls.label if cls is not None else name,
                     locality=cls.locality if cls is not None else Locality.UNKNOWN,
+                    kinds=cls.supported_model_kinds if cls is not None else frozenset(),
                     configured=name in asked.configured,
                     url=config.url if config is not None else "",
                     asked=name in asked.asked,

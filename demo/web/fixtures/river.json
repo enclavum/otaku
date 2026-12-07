@@ -14,6 +14,7 @@
   "next_join": "paragraph",
   "completion_type": "chat",
   "can_attach": false,
+  "can_illustrate": false,
   "is_on_cloud": false,
   "question": {
    "text": "Do you follow the water into the culvert?\n1. I go in, lantern first\n2. I ask the voice its name before I move\n3. I climb out and go back for Tallis",
@@ -40,6 +41,7 @@
    "provider": null,
    "model": null,
    "attachments": [],
+   "illustrations": [],
    "mode": "chat",
    "pinned": false,
    "can_pin": true,
@@ -72,6 +74,7 @@
    "provider": null,
    "model": null,
    "attachments": [],
+   "illustrations": [],
    "mode": "chat",
    "pinned": false,
    "can_pin": true,
@@ -96,6 +99,7 @@
    "provider": null,
    "model": null,
    "attachments": [],
+   "illustrations": [],
    "mode": "chat",
    "pinned": false,
    "can_pin": true,
@@ -120,6 +124,7 @@
    "provider": null,
    "model": null,
    "attachments": [],
+   "illustrations": [],
    "mode": "chat",
    "pinned": false,
    "can_pin": true,
@@ -144,6 +149,7 @@
    "provider": null,
    "model": null,
    "attachments": [],
+   "illustrations": [],
    "mode": "chat",
    "pinned": false,
    "can_pin": true,
@@ -168,6 +174,7 @@
    "provider": null,
    "model": null,
    "attachments": [],
+   "illustrations": [],
    "mode": "chat",
    "pinned": false,
    "can_pin": true,
@@ -192,6 +199,7 @@
    "provider": null,
    "model": null,
    "attachments": [],
+   "illustrations": [],
    "mode": "chat",
    "pinned": false,
    "can_pin": true,
@@ -216,6 +224,7 @@
    "provider": null,
    "model": null,
    "attachments": [],
+   "illustrations": [],
    "mode": "chat",
    "pinned": false,
    "can_pin": true,
@@ -240,6 +249,7 @@
    "provider": null,
    "model": null,
    "attachments": [],
+   "illustrations": [],
    "mode": "chat",
    "pinned": false,
    "can_pin": true,
@@ -264,6 +274,7 @@
    "provider": null,
    "model": null,
    "attachments": [],
+   "illustrations": [],
    "mode": "chat",
    "pinned": false,
    "can_pin": true,
@@ -288,6 +299,7 @@
    "provider": null,
    "model": null,
    "attachments": [],
+   "illustrations": [],
    "mode": "chat",
    "pinned": false,
    "can_pin": true,
@@ -312,6 +324,7 @@
    "provider": null,
    "model": null,
    "attachments": [],
+   "illustrations": [],
    "mode": "chat",
    "pinned": false,
    "can_pin": true,
@@ -344,6 +357,7 @@
    "provider": null,
    "model": null,
    "attachments": [],
+   "illustrations": [],
    "mode": "chat",
    "pinned": false,
    "can_pin": true,
@@ -368,6 +382,7 @@
    "provider": null,
    "model": null,
    "attachments": [],
+   "illustrations": [],
    "mode": "chat",
    "pinned": false,
    "can_pin": true,
@@ -392,6 +407,7 @@
    "provider": null,
    "model": null,
    "attachments": [],
+   "illustrations": [],
    "mode": "chat",
    "pinned": false,
    "can_pin": true,
@@ -416,6 +432,7 @@
    "provider": null,
    "model": null,
    "attachments": [],
+   "illustrations": [],
    "mode": "chat",
    "pinned": false,
    "can_pin": true,
@@ -453,6 +470,7 @@
      "size": 317287
     }
    ],
+   "illustrations": [],
    "mode": "chat",
    "pinned": false,
    "can_pin": true,
@@ -477,6 +495,7 @@
    "provider": null,
    "model": null,
    "attachments": [],
+   "illustrations": [],
    "mode": "chat",
    "pinned": false,
    "can_pin": true,
@@ -997,6 +1016,40 @@
    "injection_label": null,
    "prompt_name": null,
    "values": []
+  },
+  {
+   "name": "illustrator",
+   "label": "Illustrator agent",
+   "tool": null,
+   "enabled": true,
+   "injection_label": null,
+   "prompt_name": null,
+   "values": [
+    {
+     "name": "prompt_model",
+     "label": "Model",
+     "value": "",
+     "choices": []
+    },
+    {
+     "name": "drawing_model",
+     "label": "Drawing model",
+     "value": "",
+     "choices": []
+    },
+    {
+     "name": "prompt_addon",
+     "label": "Prompt add-on",
+     "value": "",
+     "choices": []
+    },
+    {
+     "name": "negative_prompt",
+     "label": "Negative prompt",
+     "value": "",
+     "choices": []
+    }
+   ]
   }
  ],
  "lore": {

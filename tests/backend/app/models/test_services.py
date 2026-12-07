@@ -22,8 +22,9 @@ from otaku.backend.app.models.services import (
     parse_stops,
 )
 from otaku.context.prompt import WireTurn
+from otaku.providers import OpenAIClient
+from otaku.providers.base.templates import PLAIN, TEXT_TEMPLATES, TextTemplate
 from otaku.providers.openai.completion import PROTOCOL_PARAMS
-from otaku.providers.openai.templates import PLAIN, TEXT_TEMPLATES, TextTemplate
 from otaku.providers.registry import ALL_CLIENTS
 from otaku.settings.models import THINK_UNSET
 
@@ -56,12 +57,17 @@ class TestParamBounds:
 
 
 class TestParamsVocabulary:
-    def test_every_provider_declares_what_it_reads_in_the_set_vocabulary(self) -> None:
+    def test_every_provider_that_completes_declares_what_it_reads_in_the_set_vocabulary(
+        self,
+    ) -> None:
         # A declaration outside the vocabulary names a parameter nobody
         # can set; one short of the protocol's own denies what every
         # OpenAI endpoint reads — but for the penalties, of which an
-        # engine may have one sampler (KoboldCpp's presence term).
+        # engine may have one sampler (KoboldCpp's presence term). A
+        # provider that only draws reads none.
         for kind, client_class in ALL_CLIENTS.items():
+            if not issubclass(client_class, OpenAIClient):
+                continue
             declared = client_class.completion_class.supported_params
             assert declared <= set(PARAMETERS), kind
             assert PROTOCOL_PARAMS - {"presence_penalty", "frequency_penalty"} <= declared, kind

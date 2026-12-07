@@ -48,7 +48,7 @@ from otaku.providers import (
     OpenAIClient,
     ProviderError,
     Registry,
-    reasoning,
+    find_thinking_off_level,
     templates,
 )
 from otaku.settings import config as config_file
@@ -326,7 +326,7 @@ class App:
 
     def _client(self, model: ModelRef | None) -> OpenAIClient | None:
         """The client that serves `model`; None for none."""
-        return self._providers.get(model.provider) if model is not None else None
+        return self._providers.get_openai_client(model.provider) if model is not None else None
 
     def _model_facts(self) -> "models.ModelFacts":
         """The model in use as it stands (`ModelFacts`) — read off what is
@@ -393,11 +393,11 @@ class App:
         Then each saved value the vocabulary no longer makes sense of is
         said (`models.entry_notes`). And an entry with no think
         key reads as OFF where the provider says the model thinks — the
-        off word of its shape (`reasoning.off_level`), written as `/set
-        think off` would write it, so from then on the model has a row and
-        every word means what it always did — and as nothing where the
-        provider cannot describe the model or says it does not think: no
-        row, unset until the provider can say."""
+        level that turns its thinking off (`find_thinking_off_level`),
+        written as `/set think off` would write it, so from then on the
+        model has a row and every word means what it always did — and as
+        nothing where the provider cannot describe the model or says it
+        does not think: no row, unset until the provider can say."""
         model = self._model(ModelRole.WRITING)
         client = self._client(model)
         if model is None or client is None:
@@ -415,7 +415,7 @@ class App:
         notes = models.entry_notes(self._model_entries().get(model.name, {}), model.name)
         if self._model_settings(model.name).think is None:
             found = client.models.cached(model.name)
-            word = reasoning.off_level(found.capabilities if found is not None else None)
+            word = find_thinking_off_level(found.capabilities if found is not None else None)
             if word is not None:
                 try:
                     self._write_model_settings(model.name, {models_file.THINK_KEY: word})

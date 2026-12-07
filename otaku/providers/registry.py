@@ -1,9 +1,10 @@
 """Provider lookup and fan-out — and the probe that asks a provider
 before it is saved.
 
-The section name IS the engine: `ALL_CLIENTS` maps the eight names to
+The section name IS the engine: `ALL_CLIENTS` maps the ten names to
 their clients in the model picker's canonical order — the engines on
-this machine, the generic provider, the catalogs — and a
+this machine, those that draw after those that write, the generic
+provider, the catalogs — and a
 section named anything else is not served: the registry leaves it out
 and names it in `ignored`, for the launch to say so. One section per
 engine; a second server of one kind is not a thing yet. First-run
@@ -29,6 +30,10 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from typing import TypeVar
 
+from otaku.providers.base.auth import KeySource
+from otaku.providers.base.client import ProviderCapabilities, ProviderClient
+from otaku.providers.base.models import Locality, ModelInfo
+from otaku.providers.clients.comfyui import ComfyUIClient
 from otaku.providers.clients.generic import GenericClient
 from otaku.providers.clients.koboldcpp import KoboldCppClient
 from otaku.providers.clients.llamacpp import LlamaCppClient
@@ -37,22 +42,23 @@ from otaku.providers.clients.nanogpt import NanoGptClient
 from otaku.providers.clients.ollama import OllamaClient
 from otaku.providers.clients.omlx import OmlxClient
 from otaku.providers.clients.openrouter import OpenRouterClient
+from otaku.providers.clients.sdwebui import SDWebUIClient
 from otaku.providers.errors import ProviderError, UnauthorizedError, UnreachableError
-from otaku.providers.http import LISTING_TIMEOUT, ErrorSink
-from otaku.providers.openai.auth import KeySource
-from otaku.providers.openai.client import OpenAIClient, ProviderCapabilities
-from otaku.providers.openai.completion import RequestSink
-from otaku.providers.openai.models import Locality, ModelInfo
+from otaku.providers.logging import ErrorSink, RequestSink
+from otaku.providers.openai.client import OpenAIClient
+from otaku.providers.transport.http import LISTING_TIMEOUT
 from otaku.settings.providers import ProviderConfig
 
 _T = TypeVar("_T")  # Registry.map's result type
 
-ALL_CLIENTS: dict[str, type[OpenAIClient]] = {
+ALL_CLIENTS: dict[str, type[ProviderClient]] = {
     LlamaCppClient.id: LlamaCppClient,
     KoboldCppClient.id: KoboldCppClient,
     OllamaClient.id: OllamaClient,
     OmlxClient.id: OmlxClient,
     LmStudioClient.id: LmStudioClient,
+    ComfyUIClient.id: ComfyUIClient,
+    SDWebUIClient.id: SDWebUIClient,
     GenericClient.id: GenericClient,
     OpenRouterClient.id: OpenRouterClient,
     NanoGptClient.id: NanoGptClient,
@@ -129,14 +135,14 @@ class Registry:
         self._request_sink = request_sink
         self._error_sink = error_sink
         self._smooth = smooth
-        self._clients: dict[str, OpenAIClient] = {}
+        self._clients: dict[str, ProviderClient] = {}
         self._lock = threading.Lock()  # a fan-out builds beside a panel save
 
     def list(self) -> Ids:
         """The configured providers' ids, sorted."""
         return sorted(self.configs)
 
-    def get(self, provider: str) -> OpenAIClient | None:
+    def get(self, provider: str) -> ProviderClient | None:
         """The named provider's client, cached — its engine chosen by the
         name (see the module docstring); None for a provider that is not
         configured."""
@@ -147,6 +153,13 @@ class Registry:
             if config is None:
                 return None
             return self._build(config)
+
+    def get_openai_client(self, provider: str) -> OpenAIClient | None:
+        """The named provider's client where it serves completions — an
+        OpenAI server's; None for a provider that is not configured, or
+        that only draws."""
+        client = self.get(provider)
+        return client if isinstance(client, OpenAIClient) else None
 
     def update(self, config: ProviderConfig) -> None:
         """Swap one provider's configuration for the running app and
@@ -196,13 +209,20 @@ class Registry:
         with ThreadPoolExecutor(max_workers=len(asked)) as pool:
             return list(pool.map(fn, asked))
 
-    def _build(self, config: ProviderConfig) -> OpenAIClient:
-        client = ALL_CLIENTS[config.name](
-            config,
-            request_sink=self._request_sink,
-            error_sink=self._error_sink,
-            smooth=self._smooth,
-        )
+    def _build(self, config: ProviderConfig) -> ProviderClient:
+        """The client of `config`'s engine, built and cached — smoothing
+        handed to one that streams completions alone."""
+        engine = ALL_CLIENTS[config.name]
+        client: ProviderClient
+        if issubclass(engine, OpenAIClient):
+            client = engine(
+                config,
+                request_sink=self._request_sink,
+                error_sink=self._error_sink,
+                smooth=self._smooth,
+            )
+        else:
+            client = engine(config, request_sink=self._request_sink, error_sink=self._error_sink)
         self._clients[config.name] = client
         return client
 

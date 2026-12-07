@@ -32,8 +32,8 @@ from otaku.settings import models as models_file
 from otaku.store.files import FileType
 from otaku.store.schema import Message
 from scenarios.support import server as scripted
-from scenarios.support.drawing import PREVIEW, DrawingServer
-from scenarios.support.harness import MODEL, set_config, set_config_provider
+from scenarios.support.drawing import PREVIEW, WORKFLOW, DrawingServer
+from scenarios.support.harness import MODEL, set_config, set_config_provider, set_drawing_provider
 from scenarios.support.server import ModelServer
 from scenarios.web.conftest import Page, serving
 
@@ -1419,17 +1419,19 @@ class TestThePicker:
         # this machine first, the generic provider between them and the
         # catalogs.
         panel = page.get("/api/providers")
-        assert [p["id"] for p in panel["providers"]][:6] == [
+        assert [p["id"] for p in panel["providers"]][:8] == [
             "llamacpp",
             "koboldcpp",
             "ollama",
             "omlx",
             "lmstudio",
+            "comfyui",
+            "sdwebui",
             "generic",
         ]
         by_name = {p["id"]: p["locality"] for p in panel["providers"]}
         assert by_name["generic"] == "unknown"
-        assert by_name["llamacpp"] == "local"
+        assert by_name["llamacpp"] == by_name["comfyui"] == "local"
         assert by_name["openrouter"] == "remote"
 
     def test_the_two_phases_ask_the_panel_between_them(self, page: Page) -> None:
@@ -1766,25 +1768,45 @@ class TestCardGenerationOverTheWire:
 
 
 class TestDrawingOverTheWire:
-    """The drawing presets listed; the illustrator asked over the wire —
-    answered at once with where it is polled, its picture so far served
-    and never kept — and a card's portrait drawn off the app's thread, so
-    nothing waits behind it, and given up."""
+    """A drawing model described over the wire — its name a path segment,
+    a slash in it encoded — and each provider's kinds listed; the
+    drawing model kept for every story pinned as a role's; the illustrator
+    asked over the wire — answered at once with where it is polled, its
+    picture so far served and never kept — and a card's portrait drawn off
+    the app's thread, so nothing waits behind it, and given up."""
 
-    def test_the_presets_are_listed_each_with_its_engine(self, page: Page) -> None:
-        items = page.get("/api/integrations/drawing-presets")["items"]
-        assert [each["name"] for each in items] == [
-            "comfyui/klein",
-            "comfyui/qwen-fp8",
-            "comfyui/qwen-gguf",
-        ]
-        assert items[0] == {
-            "name": "comfyui/klein",
-            "label": "Klein 4B",
-            "engine": "comfyui",
-            "engine_label": "ComfyUI",
-            "issue": "",
-        }
+    def test_a_drawing_model_is_described_its_name_one_segment(
+        self, server: ModelServer, drawing: DrawingServer, tmp_path: Path
+    ) -> None:
+        drawing.workflows["portraits/mine.json"] = drawing.workflows[WORKFLOW]
+        with serving(server, tmp_path, prepare=_drawing_by(drawing)) as page:
+            klein = page.get(f"/api/providers/comfyui/drawing-models/{WORKFLOW}")
+            assert klein == {
+                "label": "klein",
+                "title": "",
+                "references": 4,
+                "can_take_negative_prompt": False,
+                "can_set_seed": True,
+                "issue": "",
+            }
+            mine = page.get("/api/providers/comfyui/drawing-models/portraits%2Fmine.json")
+            assert mine["label"] == "portraits/mine"
+            assert page.status("/api/providers/llamacpp/drawing-models/x") == 404
+            listed = {
+                row["id"]: row["kinds"]
+                for row in page.get("/api/providers?probe=false")["providers"]
+            }
+            assert listed["comfyui"] == ["drawing"]
+
+    def test_the_drawing_model_kept_for_every_story_is_pinned_over_the_wire(
+        self, server: ModelServer, drawing: DrawingServer, tmp_path: Path
+    ) -> None:
+        with serving(server, tmp_path, prepare=_drawing_by(drawing)) as page:
+            _draw_with_klein(page)
+            kept = page.get("/api/app")["models"]["drawing"]
+            assert (kept["provider"], kept["name"]) == ("comfyui", WORKFLOW)
+            assert page.patch("/api/app", {"models": {"drawing": None}})["notice"]
+            assert "drawing" not in page.get("/api/app")["models"]
 
     def test_the_illustrator_says_where_it_is_polled_and_its_preview_is_never_kept(
         self, server: ModelServer, drawing: DrawingServer, tmp_path: Path
@@ -1792,6 +1814,7 @@ class TestDrawingOverTheWire:
         server.script = _answering_the_illustrator
         drawing.pause.set()
         with serving(server, tmp_path, prepare=_drawing_by(drawing)) as page:
+            _draw_with_klein(page)
             story = page.made()
             page.patch(f"/api/stories/{story}/settings/supervisor", {"enabled": False})
             page.play("I climb the stairs.")
@@ -1817,11 +1840,11 @@ class TestDrawingOverTheWire:
             card = _bare_card(page)
             page.patch(f"/api/cards/{card}", {"description": "A grey cat on a sill."})
             path = f"/api/cards/{card}/portrait"
-            assert page.status(path, method="POST") == 400  # no preset named
+            assert page.status(path, method="POST") == 400  # no drawing model named
             answered: dict[str, Any] = {}
             drawing_it = threading.Thread(
                 target=lambda: answered.update(
-                    portrait=page.answer("POST", path, {"drawing_preset": "comfyui/klein"})
+                    portrait=page.answer("POST", path, {"drawing_model": f"comfyui/{WORKFLOW}"})
                 )
             )
             drawing_it.start()
@@ -2051,11 +2074,16 @@ def _drawing_by(drawing: DrawingServer) -> Callable[[Path], None]:
     """What a home folder holds to draw by the scripted ComfyUI."""
 
     def prepare(root: Path) -> None:
-        Paths.resolve(root).integrations_file.write_text(
-            f'[drawing.comfyui]\nurl = "{drawing.url}"\napi_key = ""\n', encoding="utf-8"
-        )
+        set_drawing_provider(root, drawing.url)
 
     return prepare
+
+
+def _draw_with_klein(page: Page) -> None:
+    """The scripted ComfyUI's Klein pinned as the drawing model kept for
+    every story that names none, as the page's picker pins it."""
+    model = {"provider": "comfyui", "name": WORKFLOW}
+    assert page.patch("/api/app", {"models": {"drawing": model}})["notice"]
 
 
 def _answering_the_illustrator(body: dict[str, Any]) -> str:

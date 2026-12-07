@@ -5,7 +5,7 @@ here touches the network or knows an engine.
 
 from typing import Any
 
-from otaku.providers.http import explanation, positive_int
+from otaku.providers.transport.http import explanation, positive_int
 
 Usage = tuple[int | None, int | None, int | None]  # prompt, completion and cached tokens
 

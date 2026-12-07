@@ -11,20 +11,19 @@ not say, so no effort is reported as honoured or not.
 
 from typing import Any, ClassVar
 
+from otaku.providers.base.client import Bounds
+from otaku.providers.base.models import Listing, Locality, ModelCapabilities, ModelInfo, ModelState
 from otaku.providers.clients import local_engines_host, read_home_json
 from otaku.providers.errors import StatusError
-from otaku.providers.http import PROBE_TIMEOUT, Cut, Http, positive_int
-from otaku.providers.openai import reasoning
 from otaku.providers.openai.client import OpenAIClient
-from otaku.providers.openai.completion import PROTOCOL_PARAMS, Bounds, OpenAICompletion
-from otaku.providers.openai.models import (
-    Listing,
-    Locality,
-    ModelCapabilities,
-    ModelInfo,
-    ModelState,
-    OpenAIModels,
+from otaku.providers.openai.completion import (
+    EFFORT_KNOB,
+    PROTOCOL_PARAMS,
+    OpenAICompletion,
+    from_wire,
 )
+from otaku.providers.openai.models import OpenAIModels
+from otaku.providers.transport.http import PROBE_TIMEOUT, Cut, Http, positive_int
 from otaku.settings.providers import ProviderConfig
 
 
@@ -162,7 +161,7 @@ class LmStudioModels(OpenAIModels):
         vision = bool(caps["vision"]) if "vision" in caps else None
         spec = caps.get("reasoning")
         options = spec.get("allowed_options") if isinstance(spec, dict) else None
-        levels = reasoning.from_wire(options) if isinstance(options, list) else None
+        levels = from_wire(options) if isinstance(options, list) else None
         return ModelCapabilities(
             vision=vision,
             reasoning_efforts=levels,
@@ -185,7 +184,7 @@ class LmStudioCompletion(OpenAICompletion):
         "frequency_penalty": (None, None),
         "repetition_penalty": (0, None),
     }
-    chat_reasoning_knobs: ClassVar[frozenset[str]] = frozenset({reasoning.EFFORT_KNOB})
+    chat_reasoning_knobs: ClassVar[frozenset[str]] = frozenset({EFFORT_KNOB})
 
     def _convert_params(self, params: dict[str, object]) -> dict[str, object]:
         if "repetition_penalty" not in params:

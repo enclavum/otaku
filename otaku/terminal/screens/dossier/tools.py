@@ -63,11 +63,11 @@ class _ToolField:
 # the same table (`web/static/js/screens/tools.js`). A setting without a caption
 # is not drawn: nothing here could say what it is for.
 _ABOUT: dict[str, str] = {
+    "supervisor": "Follows the story's state after each reply and tracks:",
     "extractor": (
         "Reads the story and creates two-level summaries — per scene and rollup. Finds "
         "story characters and writes their first-view journals per scene."
     ),
-    "supervisor": "Follows the story's state after each reply and tracks:",
     "warm_up": (
         "Speeds up the model's next reply by refreshing its cache when it goes stale. "
         "Local models only.\n"
@@ -94,11 +94,11 @@ _ABOUT: dict[str, str] = {
 }
 
 # What an agent does, over its caption: the first line of its own
-# docstring (`agents.extractor`, `agents.supervisor`, `agents.warm_up`),
+# docstring (`agents.supervisor`, `agents.extractor`, `agents.warm_up`),
 # "the agent" for its name, which the title above gives.
 _INTRO: dict[str, str] = {
-    "extractor": "The agent distils lore into memory.",
-    "supervisor": "The agent tracks the story's state.",
+    "supervisor": "The agent tracks the story's short-term memory.",
+    "extractor": "The agent distils lore into long-term memory.",
     "warm_up": "The agent prefills the KV cache for the next user turn.",
 }
 

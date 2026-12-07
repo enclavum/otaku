@@ -154,7 +154,7 @@ tags:
   - name: Messages
     description: A story's chain — read, corrected, played on, a card brought in, regenerated, taken back.
   - name: Illustrations
-    description: A story's illustrations — the illustrator asked for a picture of a message and followed until it is drawn, an illustration selected, deleted, drawn again.
+    description: A story's illustrations — the illustrator asked for a picture of a message and followed until it is drawn, its failed or stopped job asked again, an illustration selected, deleted, drawn again.
   - name: State
     description: A story's state — as it stood at a message, the author's edits of it — and the review that makes it.
   - name: Lore
@@ -172,7 +172,7 @@ tags:
   - name: Providers
     description: The providers, their models, and a model's own settings.
   - name: Integrations
-    description: Web search's key, the drawing presets, and a request to otaku's author.
+    description: Web search's key, and a request to otaku's author.
   - name: Reports
     description: The tokens spent, what otaku knows, what the accounts have left.
   - name: Settings
@@ -894,7 +894,7 @@ paths:
       operationId: createRedraw
       tags: [Illustrations]
       summary: Draw an illustration again
-      description: What was sent to draw it sent again with a new seed — `prompt` in place of its positive prompt where given — no model asked; the new picture lands beside it, selected. Answered at once as the illustrator's work, running, polled where `Location` says. The story's illustrator off or its engine unable to draw is a 409.
+      description: What was sent to draw it sent again with a new seed — `prompt` in place of its positive prompt and `negative_prompt` of its negative one where given — no model asked; the new picture lands beside it, selected. Answered at once as the illustrator's work, running, polled where `Location` says. The story's illustrator off or its engine unable to draw is a 409.
       requestBody:
         required: true
         content:
@@ -903,6 +903,7 @@ paths:
               type: object
               properties:
                 prompt: { type: string, description: "The positive prompt to draw from instead; left out, the one it was drawn from." }
+                negative_prompt: { type: string, description: 'The negative prompt to draw with instead, "" for none; left out, the one it was drawn with.' }
       responses:
         default: { $ref: "#/components/responses/Failed" }
         "202":
@@ -994,6 +995,28 @@ paths:
           content:
             image/jpeg: { schema: { type: string, format: binary } }
             image/png: { schema: { type: string, format: binary } }
+
+  /api/stories/{story}/illustrator/retries:
+    parameters:
+      - $ref: "#/components/parameters/Story"
+    post:
+      operationId: createIllustratorRetry
+      tags: [Illustrations]
+      summary: Ask the illustrator's last job, which failed or was stopped, again
+      description: What to draw written again for its message, the story read as it stands — or the drawing sent again with a new seed, with the story's drawing model as it is now. Answered at once, running, and polled where `Location` says until it is done. The story's illustrator off, its engine unable to draw, or a last job this launch that neither failed nor was stopped, or cannot be asked again, a 409.
+      responses:
+        default: { $ref: "#/components/responses/Failed" }
+        "202":
+          description: The illustrator's work, running; `Location` is where it is polled.
+          headers:
+            Location: { $ref: "#/components/headers/Location" }
+            ETag: { $ref: "#/components/headers/ETag" }
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Changed"
+                  - properties: { value: { $ref: "#/components/schemas/Illustrator" } }
 
   # ---------- State ----------
 
@@ -1886,23 +1909,23 @@ paths:
       summary: Draw a portrait for a card from its text
       description: |
         The model in use asked how the character looks, from the card's name,
-        tagline, description and personality, then drawn by the
-        preset the body names, upright; the picture added to the card's
+        tagline, description and personality, then drawn with the drawing
+        model the body names, upright; the picture added to the card's
         portraits, after its others. Answered off the app's thread: a model
-        and an engine asked hold no other request up. Refused (409) while no
-        model is in use, the card has none of that text, the engine cannot
-        draw or the portrait is being drawn
-        already, and for one given up meanwhile; what the model or the engine
-        refuses is a 502.
+        and an engine asked hold no other request up. Refused (422) for a
+        spec that names no model; (409) while no model is in use, the card
+        has none of that text, the drawing model cannot draw, or the portrait
+        is being drawn already, and for one given up meanwhile; what the
+        model or the engine refuses is a 502.
       requestBody:
         required: true
         content:
           application/json:
             schema:
               type: object
-              required: [drawing_preset]
+              required: [drawing_model]
               properties:
-                drawing_preset: { type: string, description: "A drawing preset's name, as `/api/integrations/drawing-presets` lists it." }
+                drawing_model: { type: string, description: "A drawing model as `provider/name`, as `/api/providers` lists it." }
       responses:
         default: { $ref: "#/components/responses/Failed" }
         "200":
@@ -2009,9 +2032,9 @@ paths:
       summary: Pin the model a role asks — the writing one switched
       description: |
         Each role written in the order below — a refusal stops there, the
-        role before it written — and each write's sentence joined into the
-        notice. A field of the wrong type, or a role otaku has not, is a 400;
-        a body naming none is refused (422).
+        role before it written — then the drawing model, and each write's
+        sentence joined into the notice. A field of the wrong type, or a role
+        otaku has not, is a 400; a body naming none is refused (422).
       requestBody:
         required: true
         content:
@@ -2021,12 +2044,13 @@ paths:
               properties:
                 models:
                   type: object
-                  description: The model pinned for each role named. `writing` is the model played with from now on, its saved settings following it, and is never unpinned (its null is refused, 422); another role's null unpins it — extraction follows the writing one again, dictation has none, nor have decisions.
+                  description: The model pinned for each role named. `writing` is the model played with from now on, its saved settings following it, and is never unpinned (its null is refused, 422); another role's null unpins it — extraction follows the writing one again, dictation has none, nor have decisions or drawing.
                   properties:
                     writing: { $ref: "#/components/schemas/ModelRef" }
                     extraction: { oneOf: [{ $ref: "#/components/schemas/ModelRef" }, { type: "null" }] }
                     dictation: { oneOf: [{ $ref: "#/components/schemas/ModelRef" }, { type: "null" }] }
                     decision: { oneOf: [{ $ref: "#/components/schemas/ModelRef" }, { type: "null" }] }
+                    drawing: { oneOf: [{ $ref: "#/components/schemas/ModelRef" }, { type: "null" }] }
       responses:
         default: { $ref: "#/components/responses/Failed" }
         "200":
@@ -2361,6 +2385,23 @@ paths:
                   - $ref: "#/components/schemas/Changed"
                   - properties: { value: { $ref: "#/components/schemas/ModelSettings" } }
 
+  /api/providers/{provider}/drawing-models/{model}:
+    parameters:
+      - $ref: "#/components/parameters/Provider"
+      - $ref: "#/components/parameters/Model"
+    get:
+      operationId: getDrawingModel
+      tags: [Providers]
+      summary: A drawing model, as its provider describes it
+      description: As the provider's drawing half says it — asked of the engine where it says (ComfyUI reads the workflow), so answered off the app's thread — and why it cannot draw. A provider that is not configured or draws nothing is a 404; what the engine refuses, a 502.
+      responses:
+        default: { $ref: "#/components/responses/Failed" }
+        "200":
+          description: What the model takes.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/DrawingModel" }
+
   # ---------- Integrations ----------
 
   /api/integrations/cards:
@@ -2419,25 +2460,6 @@ paths:
                 allOf:
                   - $ref: "#/components/schemas/Changed"
                   - properties: { value: { $ref: "#/components/schemas/WebSearch" } }
-
-  /api/integrations/drawing-presets:
-    get:
-      operationId: listDrawingPresets
-      tags: [Integrations]
-      summary: The presets a picture is drawn by
-      description: In the order a frontend offers them, each with why it cannot draw as configured — read from its engine's settings and files, never asking the service.
-      responses:
-        default: { $ref: "#/components/responses/Failed" }
-        "200":
-          description: The drawing presets.
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  items:
-                    type: array
-                    items: { $ref: "#/components/schemas/DrawingPreset" }
 
   /api/integrations/support-requests:
     post:
@@ -2918,12 +2940,13 @@ components:
           oneOf: [{ $ref: "#/components/schemas/ModelInUse" }, { type: "null" }]
         models:
           type: object
-          description: The model each role asks, a role with none absent — writing without a model in use, extraction the writing one where none is saved for it, dictation and decisions without one saved. `model` carries the writing one's facts.
+          description: The model each role asks, a role with none absent — writing without a model in use, extraction the writing one where none is saved for it, dictation, decisions and drawing without one saved. `model` carries the writing one's facts; drawing's is the one the illustrator draws with where a story names none, the last chosen.
           properties:
             writing: { $ref: "#/components/schemas/ListedModel" }
             extraction: { $ref: "#/components/schemas/ListedModel" }
             dictation: { $ref: "#/components/schemas/ListedModel" }
             decision: { $ref: "#/components/schemas/ListedModel" }
+            drawing: { $ref: "#/components/schemas/ListedModel" }
         on_cloud: { type: boolean, description: "What is typed or said leaves this machine — the model in use, idle extraction's, dictation's or the one decisions ask is on a hosted catalog." }
 
     Attachment:
@@ -3205,15 +3228,16 @@ components:
         model: { $ref: "#/components/schemas/ListedModel" }
         audio_formats: { type: array, items: { type: string }, description: "The recordings the model's engine takes, by extension, wav first and always among them." }
 
-    DrawingPreset:
+    DrawingModel:
       type: object
-      description: A drawing preset — a way an engine draws, ComfyUI's its workflows — as a frontend offers it.
+      description: A drawing model, as its provider's drawing half describes it.
       properties:
-        name: { type: string, description: "The word it is chosen by, its engine's id and the engine's own name for it: comfyui/klein." }
-        label: { type: string, description: "What a frontend calls it: Klein 4B." }
-        engine: { type: string, description: "The engine it draws on, by its id: comfyui." }
-        engine_label: { type: string, description: "What a frontend calls the engine: ComfyUI." }
-        issue: { type: string, description: 'Why it cannot draw as configured; "" where it can.' }
+        label: { type: string, description: "What a frontend calls it: a ComfyUI workflow's path without its extension." }
+        title: { type: string, description: 'What the service calls it beside; "" where it says no more.' }
+        references: { type: integer, description: "How many reference pictures it takes; 0 for none." }
+        can_take_negative_prompt: { type: boolean, description: "Whether it takes a negative prompt." }
+        can_set_seed: { type: boolean, description: "Whether it takes the seed it is given." }
+        issue: { type: string, description: 'Why it cannot draw; "" where it can.' }
 
     Export:
       type: object
@@ -3236,6 +3260,7 @@ components:
         id: { type: integer }
         message_id: { type: [integer, "null"], description: "The message it pictures." }
         prompt: { type: string, description: "The positive prompt it was drawn from as sent, the story's addition in it — what a redraw sends again, or as the reader edits it." }
+        negative_prompt: { type: string, description: 'The negative prompt it was drawn with as sent, "" for none — what a redraw sends again, or as the reader edits it.' }
         caption: { type: string, description: "What it shows, in a few words." }
         picture: { $ref: "#/components/schemas/Attachment" }
         selected: { type: boolean, description: "The one its message shows." }
@@ -3342,6 +3367,7 @@ components:
         id: { type: string }
         label: { type: string }
         locality: { type: string, enum: [local, remote, unknown], description: "Where its server runs, as its client knows it: the generic provider cannot say." }
+        kinds: { type: array, items: { type: string, enum: [completion, dictation, decision, drawing] }, description: "The kinds of model it can serve, known without asking it — a picker's role lists the providers that serve its kind; none for a section no supported provider answers to." }
         configured: { type: boolean, description: "A section is written for it." }
         url: { type: string, description: "The url its section holds — the supported provider's default where none is written; \"\" for a section no supported provider answers to." }
         asked: { type: boolean, description: "It was in the slice asked for its models." }
@@ -3465,7 +3491,7 @@ components:
         text_template: { type: [string, "null"], description: "The template the text wire wraps the story in for this model, as otaku resolves it; null where none is known." }
         reasoning_words: { type: string, description: 'The info report''s Reasoning row for the model, verbatim: the rungs, "on / off", "token budget", "not supported" or "unknown".' }
         capability_words: { type: string, description: "The info report's Capabilities row for the model, verbatim." }
-        kinds: { type: array, items: { type: string, enum: [completion, dictation, decision] }, description: "What the model is used as: a completion model writes text — plays and extracts lore, over either wire — a dictation model writes speech down, a decision model answers typed questions with a probability for each option; one may be more than one." }
+        kinds: { type: array, items: { type: string, enum: [completion, dictation, decision, drawing] }, description: "What the model is used as: a completion model writes text — plays and extracts lore, over either wire — a dictation model writes speech down, a decision model answers typed questions with a probability for each option, a drawing model draws a picture; one may be more than one." }
 
     ModelCapabilities:
       type: object

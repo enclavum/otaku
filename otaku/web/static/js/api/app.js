@@ -47,19 +47,23 @@ export const settings = {
 /* The providers, as the picker lists them: a slice at a time — `scope` ""
    every provider, "local" all but the hosted catalogs, "cloud" the
    catalogs and the generic provider, a provider's name that one alone (a
-   Test connection), and `probe: false` asking nobody — and a provider's
-   own section, its url and key saved or forgotten. */
+   Test connection), and `probe: false` asking nobody — a provider's own
+   section, its url and key saved or forgotten, and a drawing model, as
+   its provider's drawing half describes it (`drawingModels`). */
 export const providers = {
   list: ({ scope = "", probe = true } = {}) =>
     get(`/api/providers${query({ scope, probe: probe ? "" : "false" })}`),
   get: (provider) => get(`/api/providers/${segment(provider)}`),
   update: (provider, fields) => patch(`/api/providers/${segment(provider)}`, fields),
+  drawingModels: {
+    get: (provider, name) => get(`/api/providers/${segment(provider)}/drawing-models/${segment(name)}`),
+  },
 };
 
 // ---------- models ----------
 
 /* A provider's models: the models it serves, one loaded or unloaded
-   (`loaded`), and a model's own settings — its thinking level and its
+   (`loaded`), a model's own settings — its thinking level and its
    parameters, a parameter's null unsetting it. */
 const model = (provider, name) => `/api/providers/${segment(provider)}/models/${segment(name)}`;
 
@@ -74,16 +78,12 @@ export const models = {
 
 // ---------- integrations ----------
 
-/* The integrations: the sites a card is fetched from by a link; the
-   presets a picture is drawn by, each with why it cannot draw; web
+/* The integrations: the sites a card is fetched from by a link; web
    search — whether it holds a key, and its key saved ("" forgets it) — and
    a support request sent to otaku's author. */
 export const integrations = {
   cards: {
     list: () => get("/api/integrations/cards").then(items),
-  },
-  drawingPresets: {
-    list: () => get("/api/integrations/drawing-presets").then(items),
   },
   webSearch: {
     get: () => get("/api/integrations/web-search"),

@@ -4,14 +4,14 @@ uncovers the other, and the header carries whichever it is."""
 import pytest
 
 from otaku.providers import KeySource, ProviderConfig
-from otaku.providers.http import Http
-from otaku.providers.openai.auth import OpenAIAuth
+from otaku.providers.base.auth import ProviderAuth
+from otaku.providers.transport.http import Http
 
 VARIABLE = "OTAKU_TEST_ENGINE_KEY"
 
 
-def _auth(key: str = "") -> OpenAIAuth:
-    return OpenAIAuth(
+def _auth(key: str = "") -> ProviderAuth:
+    return ProviderAuth(
         ProviderConfig(name="engine", url="http://127.0.0.1:9/v1", api_key=key), VARIABLE
     )
 
@@ -42,7 +42,7 @@ class TestTheKeyInForce:
 
     def test_an_engine_without_a_variable_reads_none(self, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setenv(VARIABLE, "from-env")
-        keyless = OpenAIAuth(ProviderConfig(name="engine", url="http://127.0.0.1:9/v1"), "")
+        keyless = ProviderAuth(ProviderConfig(name="engine", url="http://127.0.0.1:9/v1"), "")
         assert keyless.api_key == ""
 
 

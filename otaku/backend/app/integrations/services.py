@@ -1,9 +1,7 @@
 """The integrations as the app holds them. The card sites: each by its
 name with the hosts its pages are fetched from, the card integration's
-own (`integrations.Cards`). The drawing presets: each its name and what
-it is and takes — its label, its engine, why it cannot draw
-(`integrations.DrawingHub`). Web search: its one key, sealed
-into the web search section of integrations.toml and bound in the app at once; which
+own (`integrations.Cards`). Web search: its one key, sealed into the web
+search section of integrations.toml and bound in the app at once; which
 engine it belongs to is the integration's own business
 (`integrations.WebSearch`). The support desk: a reader's message
 to otaku's author, and the address to answer at where one is given, sent
@@ -19,15 +17,7 @@ from otaku.backend.app.core.services import App
 from otaku.backend.errors import Invalid, Unavailable
 from otaku.encryption import SealedError, seal
 from otaku.formatting import toml_scalar
-from otaku.integrations import (
-    Cards,
-    DrawingHub,
-    DrawingPresetInfo,
-    IntegrationConfig,
-    IntegrationError,
-    SupportDesk,
-    WebSearch,
-)
+from otaku.integrations import Cards, IntegrationConfig, IntegrationError, SupportDesk, WebSearch
 from otaku.settings.integrations import section_block
 from otaku.settings.migrations import surgery
 
@@ -100,22 +90,8 @@ def _rebind(app: App, key: str) -> None:
     """The app's web search bound anew with `key`, its url kept."""
     standing = app._integrations
     url = standing.get(WebSearch).url
-    search = WebSearch(
-        IntegrationConfig(WebSearch.id, url, key), integration_sink=standing.integration_sink
-    )
+    search = WebSearch(IntegrationConfig(WebSearch.id, url, key))
     app._integrations = replace(standing, by_id={**standing.by_id, WebSearch.id: search})
-
-
-# ---------- the drawing presets ----------
-
-
-def list_drawing_presets(app: App) -> list[tuple[str, DrawingPresetInfo]]:
-    """The drawing presets, in the order a frontend offers them: each its
-    name and what it is and takes — why it cannot draw as configured
-    among it — read from its engine's settings and files, never from the
-    service."""
-    drawing = app._integrations.get(DrawingHub)
-    return [(preset, drawing.describe(preset)) for preset in drawing.presets()]
 
 
 # ---------- the support desk ----------

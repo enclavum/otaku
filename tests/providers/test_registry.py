@@ -1,11 +1,12 @@
 """The registry: one client per configured section, the engine chosen by
-the section's name, and the names no engine serves set aside."""
+the section's name, and the names no engine serves set aside; what each
+engine serves, read off its class."""
 
 from urllib.parse import urlsplit
 
 import pytest
 
-from otaku.providers import ALL_CLIENTS, ProviderConfig, Registry, autoconfigure
+from otaku.providers import ALL_CLIENTS, ModelKind, ProviderConfig, Registry, autoconfigure
 from otaku.providers.clients.generic import GenericClient
 from otaku.providers.clients.ollama import OllamaClient
 
@@ -15,13 +16,15 @@ MINE = ProviderConfig(name="mine", url="http://localhost:9/v1")
 
 
 class TestTheRoster:
-    def test_the_eight_engines_in_the_panels_order(self) -> None:
+    def test_the_ten_engines_in_the_panels_order(self) -> None:
         assert list(ALL_CLIENTS) == [
             "llamacpp",
             "koboldcpp",
             "ollama",
             "omlx",
             "lmstudio",
+            "comfyui",
+            "sdwebui",
             "generic",
             "openrouter",
             "nanogpt",
@@ -30,9 +33,25 @@ class TestTheRoster:
     def test_every_client_answers_to_its_own_id(self) -> None:
         assert all(cls.id == name for name, cls in ALL_CLIENTS.items())
 
+    def test_what_each_engine_serves(self) -> None:
+        writes = {ModelKind.COMPLETION, ModelKind.DICTATION}
+        decides = {*writes, ModelKind.DECISION}
+        assert {name: cls.supported_model_kinds for name, cls in ALL_CLIENTS.items()} == {
+            "llamacpp": decides,
+            "koboldcpp": writes,
+            "ollama": decides,
+            "omlx": decides,
+            "lmstudio": writes,
+            "comfyui": {ModelKind.DRAWING},
+            "sdwebui": {ModelKind.DRAWING},
+            "generic": {*writes, ModelKind.DRAWING},
+            "openrouter": {*decides, ModelKind.DRAWING},
+            "nanogpt": decides,
+        }
+
 
 class TestAutoconfigure:
-    LOCAL = ("llamacpp", "koboldcpp", "ollama", "omlx", "lmstudio")
+    LOCAL = ("llamacpp", "koboldcpp", "ollama", "omlx", "lmstudio", "comfyui", "sdwebui")
 
     def test_the_local_engines_always_and_a_catalog_by_its_variable_alone(
         self, monkeypatch: pytest.MonkeyPatch

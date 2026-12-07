@@ -355,11 +355,6 @@ def _load_config(
     providers, key_warnings = _resolve_api_keys(paths, providers_file.load(paths.providers_file))
     integration_settings = integrations_file.load(paths.integrations_file)
     integrations, more_warnings = _resolve_api_keys(paths, integration_settings.integrations)
-    for name, section in integrations.items():
-        if section.subsections:  # an engine's key sits in its subsection
-            subsections, sub_warnings = _resolve_api_keys(paths, dict(section.subsections))
-            integrations[name] = replace(section, subsections=subsections)
-            more_warnings += sub_warnings
     integration_settings = replace(integration_settings, integrations=integrations)
     return config, providers, integration_settings, notices + key_warnings + more_warnings
 

@@ -27,7 +27,7 @@ from collections.abc import Callable, Iterator
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from otaku.providers.openai.completion import Chunk
+    from otaku.providers.base.completion import Chunk
 
 _LAG = 0.25  # target display lag; flush gaps up to ~2x this are absorbed fully
 _RATE_WINDOW = 3.0  # sliding window (seconds) for the arrival-rate estimate
@@ -54,7 +54,8 @@ def smoothen(
     still reads: it must wake the pump's read wherever it is blocked,
     or the source stays open until the engine's next word — a whole
     prefill, spent for nobody, with the next turn queued behind it."""
-    from otaku.providers.openai.completion import Reasoning, Stats, Text
+    from otaku.providers.base.completion import Reasoning, Text
+    from otaku.providers.logging import Stats
 
     buffer: list[str] = []
     reasoning: deque[Reasoning] = deque()

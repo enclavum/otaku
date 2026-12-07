@@ -10,6 +10,7 @@ words.
 
 import contextlib
 import tomllib
+from pathlib import Path
 
 import pytest
 
@@ -17,6 +18,7 @@ from otaku.backend.api import (
     CompletionType,
     InjectionPosition,
     Layout,
+    ModelRole,
     Refused,
 )
 from otaku.backend.app.integrations.schemas import WebSearch
@@ -34,7 +36,15 @@ from scenarios.api.story.test_stories import (
     with_prompt,
 )
 from scenarios.support import server as scripted
-from scenarios.support.harness import App, launch, set_config_provider
+from scenarios.support.drawing import WORKFLOW, DrawingServer
+from scenarios.support.harness import (
+    PROVIDER,
+    SPEC,
+    App,
+    launch,
+    set_config_provider,
+    set_drawing_provider,
+)
 from scenarios.support.screens import (
     CTRL_S,
     DELETE,
@@ -320,20 +330,20 @@ class TestToolsTab:
 
     def test_an_agents_row_is_its_switch_on_until_the_story_says_otherwise(self, app: App) -> None:
         app.play("I push the door.")
-        assert all(self.setting(app, name).enabled for name in ("extractor", "supervisor"))
-        # the extractor first, the supervisor second
+        assert all(self.setting(app, name).enabled for name in ("supervisor", "extractor"))
+        # the supervisor first, the extractor second
         self.tools(app, SPACE + DOWN + SPACE + ESC)
-        assert not self.setting(app, "extractor").enabled
         assert not self.setting(app, "supervisor").enabled
+        assert not self.setting(app, "extractor").enabled
         self.tools(app, DOWN + SPACE + ESC)
-        assert self.setting(app, "supervisor").enabled
+        assert self.setting(app, "extractor").enabled
 
     def test_the_supervisors_lists_of_items_edit_in_place(self, app: App) -> None:
         app.play("I push the door.")
-        # its fields are the world's items, then the characters': Enter
-        # edits where it stands, Ctrl+S saves
-        self.tools(app, DOWN + ENTER + ENTER + "the weather, the key" + CTRL_S + ESC + ESC)
-        self.tools(app, DOWN + ENTER + DOWN + ENTER + "health" + CTRL_S + ESC + ESC)
+        # the first row; its fields are the world's items, then the
+        # characters': Enter edits where it stands, Ctrl+S saves
+        self.tools(app, ENTER + ENTER + "the weather, the key" + CTRL_S + ESC + ESC)
+        self.tools(app, ENTER + DOWN + ENTER + "health" + CTRL_S + ESC + ESC)
         supervisor = self.setting(app, "supervisor")
         assert value_of(supervisor, "world_trackers") == "the weather, the key"
         assert value_of(supervisor, "character_trackers") == "health"
@@ -539,23 +549,46 @@ class TestSettingsRefused:
         for model in ("test-model", "nowhere/test-model"):
             with pytest.raises(Refused):
                 app.api.stories.settings.update(story, "supervisor", values={"model": model})
-        # A drawing preset there is none of — an engine's bare name included.
-        for preset in ("nope", "comfyui", "comfyui/nope"):
-            with pytest.raises(Refused, match="is not a drawing preset"):
-                app.api.stories.settings.update(
-                    story, "illustrator", values={"drawing_preset": preset}
-                )
+        # The illustrator's models alike — a model its provider lists as
+        # drawing nothing named as its drawing model among them.
+        app.api.providers.list(scope=PROVIDER)
+        for values in (
+            {"prompt_model": "nowhere/test-model"},
+            {"drawing_model": "nope"},
+            {"drawing_model": SPEC},
+        ):
+            with pytest.raises(Refused):
+                app.api.stories.settings.update(story, "illustrator", values=values)
         # Nothing was written by a refusal.
         assert not any(each.enabled for each in switches(app))
         assert value_of(setting(app, "supervisor"), "model") == ""
-        assert value_of(setting(app, "illustrator"), "drawing_preset") == ""
+        assert value_of(setting(app, "illustrator"), "prompt_model") == ""
+        assert value_of(setting(app, "illustrator"), "drawing_model") == ""
+        assert ModelRole.DRAWING not in app.api.app.get().models
 
-    def test_the_illustrator_draws_by_one_of_the_presets(self, app: App) -> None:
+    def test_the_illustrators_drawing_model_is_kept_for_every_story_that_names_none(
+        self, server: scripted.ModelServer, drawing: DrawingServer, tmp_path: Path
+    ) -> None:
+        root = tmp_path / "state"
+        set_config_provider(root, server)
+        set_drawing_provider(root, drawing.url)
+        app = launch(root, server)
+        try:
+            story = app.ensure_story()
+            app.api.stories.settings.update(
+                story, "illustrator", values={"drawing_model": f" comfyui/{WORKFLOW} "}
+            )
+            assert value_of(setting(app, "illustrator"), "drawing_model") == f"comfyui/{WORKFLOW}"
+            pinned = app.api.app.get().models[ModelRole.DRAWING]
+            assert (pinned.provider, pinned.name) == ("comfyui", WORKFLOW)
+        finally:
+            app.close()
+
+    def test_the_illustrators_prompt_model_is_held_as_an_agents_model_is(self, app: App) -> None:
+        # the writing model is stored as none: the one that wrote the reply
         story = app.ensure_story()
-        app.api.stories.settings.update(
-            story, "illustrator", values={"drawing_preset": " comfyui/qwen-fp8 "}
-        )
-        assert value_of(setting(app, "illustrator"), "drawing_preset") == "comfyui/qwen-fp8"
+        app.api.stories.settings.update(story, "illustrator", values={"prompt_model": SPEC})
+        assert value_of(setting(app, "illustrator"), "prompt_model") == ""
 
     def test_a_value_a_setting_does_not_declare_is_a_callers_mistake(self, app: App) -> None:
         # A frontend draws the values each setting declares, and no other:

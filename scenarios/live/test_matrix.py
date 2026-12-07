@@ -23,13 +23,13 @@ import pytest
 
 from otaku.providers import (
     ALL_CLIENTS,
+    EFFORT_LEVELS,
     Image,
     Locality,
     OpenAIClient,
     ProviderConfig,
     Reasoning,
     Text,
-    reasoning,
 )
 from otaku.providers.clients.omlx import OmlxClient
 from scenarios.support.live import case_key, case_model
@@ -143,11 +143,7 @@ class TestMatrix:
             assert _turn(client, model, PUZZLE, "off")[0] == ""
             if by_default:
                 assert _turn(client, model, PUZZLE, "on")[0]
-        rungs = [
-            r
-            for r in reasoning.EFFORT_LEVELS
-            if r in (caps.reasoning_efforts or ()) and r != "none"
-        ]
+        rungs = [r for r in EFFORT_LEVELS if r in (caps.reasoning_efforts or ()) and r != "none"]
         if len(rungs) > 1 and by_default:
             bottom, _ = _turn(client, model, PUZZLE, rungs[0])
             top, _ = _turn(client, model, PUZZLE, rungs[-1])
@@ -183,7 +179,7 @@ class TestMatrix:
             model,
             messages,
             {"max_tokens": 200, "temperature": 0},
-            level="none",
+            thinking_level="none",
             watched=False,
         )
         answer = "".join(c.text for c in chunks if isinstance(c, Text)).lower()
@@ -224,7 +220,7 @@ def _turn(client: OpenAIClient, model: str, prompt: str, level: str | None) -> t
     messages = [Turn("system", "You are a careful assistant."), Turn("user", prompt)]
     reasoning, text = [], []
     for chunk in client.completion.chat(
-        model, messages, {"max_tokens": 800, "temperature": 0}, level=level, watched=False
+        model, messages, {"max_tokens": 800, "temperature": 0}, thinking_level=level, watched=False
     ):
         if isinstance(chunk, Reasoning):
             reasoning.append(chunk.text)

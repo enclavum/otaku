@@ -29,10 +29,10 @@ from otaku.backend.errors import (
     Invalid,
     NotFound,
 )
-from otaku.backend.story.agents.illustrator import choose_drawing_preset, find_drawing_issue
+from otaku.backend.story.agents.illustrator import find_drawing_issue
 from otaku.backend.story.agents.orchestrator import AgentOrchestrator
 from otaku.backend.story.settings.services import settings_of
-from otaku.integrations import DrawingProgress
+from otaku.providers import DrawingProgress
 from otaku.settings.state import ModelRole
 from otaku.store.schema import Illustration, Message
 
@@ -46,6 +46,8 @@ _DOES_NOT_FIT = (
 # engine gone meanwhile.
 _CANNOT_REDRAW = "The illustrator cannot draw this picture again."
 _NOT_AT_WORK = "The illustrator is not at work on this story."
+_NOTHING_TO_RETRY = "The illustrator has nothing to try again."
+_TRYING_AGAIN = "The illustrator is trying again…"
 _NOTHING_DRAWN = "Nothing is drawn: the story's drawing engine cannot draw."
 # What a run says once it ends, by how it ended; a failure says why.
 _REPORTS = {
@@ -86,7 +88,7 @@ def can_illustrate(app: App, story_id: int, newest: Message | None) -> bool:
     if newest is None or newest.role != "assistant" or app._model(ModelRole.WRITING) is None:
         return False
     settings = settings_of(app, story_id)
-    return settings.illustrator.enabled and choose_drawing_preset(app, settings) is not None
+    return settings.illustrator.enabled and not find_drawing_issue(app, settings)
 
 
 def validate_illustrator(app: App, story_id: int) -> None:
@@ -126,6 +128,31 @@ def illustrate(app: App, story_id: int, message_id: int) -> tuple[IllustratorWor
         raise Conflict(_DOES_NOT_FIT)
     number = chain.index(message_id) + 1
     return _read_work(app, future), f"The illustrator is picturing message {number}…"
+
+
+def retry_illustrator(app: App, story_id: int) -> tuple[IllustratorWork, str]:
+    """Ask the illustrator for its last job on the story this launch, which
+    failed or was stopped, again — the prompt job or the drawing
+    (`AgentOrchestrator.retry_illustrator`) — the work as it stands, and
+    the sentence. Raises NotFound for a story that is not there; Conflict
+    where the story's illustrator is off or its engine cannot draw, where
+    its last job neither failed nor was stopped, where a prompt job finds
+    no model in use to write what to draw, and where the story does not
+    fit that model's context even summarized."""
+    if not app._store.stories.exists(story_id):
+        raise NotFound(NO_SUCH_STORY)
+    validate_illustrator(app, story_id)
+    last = app._agents_runner.future(ILLUSTRATOR, story_id)
+    ended = (AgentJobState.FAILED, AgentJobState.CANCELLED)
+    if last is None or _read_work(app, last).status.state not in ended:
+        raise Conflict(_NOTHING_TO_RETRY)
+    is_prompt_job = isinstance(last.job, IllustratorPromptJob)
+    if is_prompt_job and app._model(ModelRole.WRITING) is None:
+        raise Conflict(NO_MODEL_HINT)
+    future = AgentOrchestrator(app).retry_illustrator(story_id)
+    if future is None:
+        raise Conflict(_DOES_NOT_FIT if is_prompt_job else _NOTHING_TO_RETRY)
+    return _read_work(app, future), _TRYING_AGAIN
 
 
 def get_illustrator_work(app: App, story_id: int) -> IllustratorWork:
@@ -182,7 +209,7 @@ def _read_work(app: App, future: AgentJobFuture) -> IllustratorWork:
         if result.status is IllustratorStatus.WRITTEN:
             if result.structured_prompt is not None:
                 caption = result.structured_prompt.caption
-            if choose_drawing_preset(app, settings_of(app, job.story_id)) is not None:
+            if not find_drawing_issue(app, settings_of(app, job.story_id)):
                 status = AgentJobStatus(AgentJobState.RUNNING, None)
             else:
                 status = AgentJobStatus(AgentJobState.FAILED, _NOTHING_DRAWN)
@@ -216,16 +243,21 @@ def get_illustration(app: App, story_id: int, illustration_id: int) -> Illustrat
 
 
 def redraw(
-    app: App, story_id: int, illustration_id: int, prompt: str | None
+    app: App,
+    story_id: int,
+    illustration_id: int,
+    prompt: str | None,
+    negative_prompt: str | None = None,
 ) -> tuple[IllustratorWork, str]:
     """Draw an illustration of the story again — what was sent sent again
-    with a new seed, `prompt` in place of its positive prompt where given
+    with a new seed, `prompt` in place of its positive prompt and
+    `negative_prompt` of its negative one where given
     (`AgentOrchestrator.redraw`) — the work as it stands, and the sentence.
     Raises NotFound for an illustration not the story's, Conflict where
     the story's illustrator is off or its engine cannot draw."""
     _find(app, story_id, illustration_id)
     validate_illustrator(app, story_id)
-    future = AgentOrchestrator(app).redraw(story_id, illustration_id, prompt)
+    future = AgentOrchestrator(app).redraw(story_id, illustration_id, prompt, negative_prompt)
     if future is None:
         raise Conflict(_CANNOT_REDRAW)
     return _read_work(app, future), "The illustrator is drawing the picture again…"

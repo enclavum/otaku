@@ -28,7 +28,7 @@ import { thumbs } from "../kit/pictures.js";
 import { typesetBody } from "../kit/prose.js";
 import { complain, settle, tell, working } from "../kit/status.js";
 import { isToken } from "./language.js";
-import { makeReplyPlate, whenPlatesChange } from "./plates.js";
+import { followDrawing, makeDrawingPlate, makeReplyPlate, whenPlatesChange } from "./plates.js";
 
 /* What the backend says with nothing to take again — COPIED, as the page
    has no story to ask (`backend.story.stories.services.NOTHING_TO_REGENERATE`). */
@@ -1596,6 +1596,8 @@ export async function play(line, { regenerate = false, files = [] } = {}) {
     for await (const happened of answer.events) {
       draw(turn, happened);
     }
+    // a /draw line's turn asked for its drawing: followed from now on
+    if (turn.isDrawLine) followDrawing();
     // the question the reply leaves the story standing on, posed under it
     // once it stands (`endTurn`)
     if (turn.reply) turn.call = await standingQuestion();
@@ -1834,8 +1836,12 @@ function draw(turn, happened) {
   // A send's block joins the flow on its first event, the user turn that
   // draws the line above it; a regenerate's is in place already
   // (`beginTurn`). Ahead of the held space, which belongs last: behind
-  // it, the block would sit between two turns.
-  if (!turn.article.isConnected) transcript.insertBefore(turn.article, $(".otk-gap", transcript));
+  // it, the block would sit between two turns. A /draw line asks for no
+  // reply, so no block waits under it: its plate does (`user_message`).
+  if (happened.type === "user_message" && happened.message.kind === "draw") turn.isDrawLine = true;
+  if (!turn.article.isConnected && !turn.isDrawLine) {
+    transcript.insertBefore(turn.article, $(".otk-gap", transcript));
+  }
   // Text once drawn never moves down: an event that shortens the flow — the
   // caret taken off a row of its own as a call begins — holds the space it
   // gave up, and what arrives grows into it, as into the space the old take
@@ -1858,13 +1864,19 @@ const DRAW = {
        Drawn at record time the way the terminal prints its dim block:
        a redraw from the store does not carry it, and neither keeps it. */
     if (happened.note) drawn.append(element("p", "otk-turn__note", happened.note));
+    /* A /draw line's picture is being made from this moment: its plate
+       goes under it at once, drawing (a block the canvas draws none of). */
+    if (turn.isDrawLine && !canvas()) drawn.append(makeDrawingPlate(happened.message.id));
     /* The line takes the place of the row the reply above kept when it
-       landed: the flow grows by more than the row, so nothing moves. */
-    const above = turn.article.previousElementSibling;
+       landed: the flow grows by more than the row, so nothing moves. It
+       goes over the block waiting for the reply, or, where none waits,
+       last, ahead of the held space. */
+    const before = turn.article.isConnected ? turn.article : $(".otk-gap", transcript);
+    const above = before ? before.previousElementSibling : transcript.lastElementChild;
     if (above?.classList.contains("otk-generating--idle")) {
       $(".otk-generating__status", above)?.remove();
     }
-    transcript.insertBefore(drawn, turn.article);
+    transcript.insertBefore(drawn, before);
     dropCap(drawn);
   },
   assistant_reasoning(turn, happened) {

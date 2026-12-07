@@ -102,6 +102,10 @@ select = ["B", "E", "F", "I", "N", "RUF", "SIM", "UP", "W"]
 "scenarios/*" = ["RUF001"]
 "tests/*" = ["RUF001"]
 
+[tool.ruff.lint.pep8-naming]
+# Handed the class, as a classmethod is: its first argument is `cls`.
+classmethod-decorators = ["otaku.providers.base.client.ClassProperty"]
+
 [tool.mypy]
 strict = true
 files = ["otaku"]

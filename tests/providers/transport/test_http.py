@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 
 from otaku.providers import UnreachableError
-from otaku.providers.http import (
+from otaku.providers.transport.http import (
     Cut,
     Http,
     _is_loopback,

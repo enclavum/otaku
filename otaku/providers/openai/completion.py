@@ -2,7 +2,10 @@
 `/chat/completions` and `/completions`, the token counts where an
 engine has them, and the class knowledge of the wire — the fields a
 reasoning effort rides on, whether prompt-cache marks are honoured,
-whether tokens are counted.
+whether tokens are counted — and how a thinking level is spelled on
+each request field an engine reads (`build_reasoning_fields`; the
+fields by name, the `…_KNOB`s), and a catalog's effort words read into
+the vocabulary (`from_wire`).
 
 A stream yields `Reasoning` and `Text` deltas, then one `Stats`. A 400
 to the reasoning knobs is retried once without them; a stream that
@@ -17,105 +20,59 @@ it reads what a model honours, off its cache, and nothing else.
 """
 
 import contextlib
-import enum
 import json
 import time
-from collections.abc import Callable, Generator, Iterator, Mapping, Sequence
-from dataclasses import dataclass
-from typing import Any, ClassVar, Protocol, final
+from collections.abc import Callable, Generator, Iterable, Iterator, Mapping, Sequence
+from typing import Any, ClassVar, final
 
-from otaku.providers import smoothing
+from otaku.providers.base import smoothing
+from otaku.providers.base.client import Bounds
+from otaku.providers.base.completion import (
+    EFFORT_LEVELS,
+    SWITCH_LEVELS,
+    Chunk,
+    PicturesRide,
+    Reasoning,
+    Reply,
+    Text,
+    WireMessage,
+    budget_of,
+)
+from otaku.providers.base.models import ProviderModels
 from otaku.providers.errors import DeclinedError, ProviderError, StatusError, UnreachableError
-from otaku.providers.http import ASK_TIMEOUT, REPLY_TIMEOUT, Cut, Http, StreamCut
-from otaku.providers.openai import frames, reasoning, requests
-from otaku.providers.openai.models import OpenAIModels
-from otaku.providers.openai.requests import WireMessage
+from otaku.providers.logging import RequestSink, Stats
+from otaku.providers.openai import frames, requests
+from otaku.providers.transport.http import ASK_TIMEOUT, REPLY_TIMEOUT, Cut, Http, StreamCut
 from otaku.settings.providers import ProviderConfig
 
 # What a stream reads off each frame: (reasoning, text) deltas.
 _DeltaReader = Callable[[dict[str, Any]], tuple[str, str]]
 
 
-@dataclass(frozen=True)
-class Text:
-    text: str
-
-
-@dataclass(frozen=True)
-class Reasoning:
-    text: str
-
-
-@dataclass
-class Stats:
-    """What one stream came to, filled as it goes: the usage report's
-    tokens, and the two spans that split a turn — the wait for the
-    first token (the prefill) and the rest (the generation, whose
-    tok/s is completion_tokens over the difference)."""
-
-    prompt_tokens: int | None = None
-    # Generated, reasoning included where the engine counts it so — the
-    # wire's own word for them.
-    completion_tokens: int | None = None
-    # Of prompt_tokens, served from the provider's cache; None where the
-    # provider reports nothing.
-    cached_tokens: int | None = None
-    first_token_seconds: float | None = None  # request sent → first token; None when none came
-    total_seconds: float = 0.0  # request sent → stream ended
-    # Why the model stopped, in the wire's word: "stop" for its own end
-    # or a stop word, "length" for the reply limit — a reply cut short,
-    # mid-sentence, that every engine reports the same way; None where
-    # the stream ended without a word (cut, failed, or never said).
-    finish_reason: str | None = None
-
-
-Chunk = Text | Reasoning | Stats
-
-
-class Reply(Iterator[Chunk]):
-    """A reply as it streams: the chunks, and `stats`, filled as they
-    come, for what the stream came to so far — a reader that stops
-    reading (a cancel) still holds the wait it spent and any count the
-    wire stated by then, to file. Closing it closes the stream."""
-
-    def __init__(self, chunks: Iterator[Chunk], stats: Stats) -> None:
-        self._chunks = chunks
-        self.stats = stats
-
-    def __iter__(self) -> Iterator[Chunk]:
-        return self
-
-    def __next__(self) -> Chunk:
-        return next(self._chunks)
-
-    def close(self) -> None:
-        closer = getattr(self._chunks, "close", None)
-        if closer is not None:
-            closer()
-
-
-class RequestSink(Protocol):
-    """Where requests and their answers are recorded — the injected
-    seam the app's request log satisfies, a mirror of
-    `logging.RequestLog` method for method. `record_request` returns
-    the id the answer is later filed under; `record_response` files what
-    the stream came to: the status, its `Stats`, the answer's text and
-    reasoning."""
-
-    def record_request(self, provider: str, purpose: str, body: dict[str, object]) -> str: ...
-
-    def record_response(
-        self,
-        provider: str,
-        purpose: str,
-        request_id: str,
-        *,
-        status: str,
-        stats: Stats,
-        text: str,
-        reasoning: str = "",
-    ) -> None: ...
-
+# The request fields a level may go out on, as the path each takes in
+# the body; each engine's completion half declares which its engine
+# reads. By name, which is by shape.
+#
+# A budget in tokens, enforced by the engine's own sampler whatever the
+# template reads: the one off switch that holds on every thinking
+# model, and the budget a level names. Carried as 0 for off, as the
+# number for a budget, and not at all for a rung or on. omlx's
+# spelling, OpenRouter's (in its reasoning object, spent as the model
+# takes it) and llama.cpp's (KoboldCpp takes it as an alias).
+BUDGET_KNOB = "thinking_budget"
+BUDGET_MAX_TOKENS_KNOB = "reasoning.max_tokens"
+BUDGET_TOKENS_KNOB = "thinking_budget_tokens"
+# The rung by name: OpenAI's field, and the same word as a template
+# variable — what the templates that grade their reasoning (gpt-oss's)
+# read, and what an engine that forwards chat_template_kwargs verbatim
+# (llama.cpp, omlx) reads at all. For none too: the flag alone is not
+# the off switch — a template that reads no flag turns its reasoning
+# off on the word (Cohere's), and one that reads neither is switched
+# off by the budget.
+EFFORT_KNOB = "reasoning_effort"
+EFFORT_TEMPLATE_KNOB = "chat_template_kwargs.reasoning_effort"
+# The switch's position: the template's flag, false for off.
+SWITCH_TEMPLATE_KNOB = "chat_template_kwargs.enable_thinking"
 
 # The parameters every OpenAI endpoint reads, by the app's names — the
 # ones `/set` takes (`backend.app.core.services.PARAMETERS`), which the body
@@ -131,24 +88,6 @@ PROTOCOL_PARAMS: frozenset[str] = frozenset(
 SAMPLER_PARAMS: frozenset[str] = frozenset({"top_k", "min_p", "repetition_penalty"})
 # The spellings a refusal of a sampler would name.
 _SAMPLER_WORDS: frozenset[str] = SAMPLER_PARAMS | {"repeat_penalty"}
-
-# A parameter's bounds as an engine holds them: (low, high), None for
-# no bound on that side. The app's own table (`backend.app.core.services.PARAMETERS`)
-# is the catalogs' — the protocol's 0 to 2 on temperature and the
-# penalties; an engine that takes more, or less, says so here.
-Bounds = tuple[float | None, float | None]
-
-
-class PicturesRide(enum.Enum):
-    """Where a turn's pictures ride in a request: nowhere (the model
-    cannot see), each on the message it was sent on, or gathered with
-    every other picture in the request onto the latest prompt — an
-    engine's quirk (`OpenAICompletion.pictures_ride`), which the
-    assembler works around by sending such an engine the latest turn's alone."""
-
-    NONE = "none"
-    EACH = "each"
-    LATEST = "latest"
 
 
 class OpenAICompletion:
@@ -177,7 +116,7 @@ class OpenAICompletion:
     # The request fields a reasoning effort goes out on: the protocol's
     # `reasoning_effort`, the chat template's flag, or both; none for
     # an engine that reads neither.
-    chat_reasoning_knobs: ClassVar[frozenset[str]] = frozenset({reasoning.EFFORT_KNOB})
+    chat_reasoning_knobs: ClassVar[frozenset[str]] = frozenset({EFFORT_KNOB})
     # The same for the text wire, where no template stands between the
     # prompt and the model; the base sends nothing there.
     text_reasoning_knobs: ClassVar[frozenset[str]] = frozenset()
@@ -199,7 +138,7 @@ class OpenAICompletion:
         *,
         request_sink: RequestSink | None,
         smooth: bool,
-        models: OpenAIModels | None = None,
+        models: ProviderModels | None = None,
     ) -> None:
         self._config = config
         self._http = http
@@ -219,7 +158,7 @@ class OpenAICompletion:
         messages: Sequence[WireMessage],
         params: dict[str, object],
         *,
-        level: str | None = None,
+        thinking_level: str | None = None,
         schema: Mapping[str, object] | None = None,
         timeout: float = REPLY_TIMEOUT,
         purpose: str = "chat",
@@ -227,7 +166,7 @@ class OpenAICompletion:
         on_idle: Callable[[], bool | None] | None = None,
     ) -> Reply:
         """Stream one chat completion: Reasoning and Text deltas, then a
-        final Stats. `level` is a thinking level in `reasoning`'s
+        final Stats. `thinking_level` is a thinking level in `base.completion`'s
         vocabulary — a rung, off or on, a budget — sent on every knob
         the engine reads; `schema` is a JSON schema the answer is held
         to, sent for a model listed as able to be and left out for any
@@ -240,7 +179,7 @@ class OpenAICompletion:
         whether the reply is paced or not; without it, and without the
         pacing, the caller's own thread is in the read and nothing
         ticks."""
-        body, knobs = self._chat_request(model, messages, params, level=level)
+        body, knobs = self._chat_request(model, messages, params, thinking_level=thinking_level)
         if schema is not None and self._can_hold_schema(model):
             body["response_format"] = requests.response_format(purpose, schema)
         url = f"{self._config.url}/chat/completions"
@@ -255,19 +194,19 @@ class OpenAICompletion:
         prompt: str,
         params: dict[str, object],
         *,
-        level: str | None = None,
+        thinking_level: str | None = None,
         timeout: float = REPLY_TIMEOUT,
         purpose: str = "chat",
         watched: bool = True,
         on_idle: Callable[[], bool | None] | None = None,
     ) -> Reply:
         """Stream one text completion: the prompt continued where it
-        ends, Text deltas then a final Stats. `level` goes out on the
+        ends, Text deltas then a final Stats. `thinking_level` goes out on the
         engine's text knobs. Whatever the model reasons arrives
         inline, in the text — nothing stands between the prompt and
         the model to tell a thought from the rest."""
         body = requests.text_completion_body(model, prompt, self._wire_params(params, model))
-        knobs = reasoning.fields(level, self.text_reasoning_knobs)
+        knobs = build_reasoning_fields(thinking_level, self.text_reasoning_knobs)
         url = f"{self._config.url}/completions"
         return self._relayed(
             url, body, knobs, purpose, timeout, frames.completion_delta, watched, on_idle
@@ -303,12 +242,12 @@ class OpenAICompletion:
         model: str,
         messages: Sequence[WireMessage],
         *,
-        level: str | None = None,
+        thinking_level: str | None = None,
         timeout: float = ASK_TIMEOUT,
     ) -> int | None:
         """How many tokens the chat wire would spend on `messages`, as
         the engine itself counts them, of the request a turn would send:
-        `level` on the knobs and each message's pictures on it, where
+        `thinking_level` on the knobs and each message's pictures on it, where
         the engine's count renders them. None where it cannot say, which
         the base cannot. Best level: a caller keeps its estimate for
         None."""
@@ -353,7 +292,7 @@ class OpenAICompletion:
         messages: Sequence[WireMessage],
         params: dict[str, object],
         *,
-        level: str | None,
+        thinking_level: str | None,
     ) -> tuple[dict[str, object], dict[str, object]]:
         """The chat request as the wire gets it: the body, and the
         reasoning knobs beside it — apart, since a 400 to the knobs
@@ -365,7 +304,7 @@ class OpenAICompletion:
             self._wire_params(params, model),
             cache_ttl=self._cache_ttl(),
         )
-        return body, reasoning.fields(level, self.chat_reasoning_knobs)
+        return body, build_reasoning_fields(thinking_level, self.chat_reasoning_knobs)
 
     def _cache_ttl(self) -> str | None:
         """The prompt-cache TTL to mark with, or None: the engine must
@@ -615,3 +554,49 @@ def _object(text: str) -> dict[str, Any] | None:
     except json.JSONDecodeError:
         return None
     return parsed if isinstance(parsed, dict) else None
+
+
+def build_reasoning_fields(thinking_level: str | None, knobs: frozenset[str]) -> dict[str, object]:
+    """The request fields that carry `thinking_level`, one per knob the engine
+    reads, each placed at its path. No level, or no knob, is nothing:
+    the engine keeps its default. Raises ValueError for a word outside
+    the vocabulary, so a misspelling cannot travel silently."""
+    if thinking_level is None:
+        return {}
+    budget = budget_of(thinking_level)
+    if (
+        budget is None
+        and thinking_level not in EFFORT_LEVELS
+        and thinking_level not in SWITCH_LEVELS
+    ):
+        raise ValueError(f"unknown thinking level {thinking_level!r}")
+    off = thinking_level in ("none", "off") or budget == 0
+    # The ladder's word where the level is one, or off: a switch's on
+    # and a budget name no rung.
+    word = "none" if off else thinking_level if thinking_level in EFFORT_LEVELS else None
+    # What each knob carries for this level; None, and it carries nothing.
+    values: dict[str, object] = {
+        BUDGET_KNOB: 0 if off else budget,
+        BUDGET_MAX_TOKENS_KNOB: budget or None,  # off goes as none, never as a budget of 0
+        BUDGET_TOKENS_KNOB: 0 if off else budget,
+        EFFORT_KNOB: word,
+        EFFORT_TEMPLATE_KNOB: word,
+        SWITCH_TEMPLATE_KNOB: not off,
+    }
+    out: dict[str, object] = {}
+    for knob, value in values.items():
+        if knob not in knobs or value is None:
+            continue
+        head, dot, rest = knob.partition(".")  # the path, one dot deep at most
+        if not dot:
+            out[head] = value
+        else:
+            nested = out.setdefault(head, {})
+            assert isinstance(nested, dict)
+            nested[rest] = value
+    return out
+
+
+def from_wire(words: Iterable[object]) -> frozenset[str]:
+    """A catalog's effort words, a word we do not spell dropped."""
+    return frozenset(word for word in words if isinstance(word, str) and word in EFFORT_LEVELS)

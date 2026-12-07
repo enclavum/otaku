@@ -1,9 +1,12 @@
 """A scripted ComfyUI the real app draws by.
 
 Scenario tests need a real drawing peer, not a real model: the unmodified
-drawing integration — the ComfyUI engine, its uploads, its WebSocket
-client and the integrations log — talks to this server over HTTP and gets
-a picture at once. A queued prompt is drawn when it is let go (`hold`
+ComfyUI provider — its listing, its uploads, its WebSocket client and the
+request log — talks to this server over HTTP and gets a picture at once.
+It lists the workflows saved in it (`workflows`, by their path in its
+workflows folder, the API format's Klein (`KLEIN`) as `klein.json` to
+begin with) — held while `hold_listing` is set — and serves each as
+saved. A queued prompt is drawn when it is let go (`hold`
 keeps every prompt until `release`), its progress and a preview sent on
 the WebSocket of the client that queued it — `pause` stopping it after
 its first step and the preview, until `resume`; where the server serves
@@ -28,8 +31,13 @@ import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
+from urllib.parse import unquote
 
-PICTURE = (Path(__file__).resolve().parent.parent / "fixtures" / "seraphina.png").read_bytes()
+_FIXTURES = Path(__file__).resolve().parent.parent / "fixtures"
+PICTURE = (_FIXTURES / "seraphina.png").read_bytes()
+# A Flux 2 Klein workflow in the API format: four reference pictures.
+KLEIN: dict[str, Any] = json.loads((_FIXTURES / "comfyui" / "klein.json").read_text("utf-8"))
+WORKFLOW = "klein.json"  # its path in the workflows folder, the drawing model's name
 # A preview's bytes, as ComfyUI streams one while it draws.
 PREVIEW = b"\xff\xd8preview\xff\xd9"
 # What ComfyUI takes as optional of the classes the shipped workflows use
@@ -49,6 +57,8 @@ class DrawingServer:
 
     def __init__(self, *, can_serve_websocket: bool = True) -> None:
         self.can_serve_websocket = can_serve_websocket
+        self.workflows: dict[str, Any] = {WORKFLOW: KLEIN}
+        self.hold_listing = threading.Event()  # set: the listing waits until cleared
         self.posts: list[tuple[str, Any]] = []
         self.uploads: list[tuple[str, bytes]] = []
         self.prompts: list[dict[str, Any]] = []
@@ -72,6 +82,18 @@ class DrawingServer:
                 path, _, query = self.path.partition("?")
                 if path == "/system_stats":
                     self._json({"system": {"os": "scripted"}})
+                elif path == "/userdata" and "dir=workflows" in query:
+                    while outer.hold_listing.is_set() and not outer._closed.is_set():
+                        outer._closed.wait(0.02)
+                    self._json(list(outer.workflows))
+                elif path.startswith("/userdata/"):
+                    saved = unquote(path.removeprefix("/userdata/")).removeprefix("workflows/")
+                    if saved in outer.workflows:
+                        self._json(outer.workflows[saved])
+                    else:
+                        self._json({"error": "Not found"}, status=404)
+                elif path == "/object_info":
+                    self._json({})
                 elif path.startswith("/object_info/"):
                     name = path.removeprefix("/object_info/")
                     optional = {field: [] for field in OPTIONAL.get(name, [])}
@@ -119,7 +141,7 @@ class DrawingServer:
                     outer.interrupted.append(str(body.get("prompt_id", "")))
                 self._json({})
 
-            def _json(self, payload: dict[str, Any], status: int = 200) -> None:
+            def _json(self, payload: object, status: int = 200) -> None:
                 data = json.dumps(payload).encode()
                 self.send_response(status)
                 self.send_header("Content-Type", "application/json")

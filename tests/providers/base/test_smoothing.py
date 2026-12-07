@@ -6,7 +6,7 @@ import time
 from collections.abc import Iterator
 
 from otaku.providers import Chunk, Reasoning, Stats, Text
-from otaku.providers.smoothing import smoothen
+from otaku.providers.base.smoothing import smoothen
 
 
 def _bursty() -> Iterator[Chunk]:

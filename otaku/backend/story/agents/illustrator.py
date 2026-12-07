@@ -1,12 +1,12 @@
 """The illustrator agent's jobs, built from the story as it stands, and
-the work around them: the prompt job (`build_prompt_job`); the
-drawing its structured prompt describes (`build_draw_job`) and
-one drawn again (`build_redraw_job`), each a drawing request with the
-reference pictures the story holds; the preset a story draws by
-(`choose_drawing_preset`) and why it cannot (`find_drawing_issue`); and
-a drawing saved as an illustration (`save_illustration`)."""
+the work around them: the prompt job (`build_prompt_job`); the drawing
+its structured prompt describes (`build_draw_job`), one drawn again
+(`build_redraw_job`) and one that failed asked again (`build_retry_job`),
+each a drawing request with the reference pictures the story holds; why
+a story cannot draw with its drawing model — its own, else the one kept
+for every story that names none (`find_drawing_issue`); and a drawing
+saved as an illustration (`save_illustration`)."""
 
-import secrets
 from collections.abc import Callable, Mapping, Sequence
 from typing import Any
 
@@ -18,6 +18,7 @@ from otaku.agents.illustrator.job import (
 )
 from otaku.agents.illustrator.prompt import IllustratorStructuredPrompt
 from otaku.backend.app.core.services import App
+from otaku.backend.app.models import services as domain_models
 from otaku.backend.app.pictures import services as pictures
 from otaku.backend.story.agents.completion import (
     StoryPacked,
@@ -28,25 +29,25 @@ from otaku.backend.story.request import assemble
 from otaku.backend.story.settings.services import StorySettings, settings_of
 from otaku.context import assembler
 from otaku.context.prompt import AssembledPrompt
-from otaku.integrations import (
+from otaku.providers import (
     DrawingAspect,
-    DrawingHub,
     DrawingProgress,
     DrawingReference,
     DrawingRequest,
     DrawingResult,
-    IntegrationError,
 )
+from otaku.settings.state import ModelRef, ModelRole
 from otaku.store.files import FileType
 from otaku.store.pictures import Attachment
 from otaku.store.schema import Character, Message
 from otaku.templating import render
 
-# The seeds a drawing is given: every engine takes one this large.
-_SEED_LIMIT = 2**32
 # The shape a scene's picture is drawn in, a redraw's too: wide, in the
 # ratio the page sets it in (its plate's, `.otk-plate__pic`).
 _ASPECT = DrawingAspect.LANDSCAPE
+
+
+# ---------- the jobs ----------
 
 
 def build_prompt_job(
@@ -73,7 +74,7 @@ def build_prompt_job(
     completion_model, context_in_force = choose_completion_model(
         app,
         story_packed.mode,
-        settings.illustrator.model,
+        settings.illustrator.prompt_model,
         story_packed.model,
         story_packed.context_window,
     )
@@ -106,39 +107,31 @@ def build_draw_job(
     positive prompt the message's template (`drawing_message_prompt`) over
     the picture in words and the story's addition after it, one line,
     sent with the references the story already holds, as many as the
-    engine takes: each character in frame's card portrait, else their
-    kept one. Told its progress (`on_progress`). None where the story's
-    engine cannot draw."""
+    model takes, its prompt naming those (`IllustratorDrawJob.compose_request`):
+    each character in frame's card portrait, else their kept one. Told its
+    progress (`on_progress`). None where the story cannot draw."""
     settings = settings_of(app, story_id)
-    drawing_preset = choose_drawing_preset(app, settings)
-    if drawing_preset is None:
-        return None
-    budget = app._integrations.get(DrawingHub).describe(drawing_preset).references
-    store = app._store
     references: list[tuple[str, str]] = []  # each its label and its file
     for name in structured_prompt.characters:
         row = _find_character(app, story_id, name)
         file = _find_portrait_file(app, story_id, row) if row is not None else None
         if file is not None:
             references.append((name, file))
-    # Numbered as they are sent: a file gone is neither sent nor named.
-    sent = [(label, file) for label, file in references if store.files.get_picture(file)]
-    sent = sent[:budget]
+    template = app._prompts().drawing_message_prompt
+    prompt = " ".join(filter(None, (structured_prompt.prompt, settings.illustrator.prompt_addon)))
+
+    def compose(labels: Sequence[str]) -> str:
+        # numbered as they are sent: a file gone is neither sent nor named
+        named = [{"number": n, "label": label} for n, label in enumerate(labels, start=1)]
+        return render(template, prompt=prompt, references=named).strip()
+
     return _assemble_draw_job(
         app,
         story_id,
         IllustratorSubject(message_id=message_id),
-        positive_prompt=render(
-            app._prompts().drawing_message_prompt,
-            prompt=" ".join(
-                filter(None, (structured_prompt.prompt, settings.illustrator.prompt_addon))
-            ),
-            references=[
-                {"number": number, "label": label}
-                for number, (label, _) in enumerate(sent, start=1)
-            ],
-        ).strip(),
-        reference_files=[file for _, file in sent],
+        positive_prompt=compose([label for label, _ in references]),
+        references=references,
+        compose_prompt=compose,
         prompt_response=structured_prompt.to_json(),
         on_progress=on_progress,
     )
@@ -149,15 +142,17 @@ def build_redraw_job(
     story_id: int,
     illustration_id: int,
     prompt: str | None,
+    negative_prompt: str | None = None,
     *,
     on_progress: Callable[[DrawingProgress], None],
 ) -> tuple[IllustratorDrawJob, int] | None:
     """An illustration of the story drawn again: what was sent to draw it
-    sent again as it was — `prompt` in place of its positive prompt where
-    given — with a new seed, by the story's preset, with the same prompt
-    response; and how many of the pictures it sent along are gone. Told
-    its progress (`on_progress`). None where the story has no such
-    illustration, or its engine cannot draw."""
+    sent again as it was — `prompt` in place of its positive prompt and
+    `negative_prompt` of its negative one where given, "" for none — with a
+    new seed, with the story's drawing model, with the same prompt response; and how
+    many of the pictures it sent along are gone. Told its progress
+    (`on_progress`). None where the story has no such illustration, or
+    cannot draw."""
     found = next(
         (i for i in app._store.illustrations.list(story_id) if i.id == illustration_id), None
     )
@@ -171,62 +166,41 @@ def build_redraw_job(
         story_id,
         IllustratorSubject(found.message_id, found.character_id, found.place_name),
         positive_prompt=positive or str(sent.get("positive_prompt", "")),
-        negative_prompt=str(sent.get("negative_prompt", "")),
-        reference_files=files,
+        negative_prompt=(
+            negative_prompt.strip()
+            if negative_prompt is not None
+            else str(sent.get("negative_prompt", ""))
+        ),
+        references=[("", file) for file in files],
         prompt_response=found.prompt_response,
         on_progress=on_progress,
     )
     return None if job is None else (job, len(files) - len(job.reference_files))
 
 
-def choose_drawing_preset(app: App, settings: StorySettings) -> str | None:
-    """The preset the story's pictures are drawn by — its own, else the
-    first — where it can draw; None where it cannot."""
-    if find_drawing_issue(app, settings):
-        return None
-    return _story_preset(app, settings)
-
-
-def find_drawing_issue(app: App, settings: StorySettings) -> str:
-    """Why the story's preset — its own, else the first — cannot draw, as
-    its engine says it; "" where it can. Read from the engine's settings
-    and files, never from the service."""
-    try:
-        return app._integrations.get(DrawingHub).describe(_story_preset(app, settings)).issue
-    except IntegrationError as e:
-        return str(e)
-
-
-def _story_preset(app: App, settings: StorySettings) -> str:
-    """The preset the story draws by: its own, else the first."""
-    first = next(iter(app._integrations.get(DrawingHub).presets()), "")
-    return settings.illustrator.drawing_preset or first
-
-
-def save_illustration(app: App, job: IllustratorDrawJob, drawing_result: DrawingResult) -> None:
-    """A drawing saved as an illustration of its subject, selected: the
-    picture taken in as every picture is (`pictures.read_picture`), its
-    file the story's drawing (`FileType.DRAWING`), with what the prompt
-    job returned for it and what was sent to draw it. Raises Refused for
-    a picture the intake refuses, and sqlite3.IntegrityError for a subject
-    gone meanwhile."""
-    subject = job.subject
-    picture = pictures.save(
-        app._store.files,
-        FileType.DRAWING,
-        pictures.read_picture(pictures.RawFile(drawing_result.data)),
+def build_retry_job(
+    app: App,
+    job: IllustratorDrawJob,
+    *,
+    on_progress: Callable[[DrawingProgress], None],
+) -> IllustratorDrawJob | None:
+    """A drawing that failed, asked again: what was to be sent sent again
+    — its prompts, the pictures it would send along, its prompt written
+    for those it sends where it was — with a new seed, with the story's
+    drawing model as it is now, with the same prompt response. Told its
+    progress (`on_progress`). None where the story cannot draw."""
+    request = job.drawing_request
+    labels = job.reference_labels or ("",) * len(job.reference_files)
+    return _assemble_draw_job(
+        app,
         job.story_id,
-        Attachment,
-    )
-    app._store.illustrations.add(
-        job.story_id,
-        message_id=subject.message_id,
-        character_id=subject.character_id,
-        place_name=subject.place_name,
+        job.subject,
+        positive_prompt=request.positive_prompt,
+        negative_prompt=request.negative_prompt,
+        references=list(zip(labels, job.reference_files, strict=True)),
+        compose_prompt=job.compose_prompt,
         prompt_response=job.prompt_response,
-        drawing_request=job.drawing_request_json,
-        picture=picture,
-        provider=job.drawing_preset,
+        on_progress=on_progress,
     )
 
 
@@ -237,43 +211,48 @@ def _assemble_draw_job(
     *,
     positive_prompt: str,
     negative_prompt: str | None = None,
-    reference_files: Sequence[str] = (),
+    references: Sequence[tuple[str, str]] = (),
+    compose_prompt: Callable[[Sequence[str]], str] | None = None,
     prompt_response: Mapping[str, Any],
     on_progress: Callable[[DrawingProgress], None],
 ) -> IllustratorDrawJob | None:
-    """One drawing of `subject` by the story's preset: the request sent —
-    `positive_prompt` as given, `negative_prompt`, else the story's, wide
-    (`_ASPECT`), a new seed, and the pictures of `reference_files` the
-    files folder still holds, in order. None where the story's engine
-    cannot draw."""
+    """One drawing of `subject` with the story's drawing model: the request
+    sent — `positive_prompt` as given, else written for the pictures sent
+    by `compose_prompt`; `negative_prompt`, else the story's; wide
+    (`_ASPECT`); a new seed; and the pictures of `references` — each its
+    label and its file — the files folder still holds, in order. None
+    where the story cannot draw."""
     settings = settings_of(app, story_id)
-    drawing_preset = choose_drawing_preset(app, settings)
-    if drawing_preset is None:
+    drawing_model = _find_drawing_model(app, settings)
+    drawing_client, _ = domain_models.find_drawing_client(app, drawing_model)
+    if drawing_client is None or drawing_model is None:
         return None
     pictures_sent: list[DrawingReference] = []
-    files_sent: list[str] = []
-    for file in reference_files:
+    kept: list[tuple[str, str]] = []
+    for label, file in references:
         found = app._store.files.get_picture(file)
         if found is not None:
             pictures_sent.append(DrawingReference(*found))
-            files_sent.append(file)
+            kept.append((label, file))
     return IllustratorDrawJob(
         story_id=story_id,
         provider="",  # a drawing asks no provider's engine
         model="",
         subject=subject,
-        drawing_integration=app._integrations.get(DrawingHub),
-        drawing_preset=drawing_preset,
+        drawing_client=drawing_client,
+        drawing_model=drawing_model.name,
         drawing_request=DrawingRequest(
             positive_prompt=positive_prompt,
             negative_prompt=(
                 settings.illustrator.negative_prompt if negative_prompt is None else negative_prompt
             ),
             aspect=_ASPECT,
-            seed=_generate_seed(),
+            seed=domain_models.generate_seed(),
             references=tuple(pictures_sent),
         ),
-        reference_files=tuple(files_sent),
+        reference_files=tuple(file for _, file in kept),
+        reference_labels=tuple(label for label, _ in kept) if compose_prompt else (),
+        compose_prompt=compose_prompt,
         prompt_response=prompt_response,
         on_progress=on_progress,
     )
@@ -302,6 +281,54 @@ def _find_portrait_file(app: App, story_id: int, character: Character) -> str | 
     return kept.picture.file if kept is not None else None
 
 
-def _generate_seed() -> int:
-    """A seed for a drawing, of otaku's own choosing."""
-    return secrets.randbelow(_SEED_LIMIT)
+# ---------- what a story draws with ----------
+
+
+def find_drawing_issue(app: App, settings: StorySettings) -> str:
+    """Why the story's drawing model — its own, else the one kept for
+    every story that names none — cannot draw as configured; "" where it
+    may. Read from the settings alone, never from the engine."""
+    return domain_models.find_drawing_client(app, _find_drawing_model(app, settings))[1]
+
+
+def _find_drawing_model(app: App, settings: StorySettings) -> ModelRef | None:
+    """The model the story draws with: its own, else the one kept for every
+    story that names none; None for neither."""
+    return ModelRef.parse(settings.illustrator.drawing_model) or app._model(ModelRole.DRAWING)
+
+
+# ---------- a drawing kept ----------
+
+
+def save_illustration(
+    app: App,
+    job: IllustratorDrawJob,
+    drawing_result: DrawingResult,
+    drawing_request: DrawingRequest,
+) -> None:
+    """A drawing saved as an illustration of its subject, selected: the
+    picture taken in as every picture is (`pictures.read_picture`), its
+    file the story's drawing (`FileType.DRAWING`), with what the prompt
+    job returned for it, what was sent to draw it (`drawing_request`, the
+    engine taking the first of its pictures) and the provider and model it
+    was drawn with. Raises Refused for a picture the intake refuses, and
+    sqlite3.IntegrityError for a subject gone meanwhile."""
+    subject = job.subject
+    picture = pictures.save(
+        app._store.files,
+        FileType.DRAWING,
+        pictures.read_picture(pictures.RawFile(drawing_result.data)),
+        job.story_id,
+        Attachment,
+    )
+    app._store.illustrations.add(
+        job.story_id,
+        message_id=subject.message_id,
+        character_id=subject.character_id,
+        place_name=subject.place_name,
+        prompt_response=job.prompt_response,
+        drawing_request=job.describe_request(drawing_request, drawing_result.references),
+        picture=picture,
+        provider=job.drawing_client.config.name,
+        model=job.drawing_model,
+    )

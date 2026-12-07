@@ -1,12 +1,11 @@
 """The integrations: what otaku asks for something other than a
 completion, one class each, all in the one registry (`ALL_INTEGRATIONS`)
 — web search, whose one key its section of integrations.toml holds
-(`WebSearch`); drawing, a subsection of its section per engine, the
-engine named on every call (`DrawingHub`); otaku's own support desk
-(`SupportDesk`); the sky's own facts (`Astronomy`); and the sites that
-share character cards (`Cards`). The last three are not `configurable`:
-the file gets no section for them. Every request one sends is written to
-the integrations log the registry is bound with (`IntegrationSink`).
+(`WebSearch`); otaku's own support desk (`SupportDesk`); the sky's own
+facts (`Astronomy`); and the sites that share character cards
+(`Cards`). The last three are not `configurable`: the file gets no
+section for them. Every request one sends is written to the
+integrations log the registry is bound with (`IntegrationSink`).
 
 A new integration is a module, a subclass of `Integration` and its place
 in the registry.
@@ -19,16 +18,6 @@ from typing import TypeVar, cast
 from otaku.integrations.astronomy import Astronomy
 from otaku.integrations.base import Integration, IntegrationError, IntegrationSink
 from otaku.integrations.cards import Cards, CardSourceError
-from otaku.integrations.drawing import (
-    DrawingAspect,
-    DrawingHub,
-    DrawingPresetInfo,
-    DrawingProgress,
-    DrawingReference,
-    DrawingRequest,
-    DrawingResult,
-    DrawingStoppedError,
-)
 from otaku.integrations.support import SupportDesk
 from otaku.integrations.web_search import SearchResult, WebSearch
 from otaku.settings.integrations import IntegrationConfig, IntegrationSettings
@@ -36,7 +25,6 @@ from otaku.settings.integrations import IntegrationConfig, IntegrationSettings
 ALL_INTEGRATIONS: tuple[type[Integration], ...] = (
     Astronomy,
     Cards,
-    DrawingHub,
     SupportDesk,
     WebSearch,
 )
@@ -48,14 +36,6 @@ __all__ = [
     "Astronomy",
     "CardSourceError",
     "Cards",
-    "DrawingAspect",
-    "DrawingHub",
-    "DrawingPresetInfo",
-    "DrawingProgress",
-    "DrawingReference",
-    "DrawingRequest",
-    "DrawingResult",
-    "DrawingStoppedError",
     "Integration",
     "IntegrationConfig",
     "IntegrationError",

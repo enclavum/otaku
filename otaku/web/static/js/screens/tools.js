@@ -30,10 +30,13 @@ import { refresh as refreshState } from "../play/state.js";
    setting without a caption is not drawn — nothing on the page could say
    what it is for. */
 const _ABOUT = {
+  supervisor: "Follows the story's state after each reply and tracks:",
+  illustrator:
+    "Draws a picture of the scene on demand: a prompt model generates a prompt first, then the " +
+    "drawing engine draws it.",
   extractor:
     "Reads the story and creates two-level summaries — per scene and rollup. Finds " +
     "story characters and writes their first-view journals per scene.",
-  supervisor: "Follows the story's state after each reply and tracks:",
   warm_up:
     "Speeds up the model's next reply by refreshing its cache when it goes stale. " +
     "Local models only.\n" +
@@ -42,9 +45,6 @@ const _ABOUT = {
     "- after the extractor agent finishes;\n" +
     "- after a reply, when the next request is going to replace older messages with more " +
     "scene summaries.",
-  illustrator:
-    "Draws a picture of the scene when you ask, with the picture button beside Send: a model " +
-    "writes what to draw, then the drawing engine draws it.",
   story_reminder: "Injected into this story with every reply.",
   shared_reminder: "Injected into the story with every reply, common across stories.",
   questions:
@@ -62,12 +62,20 @@ const _ABOUT = {
    docstring, as the terminal's tab has it (`_INTRO` there). The settings
    it names are the Agents tab's; every other is the Tools tab's. */
 const _INTRO = {
-  extractor: "The agent distils lore into memory.",
-  supervisor: "The agent tracks the story's state.",
-  warm_up: "The agent prefills the KV cache for the next user turn.",
+  supervisor: "The agent tracks the story's short-term memory.",
   illustrator: "The agent generates drawings for the story.",
+  extractor: "The agent distils lore into long-term memory.",
+  warm_up: "The agent prefills the KV cache for the next user turn.",
 };
 const _AGENTS = new Set(Object.keys(_INTRO));
+
+/* An agent's line's words drawn strong: what it keeps or makes. */
+const _INTRO_BOLD = {
+  supervisor: "short-term memory",
+  illustrator: "generates drawings",
+  extractor: "long-term memory",
+  warm_up: "prefills the KV cache",
+};
 
 /* An agent's name where the status line spells it otherwise
    (`api.app.status`). */
@@ -77,10 +85,10 @@ const _STATUS_NAME = { warm_up: "warm-up" };
    injects: an agent by its own name, and the canvas's instruction by
    what it makes of the wire. */
 const _SHORT = {
-  extractor: "Extractor",
   supervisor: "Supervisor",
-  warm_up: "Warm-up",
   illustrator: "Illustrator",
+  extractor: "Extractor",
+  warm_up: "Warm-up",
   emulate_text_completion: "Text completion",
 };
 
@@ -223,6 +231,7 @@ function redraw(shown) {
 
 function pick(shown, name) {
   shown.chosen = name;
+  shown.view.keep(shown.tab, name); // the dossier opens on it next time
   for (const [each, page] of shown.pages) page.hidden = each !== name;
   redraw(shown);
 }
@@ -309,7 +318,7 @@ function settingPage(shown, setting, sharedText) {
       page.append(
         section(
           setting.labels[name],
-          reminderField(view, held.value, (typed) => writeSetting(view, setting, { [name]: typed })),
+          reminderField(view, held.value, (typed) => writeSetting(view, setting, { [name]: typed }), ""),
         ),
       );
     }
@@ -501,18 +510,28 @@ async function drawFacts(shown) {
   const spec = (model) => (model ? `${model.provider}/${model.listed_name}` : "");
   const writing = spec(app.model);
   const setting = shown.drawn.find((each) => each.name === name);
-  const storyModel = setting.values.find((value) => value.name === "model")?.value ?? "";
+  // the story's own model of the agent's: the supervisor's `model`, the illustrator's `prompt_model`
+  const modelName = name === "illustrator" ? "prompt_model" : "model";
+  const storyModel = setting.values.find((value) => value.name === modelName)?.value ?? "";
   // the agent's own model, where it asks one other than the writing model —
   // the terminal's twin is `dossier/tools.py`'s `_agent_models`
   const ownModel =
     name === "extractor" ? spec(app.models.extraction) : ["supervisor", "illustrator"].includes(name) ? storyModel : "";
   const model = ownModel !== writing ? ownModel : "";
+  // what the illustrator's pictures are drawn with: the story's own, else
+  // the one kept for the stories that name none
+  const drawingModel =
+    name === "illustrator"
+      ? setting.values.find((value) => value.name === "drawing_model")?.value || spec(app.models.drawing)
+      : "";
   const standing = status.agents?.[_STATUS_NAME[name] ?? name];
   const lines = [
     // the illustrator's model writes what to draw, not the picture
     marginFact(name === "illustrator" ? "prompt model" : "model", model || "uses the writing model", {
       isMono: Boolean(model),
     }),
+    name === "illustrator" &&
+      marginFact("drawing model", drawingModel || "none chosen", { isMono: Boolean(drawingModel) }),
     standing && marginFact("status", [standing.state, standing.message].filter(Boolean).join(" · ")),
   ];
   if (name === "extractor") {
@@ -550,16 +569,20 @@ function caption(setting) {
      together, the ones on, named after it: the sections the supervisor
      follows, not offered here to change. */
   const note = element("p", "otk-feature__note");
-  if (_INTRO[setting.name]) note.append(`${_INTRO[setting.name]}\n\n`);
+  if (_INTRO[setting.name]) appendStrong(note, `${_INTRO[setting.name]}\n\n`, _INTRO_BOLD[setting.name]);
   const on = setting.flags.flatMap((group) =>
     group.choices.filter((flag) => group.value[flag.name]).map((flag) => lowered(flag.label)),
   );
   const about = on.length ? `${_ABOUT[setting.name]} ${listed(on)}.` : _ABOUT[setting.name];
-  const bold = _BOLD[setting.name];
-  const at = bold ? about.indexOf(bold) : -1;
-  if (at >= 0) note.append(about.slice(0, at), element("strong", "", bold), about.slice(at + bold.length));
-  else note.append(about);
+  appendStrong(note, about, _BOLD[setting.name]);
   return note;
+}
+
+// a text appended to `box`, its words `bold` drawn strong where it holds them
+function appendStrong(box, text, bold) {
+  const at = bold ? text.indexOf(bold) : -1;
+  if (at >= 0) box.append(text.slice(0, at), element("strong", "", bold), text.slice(at + bold.length));
+  else box.append(text);
 }
 
 // a label inside a sentence, as the sentence reads it
@@ -684,7 +707,9 @@ function rulerName(position) {
   return position === _LAST ? "last" : nth(position);
 }
 
-function reminderField(view, text, write) {
+function reminderField(view, text, write, name = "reminder") {
+  /* A text the setting holds, edited in place under its verbs — named
+     `name` beside them, "" for none. */
   const field = editable("otk-prose otk-prose--read", {
     text,
     save: async (typed) => {
@@ -696,7 +721,7 @@ function reminderField(view, text, write) {
     },
   });
   field.placeholder = "(nothing yet)";
-  return edited(field, "reminder");
+  return edited(field, name);
 }
 
 function keyButton(view) {

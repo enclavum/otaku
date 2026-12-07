@@ -4,6 +4,7 @@
 sentence each is answered with."""
 
 from otaku.backend.api import NO_MODEL_HINT, Api, Conflict
+from otaku.backend.app.models.schemas import DrawingModel as DrawingModel
 from otaku.backend.app.models.schemas import Model as Model
 from otaku.backend.app.models.schemas import ModelSettings as ModelSettings
 from otaku.backend.app.models.schemas import ParameterSetting as ParameterSetting

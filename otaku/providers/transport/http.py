@@ -1,7 +1,9 @@
-"""The one transport: `Http`, one per provider, asking a server three
-ways — a GET, a POST, a stream — with every failure mapped onto
+"""The one HTTP transport: `Http`, one per provider, asking a server
+three ways — a GET (its JSON, or a file's bytes), a POST (a JSON body,
+or a form with a file), a stream — with every failure mapped onto
 `errors` and filed with the sink. httpx lives here and nowhere else in
-the package, so no caller ever sees a transport type.
+the package, so no caller ever sees a transport type; the other
+transport, a websocket a drawing is followed over, is `websocket`.
 
 The object carries what every call would otherwise repeat: the
 provider's name, for a failure's sentence, and the headers every
@@ -53,14 +55,14 @@ import sys
 import threading
 import time
 from collections.abc import Callable, Generator, Iterable
-from pathlib import Path
-from typing import Any, Protocol, TypeVar
+from typing import Any, TypeVar
 
 import httpcore
 import httpx
 
 from otaku.formatting import format_seconds, printable
 from otaku.providers.errors import ProviderError, StatusError, UnauthorizedError, UnreachableError
+from otaku.providers.logging import ErrorSink
 
 ASK_TIMEOUT = 10.0  # one question, one answer: a listing, a count, a balance
 PROBE_TIMEOUT = 1.5  # a best-effort native read, never worth a turn's wait
@@ -69,6 +71,7 @@ REPLY_TIMEOUT = 600.0  # a reply, read chunk by chunk for as long as a model tak
 LOAD_TIMEOUT = 600.0  # a load or unload, start to finish: weights read from disk, or fetched
 DICTATION_TIMEOUT = 120.0  # a recording written down, the model loaded first where it was not
 DECISION_TIMEOUT = 30.0  # a request's typed questions, answered by a model that is loaded
+DRAWING_TIMEOUT = 900.0  # a picture, start to finish: a big model loads for minutes first
 # How often a thread waiting on another's call asks its caller whether
 # anybody still waits (`ticking`).
 _IDLE_TICK = 0.05
@@ -96,15 +99,6 @@ _T = TypeVar("_T")
 
 _STALLED = "{name} went quiet mid-reply: nothing for {seconds}."
 _SPENT = "{name} did not answer in time."
-
-
-class ErrorSink(Protocol):
-    """Where a failure is filed — a mirror of `logging.ErrorLog`, method
-    for method: `record` appends the exception's traceback, its cause
-    chained, under a `context` line, which the transport writes as the
-    provider and the purpose the request served. Never raises."""
-
-    def record(self, context: str, exc: BaseException) -> Path: ...
 
 
 class Http:
@@ -176,10 +170,12 @@ class Http:
         purpose: str = "",
         timeout: float | None = None,
         quiet: bool = False,
+        is_raw: bool = False,
     ) -> Any:
-        """POST `body`, parsed, as `get`. With no cap and no budget it
-        waits as long as a model load takes."""
-        return self._request("POST", url, body, None, purpose, timeout, quiet, cut)
+        """POST `body`, parsed — its answer's bytes as they came where
+        `is_raw`, for a server that answers with no JSON — as `get`. With no
+        cap and no budget it waits as long as a model load takes."""
+        return self._request("POST", url, body, None, purpose, timeout, quiet, cut, is_raw=is_raw)
 
     def upload(
         self,
@@ -187,12 +183,20 @@ class Http:
         fields: dict[str, str],
         file: tuple[str, bytes, str],
         *,
+        field: str = "file",
         purpose: str = "",
         timeout: float | None = None,
     ) -> Any:
         """POST `fields` and `file` — its name, its bytes, its media type
-        — as a form under the field "file", parsed, as `post`."""
-        return self._request("POST", url, None, (fields, file), purpose, timeout, False)
+        — as a form, the file under `field`, parsed, as `post`."""
+        return self._request("POST", url, None, (fields, field, file), purpose, timeout, False)
+
+    def get_bytes(self, url: str, *, purpose: str = "", timeout: float | None = None) -> bytes:
+        """GET `url`, its body as it came — a file, not JSON — as `get`
+        in every other respect."""
+        answer = self._request("GET", url, None, None, purpose, timeout, False, is_raw=True)
+        assert isinstance(answer, bytes)  # what a raw request answers
+        return answer
 
     def stream(
         self, url: str, body: dict[str, Any], *, timeout: float, cut: Cut | None = None
@@ -279,19 +283,22 @@ class Http:
         method: str,
         url: str,
         body: dict[str, Any] | None,
-        form: tuple[dict[str, str], tuple[str, bytes, str]] | None,
+        form: tuple[dict[str, str], str, tuple[str, bytes, str]] | None,
         purpose: str,
         timeout: float | None,
         quiet: bool,
         cut: Cut | None = None,
+        *,
+        is_raw: bool = False,
     ) -> Any:
-        """One request, parsed, its failure filed under `purpose` — the
-        call's own, else the view's. Its payload is `body`, as JSON, or
-        `form`: its fields and its one file. `quiet` answers None to any
-        failure instead, with the handshake capped at a second: a best-effort
-        probe must not wait on a dead host — and files nothing, so it
-        needs no purpose. `cut`, when given, is armed with the
-        connection as a stream's is: cut from another thread, the
+        """One request, parsed — its bytes as they came where `is_raw` —
+        its failure filed under `purpose`, the call's own, else the
+        view's. Its payload is `body`, as JSON, or `form`: its fields, the
+        field its one file goes under, and the file. `quiet` answers None
+        to any failure instead, with the handshake capped at a second: a
+        best-effort probe must not wait on a dead host — and files
+        nothing, so it needs no purpose. `cut`, when given, is armed with
+        the connection as a stream's is: cut from another thread, the
         request ends as `StreamCut`, the caller's own doing — a load
         nobody waits for any more, above all."""
         if not (purpose or self._purpose) and not quiet:
@@ -306,7 +313,7 @@ class Http:
                         url,
                         json=body,
                         data=form[0] if form is not None else None,
-                        files={"file": form[1]} if form is not None else None,
+                        files={form[1]: form[2]} if form is not None else None,
                         headers=self._headers,
                         timeout=_timeout(
                             capped, _QUIET_CONNECT_TIMEOUT if quiet else _CONNECT_TIMEOUT
@@ -314,7 +321,7 @@ class Http:
                         follow_redirects=True,
                     )
                 _raise_for_status(response, name)
-                return response.json()
+                return response.content if is_raw else response.json()
             except httpx.ReadTimeout as e:
                 assert capped is not None  # a read without a timeout never times out
                 raise UnreachableError(
@@ -378,8 +385,9 @@ class Cut:
     byte included: llama.cpp and Ollama send their headers with the
     first token, so during a prefill there is no response to close. The
     stream then ends as the reader's own doing (`StreamCut`), never as
-    the transport's failure. Armed by the transport at connect time; a
-    cut asked before the connection exists lands the moment it does.
+    the transport's failure. Armed by the transport at connect time, and
+    again once TLS wraps the socket; a cut asked before the connection
+    exists lands the moment it does.
     Windows wakes no read on a shutdown: there the read looks (`_Sliced`)."""
 
     def __init__(self) -> None:
@@ -476,11 +484,45 @@ class _Backend(httpcore.SyncBackend):
         return self._armed(super().connect_tcp(last, port, **options))
 
     def _armed(self, stream: httpcore.NetworkStream) -> httpcore.NetworkStream:
-        if self._cut is not None:
-            self._cut._arm(stream.get_extra_info("socket"))
-            if sys.platform == "win32":
-                return _Sliced(stream, self._cut)
-        return stream
+        if self._cut is None:
+            return stream
+        self._cut._arm(stream.get_extra_info("socket"))
+        if sys.platform == "win32":
+            return _Sliced(stream, self._cut)
+        return _Rearmed(stream, self._cut)
+
+
+class _Rearmed(httpcore.NetworkStream):
+    """A stream that hands the cut its socket again once TLS wraps it:
+    the wrap takes over the plain socket's descriptor, so a shutdown of
+    the one armed at connect time would reach nothing — every HTTPS
+    server's request uncut."""
+
+    def __init__(self, stream: httpcore.NetworkStream, cut: Cut) -> None:
+        self._stream = stream
+        self._cut = cut
+
+    def read(self, max_bytes: int, timeout: float | None = None) -> bytes:
+        return self._stream.read(max_bytes, timeout)
+
+    def write(self, buffer: bytes, timeout: float | None = None) -> None:
+        self._stream.write(buffer, timeout)
+
+    def close(self) -> None:
+        self._stream.close()
+
+    def start_tls(
+        self,
+        ssl_context: ssl.SSLContext,
+        server_hostname: str | None = None,
+        timeout: float | None = None,
+    ) -> httpcore.NetworkStream:
+        wrapped = self._stream.start_tls(ssl_context, server_hostname, timeout)
+        self._cut._arm(wrapped.get_extra_info("socket"))
+        return _Rearmed(wrapped, self._cut)
+
+    def get_extra_info(self, info: str) -> Any:
+        return self._stream.get_extra_info(info)
 
 
 class _Sliced(httpcore.NetworkStream):
@@ -552,10 +594,10 @@ def _raise_for_status(response: httpx.Response, name: str) -> None:
     if status == 401:
         raise UnauthorizedError(f"The api key was rejected by {name}.")
     detail = ""
+    data: object = None
     with contextlib.suppress(httpx.StreamError):
         # A body that could not be read (the connection dropped mid-body)
         # is no explanation, and no reason to leave the error family.
-        data: object = None
         with contextlib.suppress(ValueError):
             data = response.json()
         detail = explanation(data, response.text)
@@ -568,6 +610,7 @@ def _raise_for_status(response: httpx.Response, name: str) -> None:
         status,
         detail=detail,
         retry_after=wait,
+        answer=data,
     )
 
 

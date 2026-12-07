@@ -22,6 +22,7 @@ from otaku.providers import (
     Locality,
     ModelInfo,
     ModelKind,
+    OpenAIClient,
     ProviderConfig,
     ProviderFailure,
     ProviderInfo,
@@ -76,12 +77,20 @@ _MODEL_PINS = {
         "Decision model unset.",
         "No decision model is set.",
     ),
+    ModelRole.DRAWING: _ModelPin(
+        ModelKind.DRAWING,
+        "Drawing now uses {spec}.",
+        "Drawing already uses {spec}.",
+        "Drawing model unset.",
+        "No drawing model is chosen.",
+    ),
 }
 # What a model of the wrong kind is told, by the kind it is not.
 _NOT_OF_KIND = {
     ModelKind.COMPLETION: "{spec} is not a chat model.",
     ModelKind.DICTATION: "{spec} does not take dictation.",
     ModelKind.DECISION: "{spec} is not a decision model.",
+    ModelKind.DRAWING: "{spec} does not draw.",
 }
 
 
@@ -276,7 +285,8 @@ def update_provider(
         # built by concatenation is a way to write any row anywhere in
         # the file, and this one takes its name from a request.
         block = f"[{toml_key(name)}]\nurl = {toml_scalar(config.url)}\n" + 'api_key = ""'
-        if ALL_CLIENTS[name].completion_class.can_mark_cache:
+        engine = ALL_CLIENTS[name]
+        if issubclass(engine, OpenAIClient) and engine.completion_class.can_mark_cache:
             block += "\n" + PROMPT_CACHE_ROW
         if not surgery.update_providers(
             app._paths.providers_file,

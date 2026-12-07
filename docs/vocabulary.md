@@ -81,11 +81,13 @@ updates this file in the same commit.
 ## The illustrations
 
 - An engine draws a picture for a request; what it hands back is a
-  drawing. A preset is a way an engine draws, which the engine offers
-  and understands as it needs — ComfyUI's are its workflows — named by
-  the engine and its own name for it (`comfyui/klein`) and chosen by
-  that name: a story's, or a card portrait's. The configuration holds
-  engines alone.
+  drawing. A provider draws through its client's drawing half, which
+  says what each of its drawing models takes. A drawing model is what a
+  provider draws with — a model, or a ComfyUI workflow — listed by its
+  provider as a model of the drawing kind and named by its spec, the
+  provider and its own name for it (`comfyui/portrait.json`): a
+  story's, else the drawing role's, the one kept for every story that
+  names none; a card portrait's, the one its window picked.
 - The illustrator's prompt job returns a structured prompt: the picture
   in words, its caption, and who is in frame.
   The drawing made of it is sent as a drawing request: a positive and a

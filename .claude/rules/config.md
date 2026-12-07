@@ -54,14 +54,21 @@ none until one is pinned either, through `api.app.update` alone: neither
 picker has a view for decision models. A role asks a
 kind of model (`providers.ModelKind`): a pin of the wrong kind is
 refused (`listed_model`). Every model but dictation's is moving into a
-story's settings, one model to a setting; the supervisor's is the first
-(`StorySettingSupervisor`'s `model`), held to what a pin is — the
+story's settings, each a value of its setting; the supervisor's is the
+first (`StorySettingSupervisor`'s `model`; the illustrator's prompt
+generator model its `prompt_model`), held to what a pin is — the
 writing model stored as none, as extraction's is — set by the page
 picker's Supervisor role and the terminal picker's `s`, there while a
 story is held. A role asking the writing model takes no tag of its own
 in either picker. A new
 purpose is a model of the story's setting, never a role or a field of
-its own.
+its own — but for the one a role keeps for every story that names none,
+the last one chosen: drawing's, which the illustrator draws with where a
+story's own (`StorySettingIllustrator.drawing_model`) is none, and a
+card's portrait where the browser has picked none in the card window's
+menu. Every choice a story makes pins it too
+(`StorySetting.on_save`); the page picker's Illustrator role sets the
+story's where one is held, the role's alone where none is.
 
 ## Migrations
 

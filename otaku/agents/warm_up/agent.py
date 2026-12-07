@@ -25,7 +25,7 @@ class WarmUp(Agent):
     policy = AgentPolicy(priority=2, resumable=False)
 
     def run(self, job: WarmUpJob, context: AgentRunContext) -> WarmUpResult:
-        client = context.providers.get(job.provider)
+        client = context.providers.get_openai_client(job.provider)
         if client is None:
             raise ProviderError(f"Unknown provider {job.provider!r}.")
         result = WarmUpRun(

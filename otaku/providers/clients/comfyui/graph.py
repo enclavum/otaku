@@ -1,6 +1,6 @@
-"""A ComfyUI workflow as otaku reads it: any workflow in ComfyUI's API
-format — node ids to `class_type`, `inputs` (a value, or a link
-`[node id, output]`) and `_meta.title` — its slots found by STRUCTURE
+"""A workflow's graph in ComfyUI's API format as otaku reads it — node
+ids to `class_type`, `inputs` (a value, or a link `[node id, output]`)
+and `_meta.title` — its slots found by STRUCTURE
 (`find_slots`), a node's title overriding ("otaku positive prompt",
 "otaku negative prompt", "otaku reference 2"), then filled for one
 picture (`fill`) and the reference branches it is not sent pruned

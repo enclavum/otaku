@@ -79,8 +79,9 @@ sent to draw it. Drawn again, the same is sent with a new seed — its
 prompt as the reader edited it — and no model asked; stopped, ComfyUI is
 told and nothing is kept; refused, nothing is kept and the drawing fails.
 Its progress and a preview are followed on ComfyUI's WebSocket, its
-history where there is none, and every POST it sends ComfyUI, never a
-read, is written to the integrations log.
+history where there is none, and a drawing is written to the request log
+as one request — the prompt queued — and its answer, the picture's type
+and size.
 """
 
 import json
@@ -105,8 +106,22 @@ from otaku.store.story import StorySettingDB
 from scenarios.api.library.test_cards import CARD, CAT, SERAPHINA
 from scenarios.api.story.test_lore import finished, remembered
 from scenarios.support import server as scripted
-from scenarios.support.drawing import PREVIEW, STEPS, DrawingServer, inputs_of, texts_of
-from scenarios.support.harness import MODEL, App, launch, set_config, set_config_provider
+from scenarios.support.drawing import (
+    PREVIEW,
+    STEPS,
+    WORKFLOW,
+    DrawingServer,
+    inputs_of,
+    texts_of,
+)
+from scenarios.support.harness import (
+    MODEL,
+    App,
+    launch,
+    set_config,
+    set_config_provider,
+    set_drawing_provider,
+)
 
 # How long a scenario waits on the agents' thread before calling it stuck.
 PATIENCE = 10.0
@@ -2470,7 +2485,11 @@ class TestIllustrator:
             }
             assert picture.picture.file.startswith(f"drw-{story:04d}-")
             assert app.store.files.get_picture(picture.picture.file) is not None
-            assert (picture.selected, picture.provider) == (True, "comfyui/klein")
+            assert (picture.selected, picture.provider, picture.model) == (
+                True,
+                "comfyui",
+                WORKFLOW,
+            )
             assert said(app, "illustrator", f"drawn (story {story}, message {reply.id})")
         finally:
             app.close()
@@ -2635,7 +2654,7 @@ class TestIllustrator:
         finally:
             app.close()
 
-    def test_every_post_to_comfyui_is_written_to_the_integrations_log_never_a_read(
+    def test_a_drawing_is_one_request_in_the_request_log_and_its_answer_the_picture(
         self, server: scripted.ModelServer, drawing: DrawingServer, tmp_path: Path
     ) -> None:
         app = illustrated(server, drawing, tmp_path)
@@ -2648,20 +2667,16 @@ class TestIllustrator:
             app.play("I bow.")
             AgentOrchestrator(app.backend).illustrate(story, app.messages[-1].id)
             wait_for_picture(app, app.messages[-1].id)
-            entries = integrations_log(app)
-            requests = [entry for entry in entries if entry.get("kind") != "response"]
-            assert [entry["body"]["url"].removeprefix(drawing.url) for entry in requests] == [
-                "/upload/image",
-                "/prompt",
-            ]
-            assert all(
-                (entry["integration"], entry["drawing_engine"]) == ("drawing", "comfyui")
-                for entry in entries
-            )
-            upload = requests[0]["body"]["files"]["image"]
-            assert upload["media_type"] == "image/png" and upload["size"] > 0  # never the bytes
-            responses = {e["request_id"]: e for e in entries if e.get("kind") == "response"}
-            assert all(responses[entry["request_id"]]["status"] == "ok" for entry in requests)
+            drawn = [e for e in request_log(app) if e["purpose"] == "drawing"]
+            (asked,) = [e for e in drawn if e.get("kind") != "answer"]
+            (answer,) = [e for e in drawn if e.get("kind") == "answer"]
+            assert asked["provider"] == "comfyui"
+            # the prompt as queued, the portrait sent along by the name ComfyUI keeps it under
+            assert asked["body"]["prompt"] == drawing.prompts[0]["prompt"]
+            (loaded,) = inputs_of(drawing.prompts[0], "LoadImage")
+            assert loaded["image"] == drawing.uploads[0][0]
+            assert (answer["request_id"], answer["status"]) == (asked["request_id"], "ok")
+            assert answer["body"]["text"].startswith("image/png, ")  # its type and size alone
         finally:
             app.close()
 
@@ -2985,11 +3000,11 @@ def illustrated(
     unless `provider` says otherwise — drawing by the scripted ComfyUI."""
     root = tmp_path / "state"
     set_config_provider(root, server, name=provider)
-    Paths.resolve(root).integrations_file.write_text(
-        f'[drawing.comfyui]\nurl = "{drawing.url}"\napi_key = ""\nworkflow = "klein"\n',
-        encoding="utf-8",
-    )
-    return launch(root, server, spec=f"{provider}/{MODEL}")
+    set_drawing_provider(root, drawing.url)
+    app = launch(root, server, spec=f"{provider}/{MODEL}")
+    # drawn with its Klein, the drawing model kept for every story that names none
+    app.api.app.update(models={ModelRole.DRAWING: ModelRef("comfyui", WORKFLOW)})
+    return app
 
 
 def illustrating(app: App, *, characters: tuple[str, ...] = ("Mara",)) -> int:
@@ -3054,7 +3069,7 @@ def wait_for_picture(app: App, message_id: int, *, other_than: int | None = None
     return shown()
 
 
-def integrations_log(app: App) -> list[dict[str, Any]]:
-    """Today's integrations log, each line parsed."""
-    logs = sorted((app.paths.root / "logs").glob("integrations-*.jsonl"))
+def request_log(app: App) -> list[dict[str, Any]]:
+    """Today's request log, each line parsed."""
+    logs = sorted((app.paths.root / "logs").glob("requests-*.jsonl"))
     return [json.loads(line) for path in logs for line in path.read_text().splitlines()]

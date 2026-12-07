@@ -43,11 +43,11 @@ class TestRequests:
 class TestIntegrations:
     def test_the_newest_request_prints_with_its_response(self, tmp_path: Path) -> None:
         root = tmp_path / "state"
-        sent(root, "drawing", {"url": "http://127.0.0.1:8188/prompt"}, drawing_engine="comfyui")
+        sent(root, "web_search", {"url": "https://search.test/q"})
         result = run_otaku(root, "logs", "integrations")
         assert result.returncode == 0
-        assert "drawing/comfyui" in result.stdout  # every entry is tagged with its source
-        assert "http://127.0.0.1:8188/prompt" in result.stdout
+        assert "web_search" in result.stdout  # every entry is tagged with its source
+        assert "https://search.test/q" in result.stdout
         assert '"status_code": 200' in result.stdout  # its response
 
     def test_n_prints_as_many_of_the_newest(self, tmp_path: Path) -> None:
@@ -126,20 +126,13 @@ def unreviewed(app: App) -> None:
     app.api.stories.settings.update(app.ensure_story(), "supervisor", enabled=False)
 
 
-def sent(
-    root: Path, integration: str, request: dict[str, object], drawing_engine: str = ""
-) -> None:
+def sent(root: Path, integration: str, request: dict[str, object]) -> None:
     """A request an integration sent, written to the home's integrations
     log with an answer of its own."""
     paths = Paths.resolve(root)
     paths.ensure_tree()
     log = IntegrationsLog(paths.logs_dir, PlainCipher())
-    request_id = log.record_request(integration, request, drawing_engine=drawing_engine)
+    request_id = log.record_request(integration, request)
     log.record_response(
-        integration,
-        request_id,
-        status="ok",
-        seconds=0.1,
-        response={"status_code": 200, "json": {}},
-        drawing_engine=drawing_engine,
+        integration, request_id, status="ok", seconds=0.1, response={"status_code": 200, "json": {}}
     )

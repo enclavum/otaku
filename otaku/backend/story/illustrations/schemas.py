@@ -12,13 +12,15 @@ from otaku.store.pictures import Attachment
 class Illustration(Schema):
     """An illustration of a message as a client draws it: its id, the
     message it pictures, the positive prompt it was drawn from as sent —
-    the story's addition in it — which a redraw sends again or as the
-    reader edits it, what it shows in a few words (`caption`), the
-    picture, and whether it is the one its message shows (`selected`)."""
+    the story's addition in it — and the negative prompt, "" for none,
+    which a redraw sends again or as the reader edits them, what it shows
+    in a few words (`caption`), the picture, and whether it is the one its
+    message shows (`selected`)."""
 
     id: int
     message_id: int | None
     prompt: str
+    negative_prompt: str
     caption: str
     picture: Attachment
     selected: bool
@@ -46,13 +48,14 @@ class Illustrator(Schema):
 
 
 def as_illustration(row: schema.Illustration) -> Illustration:
-    """A stored illustration as a client draws it: the positive prompt it
-    was drawn from as sent, the story's addition in it, and what it shows
-    in words (`caption`, what the prompt job named it)."""
+    """A stored illustration as a client draws it: the prompts it was
+    drawn from as sent, the story's addition in the positive one, and what
+    it shows in words (`caption`, what the prompt job named it)."""
     return Illustration(
         id=row.id,
         message_id=row.message_id,
         prompt=str(row.drawing_request.get("positive_prompt", "")),
+        negative_prompt=str(row.drawing_request.get("negative_prompt", "")),
         caption=str(row.prompt_response.get("caption", "")),
         picture=row.picture,
         selected=row.selected,

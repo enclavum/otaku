@@ -60,7 +60,6 @@ const ROUTES = {
   "PATCH /api/prompts/{prompt}": (p, q, b) => changed(store.updatePrompt(p.prompt, need(b, "text"))),
   "DELETE /api/prompts/{prompt}": (p) => changed(store.updatePrompt(p.prompt, "")),
   "GET /api/integrations/cards": () => items(store.cardSites()),
-  "GET /api/integrations/drawing-presets": () => items(store.drawingPresets()),
   "GET /api/integrations/web-search": () => store.webSearch(),
   "PATCH /api/integrations/web-search": (p, q, b) => changed(store.updateWebSearch(need(b, "api_key"))),
   "POST /api/integrations/support-requests": (p, q, b) => changed(store.supportRequest(need(b, "body"))),
@@ -72,6 +71,7 @@ const ROUTES = {
   "PATCH /api/providers/{provider}/models/{model}": (p, q, b) =>
     changed(store.updateModel(p.provider, p.model, flag(b, "loaded"))),
   "GET /api/providers/{provider}/models/{model}/settings": (p) => store.modelSettings(p.provider, p.model),
+  "GET /api/providers/{provider}/drawing-models/{model}": (p) => store.drawingModel(p.provider),
   "PATCH /api/providers/{provider}/models/{model}/settings": (p, q, b) =>
     changed(store.updateModelSettings(p.provider, p.model, modelFields(b))),
   // reports
@@ -162,6 +162,7 @@ const ROUTES = {
   "POST /api/stories/{story}/illustrator": (p, q, b) => store.startIllustrator(num(p.story), integer(b, "message_id")),
   "GET /api/stories/{story}/illustrator": (p) => store.illustrator(num(p.story)),
   "DELETE /api/stories/{story}/illustrator": (p) => changed(store.stopIllustrator(num(p.story))),
+  "POST /api/stories/{story}/illustrator/retries": (p) => store.retryIllustrator(num(p.story)),
   "GET /api/stories/{story}/illustrator/preview": (p) => store.illustrator(num(p.story)),
   "GET /api/stories/{story}/illustrations/{illustration}": (p) => store.illustration(num(p.story)),
   "PATCH /api/stories/{story}/illustrations/{illustration}": (p, q, b) => {

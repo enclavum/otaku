@@ -37,7 +37,7 @@ from otaku.providers import (
     OpenAIClient,
     Stats,
     Text,
-    reasoning,
+    budget_of,
 )
 from otaku.store import Store
 from otaku.store.schema import Message
@@ -120,7 +120,7 @@ class AgentStoryCompletion:
             job.model,
             request,
             {"temperature": 0, "max_tokens": self.max_tokens},
-            level=job.thinking_level,
+            thinking_level=job.thinking_level,
             schema=schema,
             purpose=purpose,
             watched=False,  # accumulated into a string; nobody watches it
@@ -158,7 +158,7 @@ class AgentStoryCompletion:
         it where it thinks — at a rung, the switch's on, a budget above 0;
         not off, and not at no level, which sends nothing."""
         level = self._job.thinking_level
-        if level in (None, "none", "off") or reasoning.budget_of(level) == 0:
+        if level in (None, "none", "off") or budget_of(level) == 0:
             return self._answer_tokens
         return self._answer_tokens + _THINKING_TOKENS
 

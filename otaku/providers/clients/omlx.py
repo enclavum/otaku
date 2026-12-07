@@ -12,29 +12,31 @@ from collections.abc import Sequence
 from typing import Any, ClassVar
 from urllib.parse import quote
 
-from otaku.providers.clients import local_engines_host, read_home_json
-from otaku.providers.errors import StatusError
-from otaku.providers.http import ASK_TIMEOUT, PROBE_TIMEOUT, Cut, Http, positive_int
-from otaku.providers.openai import reasoning, templates
-from otaku.providers.openai.client import OpenAIClient
-from otaku.providers.openai.completion import (
-    PROTOCOL_PARAMS,
-    SAMPLER_PARAMS,
-    Bounds,
-    OpenAICompletion,
-    PicturesRide,
-)
-from otaku.providers.openai.models import (
+from otaku.providers.base import templates
+from otaku.providers.base.client import Bounds
+from otaku.providers.base.completion import Image, PicturesRide, WireMessage
+from otaku.providers.base.models import (
     Listing,
     Locality,
     ModelCapabilities,
     ModelInfo,
     ModelKind,
     ModelState,
-    OpenAIModels,
 )
-from otaku.providers.openai.requests import Image, WireMessage
+from otaku.providers.clients import local_engines_host, read_home_json
+from otaku.providers.errors import StatusError
+from otaku.providers.openai.client import OpenAIClient
+from otaku.providers.openai.completion import (
+    BUDGET_KNOB,
+    EFFORT_TEMPLATE_KNOB,
+    PROTOCOL_PARAMS,
+    SAMPLER_PARAMS,
+    SWITCH_TEMPLATE_KNOB,
+    OpenAICompletion,
+)
+from otaku.providers.openai.models import OpenAIModels
 from otaku.providers.systemone.decision import SystemOneDecision
+from otaku.providers.transport.http import ASK_TIMEOUT, PROBE_TIMEOUT, Cut, Http, positive_int
 from otaku.settings.providers import ProviderConfig
 
 # The types a chat can be had with; the embedding, reranker and audio
@@ -214,9 +216,9 @@ class OmlxCompletion(OpenAICompletion):
     # omlx enforces itself with a logits processor — on the raw wire
     # too, where it is the one knob there is.
     chat_reasoning_knobs: ClassVar[frozenset[str]] = frozenset(
-        {reasoning.SWITCH_TEMPLATE_KNOB, reasoning.EFFORT_TEMPLATE_KNOB, reasoning.BUDGET_KNOB}
+        {SWITCH_TEMPLATE_KNOB, EFFORT_TEMPLATE_KNOB, BUDGET_KNOB}
     )
-    text_reasoning_knobs: ClassVar[frozenset[str]] = frozenset({reasoning.BUDGET_KNOB})
+    text_reasoning_knobs: ClassVar[frozenset[str]] = frozenset({BUDGET_KNOB})
     can_count_tokens = True
     # omlx 0.6's VLM prompt: every picture in the request is loaded into
     # one list and placed on the latest prompt, the messages handed on
@@ -230,13 +232,13 @@ class OmlxCompletion(OpenAICompletion):
         model: str,
         messages: Sequence[WireMessage],
         *,
-        level: str | None = None,
+        thinking_level: str | None = None,
         images: Sequence[Image] = (),
         timeout: float = ASK_TIMEOUT,
     ) -> int | None:
         # The count resolves the engine, which loads the model; a count
         # is never worth a load. Anthropic's shape takes neither the
-        # template kwargs nor an image, so `level` and `images` do not
+        # template kwargs nor an image, so `thinking_level` and `images` do not
         # reach it: the count is of the template's default rendering.
         entry = _status_entry(self._http, self._config.base_url, model)
         if entry is None or not entry.get("loaded"):
@@ -253,10 +255,6 @@ class OmlxCompletion(OpenAICompletion):
         return positive_int(data.get("input_tokens")) if isinstance(data, dict) else None
 
 
-class OmlxDecision(SystemOneDecision):
-    can_decide = True
-
-
 class OmlxClient(OpenAIClient):
     id = "omlx"
     label = "oMLX"
@@ -264,7 +262,7 @@ class OmlxClient(OpenAIClient):
     env_key = "OMLX_API_KEY"
     models_class = OmlxModels
     completion_class = OmlxCompletion
-    decision_class = OmlxDecision
+    decision_class = SystemOneDecision
 
     @classmethod
     def autoconfigure(cls) -> ProviderConfig:

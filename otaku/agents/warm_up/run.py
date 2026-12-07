@@ -88,7 +88,7 @@ class WarmUpRun:
             self._job.model,
             wire,
             {"temperature": 0, "max_tokens": 1},
-            level=self._job.thinking_level,
+            thinking_level=self._job.thinking_level,
             purpose="warm",
             watched=False,
             on_idle=lambda: not self._cancel.is_set(),

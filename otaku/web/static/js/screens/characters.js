@@ -147,8 +147,8 @@ const _BROWSER_LANGUAGES = {
 };
 // Where the language last picked is kept, as the view is.
 const _LANGUAGE_KEY = "otaku-card-language";
-// Where the drawing preset last picked for a portrait is kept, as the language is.
-const _PRESET_KEY = "otaku-portrait-preset";
+// Where the drawing model last picked for a portrait is kept, as the language is.
+const _DRAWING_MODEL_KEY = "otaku-portrait-model";
 // What each format a card is exported as is, as the menu says it.
 const _EXPORT_LABELS = {
   png: "PNG image · V2 + V3",
@@ -184,8 +184,12 @@ const state = {
   /* the portrait being drawn from a card's text, while one is: the card,
      since when (`performance.now()`), and whether the reader gave it up */
   portrait: null,
-  // the drawing presets, as the card window last read them
-  presets: [],
+  // the drawing model kept for the stories that name none, as the card
+  // window last read it: a portrait's where this browser has picked none
+  drawingModel: "",
+  // the providers that draw, {id, label} each, as the card window last
+  // read them: a portrait's menu asks them for their models as it opens
+  drawers: [],
   // whether the window is asking whether to keep generated text
   asking: false,
   // whether the model in use sees pictures, as the card window last read it
@@ -1558,10 +1562,10 @@ async function openCard(popup, cardId, { tab = "card", storyId = null, naming = 
      tab — pictures, fields, the stories it is in — and its Journals tab,
      a story's entries at a time. `naming`, its name open in its editor,
      selected whole: a card just made, to be named. */
-  const [card, app, presets] = await Promise.all([
+  const [card, app, providers] = await Promise.all([
     api.cards.get(cardId),
     api.app.get(),
-    api.integrations.drawingPresets.list(),
+    api.providers.list({ probe: false }),
   ]);
   if (card.refused) {
     if (popup.open) report(card.notice);
@@ -1582,7 +1586,10 @@ async function openCard(popup, cardId, { tab = "card", storyId = null, naming = 
   if (state.generations?.cardId !== card.id) state.generations = null;
   state.shown = card.id;
   state.canSee = app.model?.capabilities?.vision === true;
-  state.presets = presets;
+  state.drawingModel = app.models.drawing ? `${app.models.drawing.provider}/${app.models.drawing.listed_name}` : "";
+  state.drawers = (providers.providers ?? [])
+    .filter((provider) => provider.configured && provider.kinds.includes("drawing"))
+    .map(({ id, label }) => ({ id, label }));
   if (opening) {
     asksBeforeClosing(sheet, () => mayCloseCard(popup));
     sheet.addEventListener(
@@ -1863,12 +1870,12 @@ async function exportCard(card, format) {
   footnote(sheet, `Exported ${answer.name}.`);
 }
 
-function splitButton(go, menu, { label, off = false }) {
+function splitButton(go, menu, { label, off = false, onOpen = null }) {
   /* A split button: `go` acts with the choice in force, the arrow beside
      it — named `label` — opens `menu` under the button, or over it where
-     there is no room below (`openMenu`); a click elsewhere or Esc puts
-     the menu down, and only the menu, the window staying. A pick puts it
-     down through the split's `_closeMenu`. */
+     there is no room below (`openMenu`), and calls `onOpen`; a click
+     elsewhere or Esc puts the menu down, and only the menu, the window
+     staying. A pick puts it down through the split's `_closeMenu`. */
   const split = span("otk-split");
   go.classList.add("otk-split__go");
   const arrow = element("button", "otk-btn otk-split__menu");
@@ -1898,6 +1905,7 @@ function splitButton(go, menu, { label, off = false }) {
     arrow.setAttribute("aria-expanded", "true");
     document.addEventListener("pointerdown", outside, true);
     $('[aria-checked="true"]', menu)?.focus();
+    onOpen?.();
   };
   menu.addEventListener("keydown", (event) => {
     if (event.key !== "Escape") return;
@@ -2163,7 +2171,7 @@ function pictures(popup, card) {
   /* The card's pictures: the one shown large, the strip under it — a
      thumb picks, a thumb dragged reorders, the first is the main one —
      and the two ways in: + to upload, images dropped — and Generate from
-     card under them, where there is a drawing preset. Built once for the
+     card under them, where a provider draws. Built once for the
      pictures the card holds — a write that changes them draws the card
      again — the one shown slid across for the next (`slideIn`). */
   const box = element("div", "otk-pics");
@@ -2237,7 +2245,7 @@ function pictures(popup, card) {
     strip,
     span("otk-pics__hint", "drop images here, or + to upload · drag to reorder"),
   );
-  if (state.presets.length) box.append(portraitRow(popup, card));
+  if (state.drawers.length) box.append(portraitRow(popup, card));
   return box;
 }
 
@@ -2245,55 +2253,82 @@ function pictures(popup, card) {
 
 function portraitRow(popup, card) {
   /* Generate from card, split: its main part draws a portrait from the
-     card's text with the drawing preset in force, off — why, over the
-     row — where that preset cannot draw; its arrow opens the menu of
-     presets, and a pick draws at once and is the preset from then on.
-     While it draws, the box is busy: the main part is Cancel, its size
-     kept, the arrow takes nothing, and the time runs beside it. */
-  const preset = readPreset();
+     card's text with the drawing model in force, off where there is none;
+     its arrow opens the menu of drawing models, asked for as it opens,
+     and a pick draws at once and is the model from then on. While it
+     draws, the box is busy: the main part is Cancel, its size kept, the
+     arrow takes nothing, and the time runs beside it. */
+  const model = readDrawingModel();
   const busy = state.portrait?.cardId === card.id;
   const row = element("div", "otk-pics__genrow");
-  row.title = preset.issue;
   const go = actionButton("", {
     kind: "otk-swap",
-    off: !busy && Boolean(preset.issue),
+    off: !busy && !model,
     onclick: guard(() =>
-      state.portrait?.cardId === card.id ? cancelPortrait(card) : drawPortrait(popup, card, preset.name),
+      state.portrait?.cardId === card.id ? cancelPortrait(card) : drawPortrait(popup, card, model),
     ),
   });
   go.replaceChildren(span("otk-swap__idle", "Generate from card"), span("otk-swap__busy", "Cancel"));
   const menu = choiceMenu("Draw with", (picked) => {
-    keep(_PRESET_KEY, picked);
+    keep(_DRAWING_MODEL_KEY, picked);
     split._closeMenu();
     guard(() => drawPortrait(popup, card, picked))();
   });
   menu.classList.add("otk-langs--wide", "otk-langs--names");
-  for (const each of state.presets) {
-    menu._add(each.name, each.label, each.name === preset.name);
-    menu.lastElementChild.title = each.issue;
-  }
-  const split = splitButton(go, menu, { label: "Drawing preset" });
-  split.dataset.preset = preset.name;
+  const split = splitButton(go, menu, {
+    label: "Drawing model",
+    onOpen: guard(() => listDrawingModels(split, menu, model)),
+  });
+  split.dataset.model = model;
   const time = span("otk-gen__elapsed", busy ? elapsed(state.portrait.since) : "0:00");
   time.setAttribute("aria-live", "polite");
   row.append(split, time);
   return row;
 }
 
-function readPreset() {
-  /* The drawing preset in force: the last picked, kept in this browser,
-     while it is still one; else the first that can draw, else the first. */
+// The menu's latest listing — bumped per opening, so an answer that
+// arrives for an earlier one is dropped.
+let _listing = 0;
+
+async function listDrawingModels(split, menu, model) {
+  /* The menu's rows: every drawing model of the providers that draw,
+     asked of each as the menu opens, under its provider's name, by name —
+     `model`, the one in force, ticked; a provider that lists none, or
+     does not answer, left out. */
+  const asking = ++_listing;
+  for (const row of [...menu.children].slice(1)) row.remove();
+  const answers = await Promise.all(
+    state.drawers.map((provider) => api.providers.list({ scope: provider.id }).catch(() => null)),
+  );
+  if (asking !== _listing || menu.hidden) return;
+  state.drawers.forEach((provider, i) => {
+    const listed = answers[i]?.providers?.find((each) => each.id === provider.id);
+    const models = (listed?.models ?? [])
+      .filter((each) => each.kinds.includes("drawing"))
+      .sort((a, b) => a.name.localeCompare(b.name));
+    if (!models.length) return;
+    menu.append(span("otk-langs__head", provider.label));
+    for (const each of models) {
+      const spec = `${provider.id}/${each.name}`;
+      menu._add(spec, each.name, spec === model);
+    }
+  });
+  openMenu(split, menu);
+  $('[aria-checked="true"]', menu)?.focus();
+}
+
+function readDrawingModel() {
+  /* The drawing model in force, as `provider/name`: the last picked, kept
+     in this browser, while its provider still draws; else the one kept for
+     the stories that name none; "" for none. */
   let kept = null;
   try {
-    kept = localStorage.getItem(_PRESET_KEY);
+    kept = localStorage.getItem(_DRAWING_MODEL_KEY);
   } catch {
-    // nothing kept: the presets decide
+    // nothing kept: the stories' decides
   }
-  return (
-    state.presets.find((each) => each.name === kept) ??
-    state.presets.find((each) => !each.issue) ??
-    state.presets[0]
-  );
+  const drawer = kept?.split("/")[0];
+  return kept && state.drawers.some((provider) => provider.id === drawer) ? kept : state.drawingModel;
 }
 
 function drawPortraitRow(popup, card) {
@@ -2306,9 +2341,9 @@ function drawPortraitRow(popup, card) {
   $(".otk-pics__genrow", box)?.replaceWith(portraitRow(popup, card));
 }
 
-async function drawPortrait(popup, card, preset) {
-  /* A portrait drawn for the card from its text by `preset`, the box busy
-     meanwhile, its time running: added to the card's portraits, the
+async function drawPortrait(popup, card, model) {
+  /* A portrait drawn for the card from its text with `model`, the box
+     busy meanwhile, its time running: added to the card's portraits, the
      library and the card drawn again, where the window still shows it. */
   const run = { cardId: card.id, since: performance.now(), cancelled: false };
   state.portrait = run;
@@ -2319,7 +2354,7 @@ async function drawPortrait(popup, card, preset) {
   }, _CLOCK_MS);
   let answer;
   try {
-    answer = await api.cards.portrait.create(card.id, { drawing_preset: preset });
+    answer = await api.cards.portrait.create(card.id, { drawing_model: model });
   } finally {
     clearInterval(clock);
     state.portrait = null;

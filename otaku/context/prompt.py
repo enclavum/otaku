@@ -14,7 +14,7 @@ from dataclasses import dataclass, replace
 from enum import Enum
 
 from otaku.context.injections import InjectionPosition
-from otaku.providers.openai.templates import TextTemplate
+from otaku.providers.base.templates import TextTemplate
 from otaku.templating import render
 
 # What one picture costs on the wire, as the budget counts it. Engines

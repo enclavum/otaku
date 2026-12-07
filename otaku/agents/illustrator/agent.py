@@ -42,7 +42,7 @@ class Illustrator(Agent):
     ) -> IllustratorResult:
         """What to draw, asked of the job's model — skipped where its
         provider is gone."""
-        client = context.providers.get(job.provider)
+        client = context.providers.get_openai_client(job.provider)
         if client is None:
             spec = f"{job.provider}/{job.model}"
             context.log(f"skipped (story {job.story_id}): {spec} is not found", LogLevel.WARNING)

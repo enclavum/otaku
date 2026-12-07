@@ -36,7 +36,6 @@ import hashlib
 import io
 import json
 import re
-import secrets
 import threading
 import tomllib
 from collections.abc import Iterable, Mapping, Sequence
@@ -48,7 +47,11 @@ from PIL import Image
 
 from otaku import __version__
 from otaku.backend.app.core.services import App
-from otaku.backend.app.models.services import LastPlayRequests
+from otaku.backend.app.models.services import (
+    LastPlayRequests,
+    find_drawing_client,
+    generate_seed,
+)
 from otaku.backend.app.pictures.services import IntakePicture, RawFile, read_picture, save
 from otaku.backend.errors import (
     NO_MODEL_HINT,
@@ -74,17 +77,19 @@ from otaku.backend.formats.cards import (
 from otaku.context.cards import CharacterProfile
 from otaku.context.prompt import WirePicture, WireTurn
 from otaku.formatting import parse_json_object
-from otaku.integrations import (
-    Cards,
-    CardSourceError,
+from otaku.integrations import Cards, CardSourceError, IntegrationError
+from otaku.providers import (
     DrawingAspect,
-    DrawingHub,
     DrawingRequest,
     DrawingResult,
     DrawingStoppedError,
-    IntegrationError,
+    OpenAIClient,
+    PicturesRide,
+    ProviderClient,
+    ProviderError,
+    Stats,
+    Text,
 )
-from otaku.providers import OpenAIClient, PicturesRide, ProviderError, Stats, Text
 from otaku.settings.state import ModelRef, ModelRole
 from otaku.store.files import FileType, digest, digest_of
 from otaku.store.ops.lore import CastListing
@@ -158,8 +163,6 @@ _PORTRAIT_CANCELLED = "Portrait cancelled."
 # what tells how the character looks and carries themselves — never the
 # greetings, the example dialogue or what instructs the model.
 _PORTRAIT_FIELDS = ("description", "personality")
-# The seeds a portrait is drawn with: every engine takes one this large.
-_SEED_LIMIT = 2**32
 
 
 @dataclass(frozen=True)
@@ -948,7 +951,7 @@ def _generated(asked: _Generation) -> tuple[str, Stats | None]:
             asked.model.name,
             [asked.request],
             dict(_GENERATION_PARAMS),
-            level="none",
+            thinking_level="none",
             purpose="card",
             watched=False,
             on_idle=lambda: not asked.cancel.is_set(),
@@ -1024,13 +1027,14 @@ def _write_generated_card(
 @dataclass(frozen=True)
 class _Portrait:
     """What a card's portrait asks with, read on the app's thread: the
-    model in use and its client, the prompt it is asked, the drawing
-    preset, and what a cancel sets."""
+    model in use and its client, the prompt it is asked, the drawing model
+    it draws with and its provider's client, and what a cancel sets."""
 
     model: ModelRef
     client: OpenAIClient
     request: WireTurn
-    drawing_preset: str
+    drawing_client: ProviderClient
+    drawing_model: ModelRef
     cancel: threading.Event
 
 
@@ -1042,20 +1046,21 @@ class _Portraits:
         self.by_card: dict[int, threading.Event] = {}
 
 
-def draw_portrait(app: App, card_id: int, *, drawing_preset: str) -> str:
+def draw_portrait(app: App, card_id: int, *, drawing_model: str) -> str:
     """A portrait drawn for a card from its text: the model in use asked
     how the character looks (`picture_from_card_prompt`, over the card's name,
-    its tagline and `_PORTRAIT_FIELDS`), then drawn by the preset named
-    `drawing_preset`, upright, with a seed of otaku's own; the picture added to the
-    card's portraits, after its others; the sentence. Safe from any
+    its tagline and `_PORTRAIT_FIELDS`), then drawn with `drawing_model`, a
+    `provider/name` spec, upright, with a seed of otaku's own; the picture
+    added to the card's portraits, after its others; the sentence. Safe from any
     thread, and slow on purpose: the card is read and written on the
     app's thread (`App.run`), the model and the engine asked off it — until
     `cancel_portrait`, which cuts either and adds nothing. Raises NotFound
-    for a card the library does not hold; Conflict while no model is in
+    for a card the library does not hold; Invalid for a spec that names no
+    model; Conflict while no model is in
     use, the card has none of that text, the engine cannot draw or the
     card's portrait is being drawn already, and for one cancelled;
     Unavailable for what the model or the engine refuses."""
-    asked = app.run(lambda: _portrait(app, card_id, drawing_preset))
+    asked = app.run(lambda: _portrait(app, card_id, drawing_model))
     try:
         # A user call: the agents give way on its engine while it lasts.
         with app._agents_runner.give_way(
@@ -1087,10 +1092,13 @@ def cancel_portrait(app: App, card_id: int) -> str:
     return _PORTRAIT_CANCELLED
 
 
-def _portrait(app: App, card_id: int, drawing_preset: str) -> _Portrait:
+def _portrait(app: App, card_id: int, spec: str) -> _Portrait:
     """The portrait's ask, read off the card, the model in use and the
-    drawing preset."""
+    drawing model `spec` names."""
     card = get_card(app, card_id)
+    drawing_model = ModelRef.parse(spec.strip())
+    if drawing_model is None:
+        raise Invalid(f"{spec.strip()} is not a model: name it as provider/model.")
     model = app._model(ModelRole.WRITING)
     client = app._client(model)
     if model is None or client is None:
@@ -1100,19 +1108,17 @@ def _portrait(app: App, card_id: int, drawing_preset: str) -> _Portrait:
     read["tagline"] = card.tagline.strip()
     if not any(read.values()):
         raise Conflict(f"{card.name}'s card has nothing to draw from.")
-    drawing = app._integrations.get(DrawingHub)
-    try:
-        issue = drawing.describe(drawing_preset).issue
-    except IntegrationError as e:
-        issue = str(e)
-    if issue:
+    drawing_client, issue = find_drawing_client(app, drawing_model)
+    if drawing_client is None:
         raise Conflict(f"The drawing engine cannot draw: {issue}")
     portraits = app._slot(_Portraits).by_card
     if card_id in portraits:
         raise Conflict(f"{card.name}'s portrait is being drawn already.")
     prompt = render(app._prompts().picture_from_card_prompt, name=card.name, **read)
     cancel = portraits[card_id] = threading.Event()
-    return _Portrait(model, client, WireTurn(role="user", body=prompt), drawing_preset, cancel)
+    return _Portrait(
+        model, client, WireTurn(role="user", body=prompt), drawing_client, drawing_model, cancel
+    )
 
 
 def _draw(app: App, asked: _Portrait, text: str) -> DrawingResult:
@@ -1121,15 +1127,17 @@ def _draw(app: App, asked: _Portrait, text: str) -> DrawingResult:
     request = DrawingRequest(
         positive_prompt=text,
         aspect=DrawingAspect.PORTRAIT,
-        seed=secrets.randbelow(_SEED_LIMIT),
+        seed=generate_seed(),
     )
+    drawing = asked.drawing_client.drawing
+    assert drawing is not None  # find_drawing_client gated the client
     try:
-        return app._integrations.get(DrawingHub).draw(
-            asked.drawing_preset, request, cancelled=asked.cancel, on_progress=lambda _: None
+        return drawing.draw(
+            asked.drawing_model.name, request, cancelled=asked.cancel, on_progress=lambda _: None
         )
     except DrawingStoppedError as e:
         raise Conflict(_PORTRAIT_CANCELLED) from e
-    except IntegrationError as e:
+    except ProviderError as e:
         raise Unavailable(str(e)) from e
 
 

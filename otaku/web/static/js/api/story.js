@@ -82,6 +82,7 @@ export const illustrator = {
   get: (story) => get(`/api/stories/${story}/illustrator`),
   delete: (story) => remove(`/api/stories/${story}/illustrator`),
   preview: { url: (story) => `/api/stories/${story}/illustrator/preview` },
+  retries: { create: (story) => post(`/api/stories/${story}/illustrator/retries`) },
 };
 
 export const illustrations = {

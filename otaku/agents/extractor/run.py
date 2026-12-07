@@ -607,7 +607,7 @@ class ExtractorRun:
             self._model,
             messages,
             params,
-            level="none",
+            thinking_level="none",
             purpose=purpose,
             timeout=timeout,
             watched=False,  # accumulated into a string; nobody watches it

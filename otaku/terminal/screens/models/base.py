@@ -16,6 +16,8 @@ from otaku.terminal.api.providers import ListedProvider, ProviderField
 from otaku.terminal.screens.base import ListScreen, run_screen
 
 _ATTRS: tuple[ProviderField, ...] = ("url", "api_key")  # the panel's rows per provider, in order
+# The kinds of model the list shows, a view each; a drawing model it never lists.
+_VIEWS = frozenset({ModelKind.COMPLETION, ModelKind.DICTATION})
 
 
 @dataclass
@@ -61,6 +63,9 @@ class ModelPickerBase(ListScreen):
         self.providers = providers
         self._order = {provider.id: i for i, provider in enumerate(providers)}
         self._captions = {provider.id: provider.label for provider in providers}
+        # What each provider can serve: one still answering is waited on
+        # only by the views it could add a model to.
+        self._kinds = {provider.id: frozenset(provider.kinds) for provider in providers}
         # Names whose last listing succeeded — the panel's tick: the
         # provider answered, and with the right key where one is needed.
         self.connected: set[str] = set(connected or ())
@@ -153,6 +158,15 @@ class ModelPickerBase(ListScreen):
             except Refused as e:
                 self.result = str(e)
         return self.result
+
+    def _is_waiting(self, kinds: frozenset[ModelKind] = _VIEWS) -> bool:
+        """Whether a provider still being listed could add a model of one
+        of `kinds` — of either view's, by default."""
+        return any(self._kinds.get(name, frozenset()) & kinds for name in self.pending)
+
+    def _is_empty(self) -> bool:
+        """Whether no provider has offered a model either view lists."""
+        return not any(entry.kinds & _VIEWS for entry in self.all)
 
     # ---------- filled above: by the provider panel, or by the assembled picker ----------
 

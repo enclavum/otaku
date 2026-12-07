@@ -1,10 +1,11 @@
 /* The model picker: what each role is set to, across the top — writing,
-   lore extraction, dictation, the story's supervisor — and, under it, the
-   providers on the left and the models of the pressed role's kind from
-   the provider picked; a search finds them across every provider. The
-   last role, Settings, puts every provider's url and key where the models
-   were — one panel, because a model that is missing is fixed on the
-   provider side.
+   lore extraction, the story's supervisor, the illustrator's drawing,
+   dictation — and, under it, the providers on the left and the models of
+   the pressed role's kind from the provider picked; a search finds them
+   across every provider. The last role, Settings, puts every provider's
+   url and key where the
+   models were — one panel, because a model that is missing is fixed on
+   the provider side.
 
    It opens the way the terminal's picker does: on the providers on this
    machine, NOW, with each cloud catalog's rows merged in behind the open
@@ -24,7 +25,8 @@ import { facts, landed, showFacts } from "../play/shell.js";
    under, what its tab calls it, the kind of model it asks, its verbs, and
    what its tab names while none is set for it — the extractor and the
    supervisor asking the writing model then. The supervisor's is the
-   story's, there while a story is held. */
+   story's, there while a story is held; the illustrator's the story's
+   where it has one, else the one kept for the stories that name none. */
 const _ROLES = [
   { name: "writing", label: "writing", kind: "completion", use: "Use for writing" },
   {
@@ -43,6 +45,7 @@ const _ROLES = [
     unset: "Unset supervisor model",
     noneSet: "uses the writing model",
   },
+  { name: "illustrator", label: "illustrator", kind: "drawing", use: "Use for the illustrator", noneSet: "none chosen" },
   { name: "dictation", label: "dictation", kind: "dictation", use: "Use for dictation", unset: "Unset dictation model" },
 ];
 const _SETTINGS = "settings";
@@ -79,11 +82,12 @@ export async function openModels(answered = "", tab = "models") {
   const reading = Promise.all([
     api.app.get(),
     state.story === null ? null : api.stories.settings.get(state.story, "supervisor"),
+    state.story === null ? null : api.stories.settings.get(state.story, "illustrator"),
   ]);
   const listing = Promise.all([api.providers.list({ scope: "local" }), api.app.machine.get()]);
-  const [app, supervisor] = await reading;
+  const [app, supervisor, illustrator] = await reading;
   if (epoch !== _opening) return;
-  state.panel = { ...rolesOf(app, supervisor), story: state.story, providers: [] };
+  state.panel = { ...rolesOf(app, supervisor, illustrator), story: state.story, providers: [] };
   drawRoles(state);
   const [local, machine] = await listing;
   if (epoch !== _opening) return;
@@ -191,14 +195,19 @@ function press(state, roleName, notice = "") {
   delete state.body.dataset.detailOpen;
   delete state.body.dataset.page;
   const isSettings = roleName === _SETTINGS;
-  state.body.dataset.kind = isSettings ? _SETTINGS : roleOf(state).kind === "dictation" ? "dictation" : "writing";
+  const kind = isSettings ? _SETTINGS : roleOf(state).kind;
+  state.body.dataset.kind = kind === "completion" ? "writing" : kind;
   $("[data-model-detail]", state.popup).hidden = isSettings;
   $("[data-settings]", state.popup).hidden = !isSettings;
+  const listed = providersOf(state);
   if (!isSettings) {
     const [provider] = splitSpec(state.panel[roleName]);
-    if (provider && state.panel.providers.some((entry) => entry.id === provider)) state.provider = provider;
+    if (provider && listed.some((entry) => entry.id === provider)) state.provider = provider;
   }
-  state.provider ??= state.panel.providers.find((entry) => entry.connected)?.id ?? state.panel.providers[0]?.id;
+  // the provider picked is one the role lists
+  if (!listed.some((entry) => entry.id === state.provider)) {
+    state.provider = listed.find((entry) => entry.connected)?.id ?? listed[0]?.id ?? null;
+  }
   redraw(state, notice);
   // Settings opens on the provider picked
   if (isSettings) requestAnimationFrame(() => scrollToSettings(state, state.provider, { isInstant: true }));
@@ -220,15 +229,24 @@ function redraw(state, notice = "") {
 
 const roleOf = (state) => _ROLES.find((role) => role.name === state.role);
 
+/** The providers the pressed role lists: those that can serve its kind of
+    model (`kinds`) — every one on Settings, where each provider's url and
+    key stand. */
+function providersOf(state) {
+  if (state.role === _SETTINGS) return state.panel.providers;
+  const kind = roleOf(state).kind;
+  return state.panel.providers.filter((provider) => provider.kinds.includes(kind));
+}
+
 // ---------- the providers ----------
 
-/** The providers in the registry's order (`providers.registry.ALL_CLIENTS`),
-    the terminal's picker's: each with its lamp, where it runs or why it
-    did not answer, and how many models of the pressed role's kind it
-    holds. */
+/** The providers the pressed role lists (`providersOf`), in the registry's
+    order (`providers.registry.ALL_CLIENTS`), the terminal's picker's: each
+    with its lamp, where it runs or why it did not answer, and how many
+    models of the pressed role's kind it holds. */
 function drawProviders(state) {
   const kind = state.role === _SETTINGS ? null : roleOf(state).kind;
-  const rows = state.panel.providers.map((provider) => {
+  const rows = providersOf(state).map((provider) => {
     const item = element("button", "otk-prov");
     item.type = "button";
     item.dataset.provider = provider.id;
@@ -316,7 +334,9 @@ function modelsView(state) {
         ? { line: "No model matches that.", hint: "clear the filter, or set up a provider" }
         : roleOf(state)?.kind === "dictation"
           ? { line: "No dictation model yet.", hint: "add a speech-to-text model to an engine, or set up a provider" }
-          : { line: "No model yet.", hint: "start a local engine, or set up a provider" },
+          : roleOf(state)?.kind === "drawing"
+            ? { line: "Nothing to draw with yet.", hint: "start a drawing engine, or save a workflow in it" }
+            : { line: "No model yet.", hint: "start a local engine, or set up a provider" },
   });
   /* A search typed swaps the rows for every provider's, and the search
      emptied — its last character taken back, or Esc, which the kit
@@ -348,9 +368,8 @@ const isSearching = (state) => Boolean($(".otk-filter", state.body).value.trim()
     provider's while a search is typed. */
 function rowsOf(state) {
   const kind = roleOf(state).kind;
-  const providers = isSearching(state)
-    ? state.panel.providers
-    : state.panel.providers.filter((provider) => provider.id === state.provider);
+  const listed = providersOf(state);
+  const providers = isSearching(state) ? listed : listed.filter((provider) => provider.id === state.provider);
   return providers.flatMap((provider) =>
     ofKind(provider, kind).map((model) => ({ provider, model, haystack: model.name.toLowerCase() })),
   );
@@ -366,15 +385,16 @@ function home(state) {
 
 function footnoteModels(state, notice = "") {
   const kind = roleOf(state).kind;
-  const offered = state.panel.providers.flatMap((provider) => ofKind(provider, kind).map(() => provider));
+  const listed = providersOf(state);
+  const offered = listed.flatMap((provider) => ofKind(provider, kind).map(() => provider));
   const local = offered.filter((provider) => provider.locality === "local").length;
   footnote(state.popup, notice || `${local} on this machine · ${offered.length - local} over the wire`);
   // what a search has not heard from yet, under its matches
   const still = $("[data-still]", state.popup);
   const waiting = state.panel.isCloudAsked
     ? []
-    : state.panel.providers.filter((provider) => provider.configured && !provider.asked);
-  const down = state.panel.providers.filter((provider) => provider.asked && provider.configured && !provider.connected);
+    : listed.filter((provider) => provider.configured && !provider.asked);
+  const down = listed.filter((provider) => provider.asked && provider.configured && !provider.connected);
   const words = [
     waiting.length ? `still searching ${waiting.map((provider) => provider.id).join(" · ")}` : "",
     down.length ? `${down.map((provider) => provider.id).join(" · ")} not answering` : "",
@@ -401,7 +421,7 @@ function modelRow(state, entry) {
   const managed = entry.provider.capabilities?.model_management;
   if (managed && entry.model.loaded) lamp.append(span("otk-dot otk-dot--sm", ""));
   // What the model is to otaku — each role it is set for, the story's
-  // supervisor among them — as tags against the figures, beside the size.
+  // supervisor among them — as tags against the figures, beside the window.
   const spec = specOf(entry);
   const tags = _ROLES.filter((role) => state.panel?.[role.name] === spec).map((role) =>
     span("otk-tag otk-tag--role", role.label),
@@ -410,10 +430,10 @@ function modelRow(state, entry) {
     lamp,
     span("otk-row__title", entry.model.name),
     ...tags,
-    span("otk-row__num otk-row__num--size", entry.model.size),
     // what a request would get: the running instance's size while one
     // runs, the model's own otherwise
     span("otk-row__num otk-row__num--count", entry.model.max_context_loaded || entry.model.max_context_catalogue),
+    span("otk-row__num otk-row__num--size", entry.model.size),
   );
   button.classList.add("otk-row--mono");
   /* Bold is loaded, dim is not, and only where loading is a thing that
@@ -432,6 +452,7 @@ function modelDetail(state, entry) {
   // on Settings the list stands hidden, and so does its detail
   if (state.role === _SETTINGS) return [];
   const role = roleOf(state);
+  if (role.kind === "drawing") return drawingDetail(state, entry);
   const managed = entry.provider.capabilities?.model_management;
   const loadedWords = !managed ? "" : entry.model.loaded ? " · loaded" : " · not loaded";
   const isChosen = specOf(entry) === state.panel[role.name];
@@ -477,13 +498,69 @@ function modelDetail(state, entry) {
   ].filter(Boolean);
 }
 
+/** A drawing model: what it is called, what it takes and why it cannot
+    draw — the engine's to say, asked as the row is shown and filled in
+    when it answers (`api.providers.drawingModels`) — the provider it is
+    served by, and the one verb, using it for the illustrator. */
+function drawingDetail(state, entry) {
+  const role = roleOf(state);
+  const model = entry.model;
+  const title = element("h3", "otk-detail__title", model.name);
+  const issue = element("p", "otk-note");
+  issue.hidden = true;
+  const lines = element("div", "otk-detail__section");
+  lines.append(fact("provider", entry.provider.label));
+  api.providers.drawingModels.get(entry.provider.id, model.name).then(
+    guard((facts) => {
+      if (facts.refused || facts.issue) {
+        issue.textContent = facts.refused ? facts.notice : facts.issue;
+        issue.hidden = false;
+      }
+      if (facts.refused) return;
+      title.textContent = facts.label;
+      const known = [];
+      if (facts.title) known.push(fact("name", facts.title));
+      if (!facts.issue) {
+        const takes = [
+          facts.references ? `up to ${facts.references} reference pictures` : "no reference pictures",
+          facts.can_take_negative_prompt ? "the negative prompt" : "no negative prompt",
+          facts.can_set_seed ? "a seed" : "no seed",
+        ];
+        known.push(fact("takes", takes.join(", ")));
+      }
+      lines.prepend(...known);
+    }),
+  );
+  $("[data-actions]", state.body).replaceChildren(
+    actionButton(role.use, { kind: "otk-btn--primary", onclick: guard(() => useFor(state, entry)) }),
+  );
+  return [
+    span("otk-label otk-label--accent", entry.provider.label),
+    title,
+    specOf(entry) === state.panel[role.name] && element("p", "otk-note otk-accent-ink", "chosen for the illustrator"),
+    issue,
+    lines,
+  ].filter(Boolean);
+}
+
 /** The model set for the pressed role: writing switches the story to it
     and closes the picker; extraction, dictation and the supervisor pin
     it — or, on the model pinned, unpin it — the picker staying, one mark
-    moved. */
+    moved; the illustrator's is the story's, and the one kept for the
+    stories that name none (`StorySettingIllustrator.on_save`), or that
+    one alone with no story held. */
 async function useFor(state, entry) {
   const model = { provider: entry.provider.id, name: entry.model.name };
   const spec = specOf(entry);
+  if (state.role === "illustrator") {
+    const answer =
+      state.story !== null
+        ? await api.stories.settings.update(state.story, "illustrator", { values: { drawing_model: spec } })
+        : await api.app.update({ models: { drawing: model } });
+    if (!answer.refused) state.panel = { ...state.panel, illustrator: spec };
+    built(state, answer);
+    return;
+  }
   if (state.role === "writing") {
     const answer = await api.app.update({ models: { writing: model } });
     // refused, the picker stays, saying why
@@ -840,22 +917,28 @@ async function asked(provider) {
 
 /** The model each role is set to as "provider/name", the name as the
     provider lists it: writing's, lore extraction's ("" while it asks the
-    writing one), dictation's ("" for none) and the story's supervisor's
-    ("" for the one that wrote the reply, or no story). */
+    writing one), dictation's ("" for none), the story's supervisor's
+    ("" for the one that wrote the reply, or no story) and the
+    illustrator's drawing model — the story's own, else the drawing
+    role's, the one kept for the stories that name none ("" for
+    neither). */
 /* A role pinned to the writing model is no role of its own — extraction
    and the supervisor ask it anyway — so it takes no tag of its own (the
    terminal's `ModelPicker._marks`). */
-function rolesOf(app, supervisor) {
+function rolesOf(app, supervisor, illustrator) {
   const spec = (model) => (model ? `${model.provider}/${model.listed_name}` : "");
   const writing = spec(app.model);
   const extraction = spec(app.models.extraction);
   const model = supervisor && !supervisor.refused ? supervisor.values.find((value) => value.name === "model") : null;
   const supervising = model?.value ?? "";
+  const drawing =
+    illustrator && !illustrator.refused ? illustrator.values.find((value) => value.name === "drawing_model") : null;
   return {
     writing,
     extraction: extraction === writing ? "" : extraction,
     dictation: spec(app.models.dictation),
     supervisor: supervising === writing ? "" : supervising,
+    illustrator: drawing?.value || spec(app.models.drawing),
   };
 }
 

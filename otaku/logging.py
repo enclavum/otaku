@@ -549,19 +549,18 @@ class RequestLog(_SealedLog):
 class IntegrationsLog(_SealedLog):
     """Every request an integration sends a service, written before it
     goes — its method, url and body as sent, never its headers, which
-    carry a key — and the response that came back, paired by id: under
-    the integration (`web_search`, `drawing`) and, for a drawing, its
-    engine (`drawing_engine`: `comfyui`); the status and the seconds on
-    the response's envelope."""
+    carry a key — and the response that came back, paired by id, under
+    the integration (`web_search`, `cards`); the status and the seconds
+    on the response's envelope."""
 
     name = "integrations"
 
-    def record_request(self, integration: str, request: _Json, *, drawing_engine: str = "") -> str:
+    def record_request(self, integration: str, request: _Json) -> str:
         """Append one request, BEFORE it is sent. Returns the request id
         the response is later filed under. Best-effort; never fails the
         request."""
         request_id = secrets.token_hex(4)
-        envelope: _Json = {**self._source(integration, drawing_engine), "request_id": request_id}
+        envelope: _Json = {"integration": integration, "request_id": request_id}
         self._append_entry(envelope, request)
         return request_id
 
@@ -573,14 +572,13 @@ class IntegrationsLog(_SealedLog):
         status: str,
         seconds: float,
         response: _Json,
-        drawing_engine: str = "",
     ) -> None:
         """Append what came back for a request: the status — "ok" or
         "failed: <why>" — and the seconds on the envelope, the response
         sealed like the request: its HTTP status and its JSON, or a file's
         type and size. Best-effort; never raises."""
         envelope: _Json = {
-            **self._source(integration, drawing_engine),
+            "integration": integration,
             "kind": "response",
             "request_id": request_id,
             "status": status,
@@ -608,21 +606,10 @@ class IntegrationsLog(_SealedLog):
                 is_response = raw.get("kind") == "response"
                 yield from self._response_lines(raw) if is_response else self._request_lines(raw)
 
-    @staticmethod
-    def _source(integration: str, drawing_engine: str) -> _Json:
-        """Who a line is of: the integration, and a drawing's engine."""
-        return {
-            "integration": integration,
-            **({"drawing_engine": drawing_engine} if drawing_engine else {}),
-        }
-
     def _request_lines(self, raw: _Json) -> list[str]:
         """One request: under a rule, its header row, then the request as
         sent, as one JSON row."""
-        source = "/".join(
-            str(raw[key]) for key in ("integration", "drawing_engine") if raw.get(key)
-        )
-        out = [_RULE, "", f"{raw.get('ts', '?')}  {source or '?'}{self._tag(raw)}"]
+        out = [_RULE, "", f"{raw.get('ts', '?')}  {raw.get('integration') or '?'}{self._tag(raw)}"]
         body = self._open(raw)
         if body is None:
             return [*out, _UNREADABLE, ""]

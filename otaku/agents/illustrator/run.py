@@ -44,9 +44,8 @@ from otaku.context.prompt import (
     estimate_tokens,
     turns_of,
 )
-from otaku.integrations import DrawingProgress, DrawingStoppedError, IntegrationError
 from otaku.logging import LogLevel
-from otaku.providers import OpenAIClient, ProviderError
+from otaku.providers import DrawingProgress, DrawingStoppedError, OpenAIClient, ProviderError
 from otaku.store import Store
 
 # The largest response, with room to spare: what a prompt job may write.
@@ -203,28 +202,38 @@ class IllustratorDrawRun:
         self._say = say or (lambda line: None)
 
     def run(self) -> IllustratorResult:
-        """The picture the job asks for, drawn: its result; cancelled where
-        the job was stopped, failed where the engine could not draw."""
+        """The picture the job asks for, drawn — what the model takes asked
+        first where the prompt is written for the pictures sent: its
+        result; cancelled where the job was stopped, failed where the
+        engine could not draw."""
         job = self._job
-        request = job.drawing_request
-        self._log(
-            f"drawing (story {job.story_id}, {job.subject.label}) by {job.drawing_preset}: "
-            f"seed {request.seed}, {len(request.references)} reference(s), {request.aspect.value}"
-        )
+        drawing = job.drawing_client.drawing
+        assert drawing is not None  # the job is made for a client that draws
         try:
-            drawing_result = job.drawing_integration.draw(
-                job.drawing_preset, request, cancelled=self._cancel, on_progress=self._progress
+            request = job.drawing_request
+            if job.compose_prompt is not None:
+                request = job.compose_request(drawing.describe(job.drawing_model).references)
+            self._log(
+                f"drawing (story {job.story_id}, {job.subject.label}) with "
+                f"{job.drawing_client.config.name}/{job.drawing_model}: "
+                f"seed {request.seed}, {len(request.references)} reference(s), "
+                f"{request.aspect.value}"
+            )
+            drawing_result = drawing.draw(
+                job.drawing_model, request, cancelled=self._cancel, on_progress=self._progress
             )
         except DrawingStoppedError:
             return IllustratorResult(IllustratorStatus.CANCELLED)
-        except IntegrationError as e:
+        except ProviderError as e:
             self._log(f"drawing failed (story {job.story_id}): {type(e).__name__}", LogLevel.ERROR)
             return IllustratorResult(IllustratorStatus.FAILED, error=str(e) or type(e).__name__)
         self._log(
             f"drawn (story {job.story_id}, {job.subject.label}): "
             f"{drawing_result.references} reference(s) sent, {len(drawing_result.data)} bytes"
         )
-        return IllustratorResult(IllustratorStatus.DRAWN, drawing_result=drawing_result)
+        return IllustratorResult(
+            IllustratorStatus.DRAWN, drawing_result=drawing_result, drawing_request=request
+        )
 
     def _progress(self, progress: DrawingProgress) -> None:
         """The engine's progress, told to the job and said on the status

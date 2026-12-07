@@ -3,11 +3,11 @@ contract.
 
 A request is sent inside a `RequestRecorder`, which writes it to the
 integrations log (`IntegrationSink`) on entry, before it goes — under
-its integration and, for a drawing, its engine — and once it is back,
-its response (`record_response`), filed under the request's id with the
-seconds it took: "ok" for a success, else "failed: <its status>"; its
-HTTP status and its JSON as it came, or a file's type and size; the url
-it came from where a redirect moved it. An exception leaving the block
+its integration — and once it is back, its response (`record_response`),
+filed under the request's id with the seconds it took: "ok" for a
+success, else "failed: <its status>"; its HTTP status and its JSON as it
+came, or a file's type and size; the url it came from where a redirect
+moved it. An exception leaving the block
 before a response is recorded is written as the failure and passed on.
 Nothing is written without a sink, and a sink that fails never fails the
 request.
@@ -27,17 +27,8 @@ class TestRequestRecorder:
     def test_the_request_is_written_before_it_goes(self) -> None:
         sink = Sink()
         with RequestRecorder("web_search", REQUEST, integration_sink=sink):
-            assert sink.requests == [("web_search", REQUEST, "")]
+            assert sink.requests == [("web_search", REQUEST)]
             assert sink.responses == []
-
-    def test_a_drawing_is_written_under_its_engine(self) -> None:
-        sink = Sink()
-        with RequestRecorder(
-            "drawing", REQUEST, drawing_engine="comfyui", integration_sink=sink
-        ) as recorder:
-            recorder.record_response(200, "application/json", b"{}")
-        assert sink.requests[0][2] == "comfyui"
-        assert sink.responses[0]["drawing_engine"] == "comfyui"
 
     def test_a_json_response_is_filed_under_its_request_as_it_came(self) -> None:
         sink = Sink()
@@ -51,7 +42,7 @@ class TestRequestRecorder:
 
     def test_a_file_is_written_as_its_type_and_size(self) -> None:
         sink = Sink()
-        with RequestRecorder("drawing", REQUEST, integration_sink=sink) as recorder:
+        with RequestRecorder("cards", REQUEST, integration_sink=sink) as recorder:
             recorder.record_response(200, "image/png", b"\x89PNG....")
         assert sink.responses[0]["response"] == {
             "status_code": 200,
@@ -114,13 +105,11 @@ class Sink:
     response by what it was told."""
 
     def __init__(self) -> None:
-        self.requests: list[tuple[str, dict[str, object], str]] = []
+        self.requests: list[tuple[str, dict[str, object]]] = []
         self.responses: list[dict[str, Any]] = []
 
-    def record_request(
-        self, integration: str, request: dict[str, object], *, drawing_engine: str = ""
-    ) -> str:
-        self.requests.append((integration, request, drawing_engine))
+    def record_request(self, integration: str, request: dict[str, object]) -> str:
+        self.requests.append((integration, request))
         return f"r{len(self.requests)}"
 
     def record_response(self, integration: str, request_id: str, **told: Any) -> None:

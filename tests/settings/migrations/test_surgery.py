@@ -62,17 +62,6 @@ class TestEnsureSection:
         migrated = ensure_section("display", "[display]", after="vanished")(BASE)
         assert migrated == BASE + "\n[display]\n"
 
-    def test_a_child_table_present_is_left_alone(self) -> None:
-        text = '[drawing.comfyui]\nurl = "http://x"\n'
-        assert ensure_section("drawing.comfyui", "[drawing.comfyui]")(text) is text
-
-    def test_a_child_table_missing_is_appended_beside_its_siblings(self) -> None:
-        text = '[drawing.comfyui]\nurl = "http://x"\n'
-        migrated = ensure_section("drawing.other", '[drawing.other]\napi_key = ""')(text)
-        assert tomllib.loads(migrated) == {
-            "drawing": {"comfyui": {"url": "http://x"}, "other": {"api_key": ""}}
-        }
-
 
 class TestEnsureKey:
     """A setting that arrived after the file was written: added so the

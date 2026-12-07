@@ -1,12 +1,14 @@
 /* The illustrator's pictures in the story: a plate after the turn they
    show — a reply, or a `/draw` line — as a book sets one — a pile of the
-   message's pictures, one shown at a time, the rest lying behind it as
-   sheets on either side, those before it on the left and those after on
-   the right, three a side at most. The tabs inside the picture step
-   through the pile, the count in the caption; the one stepped to is what the message shows from then
-   on, a reload too. On hover the picture's corner holds the pencil, which
-   turns it over to the prompt it was drawn from — redraw from there sends
-   the prompt as edited — and the library's cross, which deletes it. A
+   message's pictures, one shown at a time, the rest lying under it as
+   loose prints at its sides, those before it on the left and those after
+   on the right, every one of them, each where it fell (`layPrints`). The
+   discs inside the picture step through the pile, the count in the
+   caption; the one stepped to is what the message shows from then on, a
+   reload too. On hover the picture's corner holds two smaller discs: the
+   pencil, which turns it over to the prompt it was drawn from — redraw
+   from there sends the prompt as edited — and the cross, which deletes
+   it. A
    redraw never replaces: the new picture is added to the pile and shown
    while it is made — "prompting" while the model writes what to draw,
    then "drawing" with the engine's step of how many once it says, one
@@ -39,19 +41,36 @@ const _PROMPTING = "prompting · ";
 const _DRAWING = "drawing · ";
 // what a stopped one's well says in their place
 const _CANCELLED = "cancelled";
-// The stop verb once clicked, until the illustrator has stopped, and after.
+// The stop verb once clicked, until the illustrator has stopped.
 const _STOPPING = "stopping…";
-const _STOPPED = "stopped";
+// What the same verb asks once it is over: one stopped drawn again, one
+// that failed tried again — both its job asked again (`retry`).
+const _ENDED_VERBS = { cancelled: "redraw", failed: "retry" };
 // The caption of the picture being made, before it has one of its own.
 const _MAKING = "Drawing the scene…";
+/* Where the negative prompt starts in the prompt's box — the line
+   Stable Diffusion's own tools write a picture's prompts in: what stands
+   before it is the positive prompt, what follows it the negative one; a
+   box without it sends none. */
+const _NEGATIVE = "Negative prompt:";
 // How often the illustrator at work is asked how far it is.
 const _FOLLOW_MS = 1000;
 // What a reply played this visit holds after its words, which a reload
 // does not draw: a plate goes ahead of it.
 const _PLAYED_ONLY = ":scope > .otk-error, :scope > .otk-verbose, :scope > .otk-generating__status";
-// The most sheets a pile shows on either side of the picture: those
-// before it on the left, those after on the right.
-const _SHEETS = 3;
+// How a loose print lies, from its picture's id: tilted 0.5°–1.7° either
+// way, sticking out 3–9px from under the picture, and shortened so that no
+// corner rises past the picture's top or falls past its bottom (the margin).
+const _TILT = { least: 0.5, most: 1.7 };
+const _OUT = { least: 3, most: 9 };
+const _PRINT_MARGIN = 4;
+// Every plate's prints laid again whenever its picture changes size.
+const _resized = new ResizeObserver((seen) => {
+  for (const each of seen) {
+    const plate = each.target.closest(".otk-plate");
+    if (plate) layPrints(plate);
+  }
+});
 
 // Each plate's pile: the message's pictures, the one shown, whether a new
 // one is being made — the last of the pile while it is — and why it could
@@ -89,6 +108,24 @@ export function makeReplyPlate(turn) {
   return plate;
 }
 
+/** The plate of a /draw line just played, its picture being made: set
+    under the line at once, drawing — the drawing its turn asked for is
+    followed once that turn is over (`followDrawing`). */
+export function makeDrawingPlate(messageId) {
+  const plate = makePlate(messageId);
+  piles.set(plate, { versions: [], at: 0, isMaking: true, failure: "", isCancelled: false, caption: "" });
+  render(plate);
+  $(".otk-plate__phase", plate).textContent = _DRAWING;
+  return plate;
+}
+
+/** The story held's illustrator followed now — after a /draw line, whose
+    drawing its turn asked for. */
+export function followDrawing() {
+  const story = held.story();
+  if (story !== null) follow(story);
+}
+
 /** The composer's picture button and the plates' verbs, listened to. */
 export function wire() {
   for (const button of $$("[data-illustrate]")) button.addEventListener("click", illustrate);
@@ -123,10 +160,11 @@ async function illustrate() {
   follow(story);
 }
 
-async function redraw(plate, prompt = null) {
+async function redraw(plate, typed = null) {
   /* The new picture's well on top at once — the picture it is drawn from
-     never shown again meanwhile — while the redraw is asked; refused, the
-     plate is drawn again from its message as it stands. */
+     never shown again meanwhile — while the redraw is asked, from the
+     prompts as `typed` in the box where it is given; refused, the plate
+     is drawn again from its message as it stands. */
   const story = held.story();
   const shown = findShown(plate);
   if (story === null || !shown) return;
@@ -142,13 +180,34 @@ async function redraw(plate, prompt = null) {
   render(plate);
   // a redraw asks no model: it is drawing from the first
   $(".otk-plate__phase", plate).textContent = _DRAWING;
-  const fields = prompt === null ? {} : { prompt };
+  const fields = typed === null ? {} : splitPrompts(typed);
   const asked = await api.stories.illustrations.redraws.create(story, shown.id, fields);
   tell(asked.notice, asked.refused ? "otk-error" : "");
   if (asked.refused) {
     await redrawPlate(story, Number(plate.dataset.plate));
     return;
   }
+  follow(story);
+}
+
+async function retry(plate) {
+  /* One stopped or failed asked again — the illustrator's last job,
+     writing what to draw or drawing it — its well made again at once,
+     its caption kept; refused, the plate is drawn again from its message
+     as it stands, the refusal above the box, where the reader looks. */
+  const story = held.story();
+  if (story === null) return;
+  const pile = piles.get(plate);
+  Object.assign(pile, { isMaking: true, at: pile.versions.length, failure: "", isCancelled: false });
+  render(plate);
+  settle();
+  const asked = await api.stories.illustrator.retries.create(story);
+  if (asked.refused) {
+    complain(asked.notice);
+    await redrawPlate(story, Number(plate.dataset.plate));
+    return;
+  }
+  tell(asked.notice);
   follow(story);
 }
 
@@ -213,7 +272,7 @@ function makePlate(messageId) {
   plate.tabIndex = -1;
   const frame = element("div", "otk-plate__frame");
   const edit = corner("otk-plate__corner--edit", "edit", "Edit the prompt", pencil());
-  const remove = corner("", "delete", "Delete this illustration", "✕");
+  const remove = corner("", "delete", "Delete this illustration", cross());
   const pile = element("div", "otk-plate__pile");
   const pic = element("div", "otk-plate__pic");
   pic.setAttribute("role", "button");
@@ -239,18 +298,9 @@ function makePlate(messageId) {
     verb("redraw-from", "redraw", "otk-plate__verb--go"),
   );
   back.append(span("otk-label", "The prompt"), prompt, foot);
-  // the sheets behind it, the deeper the further out and the shorter
-  const sheets = [];
-  for (const side of ["before", "after"]) {
-    for (let depth = 1; depth <= _SHEETS; depth += 1) {
-      const sheet = span("otk-plate__sheet");
-      sheet.dataset.side = side;
-      sheet.dataset.depth = String(depth);
-      sheet.setAttribute("aria-hidden", "true");
-      sheets.push(sheet);
-    }
-  }
-  pile.append(...sheets, pic, back);
+  // the loose prints are laid under it as the pile stands (`layPrints`)
+  pile.append(pic, back);
+  _resized.observe(pic);
   frame.append(edit, remove, stepButton("prev"), pile, stepButton("next"));
   const cap = element("figcaption", "otk-plate__cap");
   const count = span("otk-plate__count");
@@ -267,17 +317,14 @@ function makePlate(messageId) {
 
 function render(plate) {
   /* The plate as its pile stands: the picture shown or the one being
-     made, the sheets of those before it and after it on either side,
-     the count and the steps. */
+     made, the prints of the others at its sides, the count and the
+     steps. */
   const pile = piles.get(plate);
   const size = sizeOf(pile);
   const shown = pile.versions[pile.at] ?? null;
   const isMakingShown = pile.isMaking && pile.at === pile.versions.length;
   plate.dataset.many = String(size > 1);
-  const lying = { before: pile.at, after: size - 1 - pile.at };
-  for (const sheet of $$(".otk-plate__sheet", plate)) {
-    sheet.hidden = Number(sheet.dataset.depth) > Math.min(lying[sheet.dataset.side], _SHEETS);
-  }
+  layPrints(plate);
   if (isMakingShown) plate.dataset.drawing = "true";
   else delete plate.dataset.drawing;
   // one that could not be made: why, in its well
@@ -291,16 +338,28 @@ function render(plate) {
     $(".otk-plate__phase", plate).textContent = _CANCELLED;
     $(".otk-plate__steps", plate).textContent = "";
     $(".otk-plate__time", plate).textContent = "";
-    // the caption stays as it read while it was made, its verb saying so
-    const verb = $(".otk-plate__verb--stop", plate);
-    verb.textContent = _STOPPED;
-    verb.disabled = true;
   } else {
     delete plate.dataset.cancelled;
   }
+  /* The line under it is the same whatever became of it: the caption as
+     it read while it was made, the count, and one verb — stop while it is
+     made ("stopping…" from the click until the stop lands), then, once it
+     is over, redraw where it was stopped and retry where it failed, each
+     asking its job again (`retry`). */
+  const verb = $(".otk-plate__verb--stop", plate);
+  const ended = isCancelledShown ? "cancelled" : isMakingShown && pile.failure ? "failed" : "";
+  if (ended) {
+    verb.textContent = _ENDED_VERBS[ended];
+    verb.dataset.plateVerb = "retry";
+    verb.disabled = false;
+  } else if (verb.textContent !== _STOPPING) {
+    verb.textContent = "stop";
+    verb.dataset.plateVerb = "stop";
+    verb.disabled = false;
+  }
   // one being made goes by what it shows as soon as that is written
   const making = pile.caption || _MAKING;
-  const caption = isMakingShown ? (pile.failure ? "" : making) : (shown?.caption ?? "");
+  const caption = isMakingShown ? making : (shown?.caption ?? "");
   plate.setAttribute("aria-label", caption || _LABEL);
   $(".otk-plate__title", plate).textContent = caption;
   const image = $(".otk-plate__image", plate);
@@ -319,7 +378,7 @@ function render(plate) {
 }
 
 function corner(modifier, name, label, glyph) {
-  // the library's corner button: a cross, or the pencil in its box
+  // a disc in the picture's corner: the pencil, or the cross
   const button = element("button", `otk-pics__remove otk-plate__corner ${modifier}`.trim());
   button.type = "button";
   button.dataset.plateVerb = name;
@@ -336,8 +395,62 @@ function pencil() {
   return glyph;
 }
 
+function cross() {
+  const glyph = svgElement("svg", { viewBox: "0 0 24 24", width: "12", height: "12", "aria-hidden": "true" });
+  glyph.append(svgElement("path", { d: "M18 6 6 18", ...LINE_STROKE }));
+  glyph.append(svgElement("path", { d: "m6 6 12 12", ...LINE_STROKE }));
+  return glyph;
+}
+
+function layPrints(plate) {
+  /* The pile's other pictures as loose prints under the one shown: those
+     before it to its left, those after to its right, every one of them,
+     the nearest on top. Each lies where it fell — its tilt, its side
+     aside, and how far it sticks out come from its picture's id, so
+     nothing moves as the reader steps through, and a print keeps its
+     tilt from one side to the other — shortened just enough that no
+     corner leaves the picture's height. The picture keeps its size:
+     the prints reach past the column. Laid again as the picture's size
+     changes; none until it has one. */
+  const pile = piles.get(plate);
+  const under = $(".otk-plate__pile", plate);
+  const pic = $(".otk-plate__pic", plate);
+  if (!pile || !under || !pic) return;
+  for (const print of $$(":scope > .otk-plate__print", under)) print.remove();
+  const width = pic.offsetWidth;
+  const height = pic.offsetHeight;
+  if (!width || !height) return;
+  // the one being made, last, goes by its message until it has an id
+  const ids = pile.versions.map((each) => String(each.id));
+  if (pile.isMaking) ids.push(`making-${plate.dataset.plate}`);
+  ids.forEach((id, index) => {
+    const away = index - pile.at;
+    if (!away) return;
+    const hash = fnv1a(id);
+    const turn = (hash % 1000 < 500 ? -1 : 1) * (_TILT.least + ((_TILT.most - _TILT.least) * ((hash >>> 10) % 1000)) / 1000);
+    const out = _OUT.least + ((_OUT.most - _OUT.least) * ((hash >>> 20) % 1000)) / 1000;
+    const rad = (Math.abs(turn) * Math.PI) / 180;
+    const squeeze = Math.min(1, (height - _PRINT_MARGIN - width * Math.sin(rad)) / (height * Math.cos(rad)));
+    const print = span("otk-plate__print");
+    print.setAttribute("aria-hidden", "true");
+    print.style.zIndex = String(-Math.abs(away));
+    print.style.transform = `translateX(${(Math.sign(away) * out).toFixed(1)}px) rotate(${turn.toFixed(2)}deg) scaleY(${squeeze.toFixed(4)})`;
+    under.prepend(print);
+  });
+}
+
+// FNV-1a over a string: the same id always lies the same way
+function fnv1a(text) {
+  let hash = 2166136261;
+  for (const char of text) {
+    hash ^= char.charCodeAt(0);
+    hash = Math.imul(hash, 16777619);
+  }
+  return hash >>> 0;
+}
+
 function stepButton(way) {
-  // a see-through tab inside the picture's edge
+  // a disc inside the picture's edge
   const button = element("button", `otk-plate__step otk-plate__step--${way}`);
   button.type = "button";
   button.dataset.plateStep = way === "prev" ? "-1" : "1";
@@ -370,6 +483,7 @@ function onPlate(event) {
   const named = event.target.closest("[data-plate-verb]")?.dataset.plateVerb;
   const stepped = event.target.closest("[data-plate-step]");
   if (named === "redraw") redraw(plate);
+  else if (named === "retry") retry(plate);
   else if (named === "redraw-from") redraw(plate, $(".otk-plate__prompt", plate).value);
   else if (named === "stop") stopMaking(plate);
   else if (named === "edit") openPrompt(plate);
@@ -413,13 +527,28 @@ function openPile(plate) {
 }
 
 function openPrompt(plate) {
-  // the picture turned over to the prompt it was drawn from
+  // the picture turned over to the prompts it was drawn from, in one box
   const shown = findShown(plate);
   if (!shown) return;
   const prompt = $(".otk-plate__prompt", plate);
-  prompt.value = shown.prompt;
+  prompt.value = shown.negative_prompt
+    ? `${shown.prompt}\n\n${_NEGATIVE} ${shown.negative_prompt}`
+    : shown.prompt;
   plate.dataset.prompting = "true";
   prompt.focus();
+}
+
+/** The prompts as typed in the box, apart: the positive one before its
+    last negative prompt line, the negative one after it — "" where the
+    box holds no such line. */
+function splitPrompts(typed) {
+  const at = typed.lastIndexOf(_NEGATIVE);
+  const isOnALine = at >= 0 && (at === 0 || typed[at - 1] === "\n");
+  if (!isOnALine) return { prompt: typed.trim(), negative_prompt: "" };
+  return {
+    prompt: typed.slice(0, at).trim(),
+    negative_prompt: typed.slice(at + _NEGATIVE.length).trim(),
+  };
 }
 
 async function redrawPlate(

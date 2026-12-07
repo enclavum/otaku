@@ -2,19 +2,31 @@
 follow the MODEL they were set on, saved under its name, the values
 offered the ones its provider reads; the picker loads and unloads a
 managed engine's models.
+
+A provider's drawing models, each as its drawing half describes it:
+ComfyUI's the workflows saved in it, one saved since listed at the next
+listing; what one takes — its label, its reference pictures, a negative
+prompt, a seed — and why one cannot draw. A provider not configured or
+drawing nothing is refused, a workflow ComfyUI has not saved too. The
+drawing model kept for every story that names none is pinned as a
+role's is, held to a model that draws. The terminal's picker lists a
+drawing model in neither of its views, and never waits on a provider
+that only draws.
 """
 
 import contextlib
 import threading
 import time
 import tomllib
+from collections.abc import Iterator
+from pathlib import Path
 
 import pytest
 from prompt_toolkit.application import create_app_session
 from prompt_toolkit.input import create_pipe_input
 from prompt_toolkit.output import DummyOutput
 
-from otaku.backend.api import ModelRole, NotFound, Refused
+from otaku.backend.api import ModelRef, ModelRole, NotFound, Refused, Unavailable
 from otaku.backend.app.models.schemas import ParameterSetting
 from otaku.backend.app.models.services import PARAMETERS, THINK_MENU
 from otaku.backend.app.paths import Paths
@@ -31,7 +43,15 @@ from scenarios.api.app.test_app import (
     _window,
 )
 from scenarios.support import server as scripted
-from scenarios.support.harness import App, launch, set_config_provider
+from scenarios.support.drawing import KLEIN, WORKFLOW, DrawingServer
+from scenarios.support.harness import (
+    MODEL,
+    PROVIDER,
+    App,
+    launch,
+    set_config_provider,
+    set_drawing_provider,
+)
 from scenarios.support.screens import ENTER, ESC, run_screen
 from scenarios.support.server import ModelServer
 
@@ -983,6 +1003,94 @@ class TestManagedPicker:
         finally:
             app.close()
             server.close()
+
+
+class TestDrawingModels:
+    @pytest.fixture
+    def drawn(self, server: ModelServer, drawing: DrawingServer, tmp_path: Path) -> Iterator[App]:
+        """The app on the scripted server, ComfyUI the scripted one."""
+        root = tmp_path / "state"
+        set_config_provider(root, server)
+        set_drawing_provider(root, drawing.url)
+        app = launch(root, server)
+        try:
+            yield app
+        finally:
+            app.close()
+
+    def test_comfyuis_saved_workflows_are_its_drawing_models(
+        self, drawn: App, drawing: DrawingServer
+    ) -> None:
+        rows = drawn.api.providers.models.list("comfyui")
+        assert [(row.name, row.kinds) for row in rows] == [(WORKFLOW, {ModelKind.DRAWING})]
+        drawing.workflows["portraits/mine.json"] = KLEIN
+        rows = drawn.api.providers.models.list("comfyui")
+        assert [row.name for row in rows] == [WORKFLOW, "portraits/mine.json"]
+
+    def test_one_says_what_it_takes(self, drawn: App) -> None:
+        klein = drawn.api.providers.drawing_models.get("comfyui", WORKFLOW)
+        assert (klein.label, klein.title, klein.issue) == ("klein", "", "")
+        assert klein.references == 4
+        # Klein's negative prompt is zeroed: it takes none
+        assert klein.can_set_seed and not klein.can_take_negative_prompt
+
+    def test_a_workflow_that_cannot_draw_says_why(self, drawn: App, drawing: DrawingServer) -> None:
+        drawing.workflows["broken.json"] = {"1": {"class_type": "SaveImage", "inputs": {}}}
+        broken = drawn.api.providers.drawing_models.get("comfyui", "broken.json")
+        assert broken.issue.startswith("broken cannot be used: ")
+        assert broken.references == 0 and not broken.can_set_seed
+
+    def test_a_provider_drawing_nothing_and_a_workflow_never_saved_are_refused(
+        self, drawn: App
+    ) -> None:
+        with pytest.raises(NotFound):
+            drawn.api.providers.drawing_models.get("nowhere", "x")
+        with pytest.raises(NotFound):
+            drawn.api.providers.drawing_models.get("llamacpp", MODEL)
+        with pytest.raises(Unavailable):
+            drawn.api.providers.drawing_models.get("comfyui", "gone.json")
+
+    def test_the_one_kept_for_every_story_is_pinned_and_held_to_one_that_draws(
+        self, drawn: App
+    ) -> None:
+        drawn.api.app.update(models={ModelRole.DRAWING: ModelRef("comfyui", WORKFLOW)})
+        kept = drawn.api.app.get().models[ModelRole.DRAWING]
+        assert (kept.provider, kept.name) == ("comfyui", WORKFLOW)
+        state = tomllib.loads(drawn.paths.state_file.read_text(encoding="utf-8"))
+        assert state["models"]["drawing"] == f"comfyui/{WORKFLOW}"
+        drawn.api.providers.list(scope=PROVIDER)  # its rows listed: a model that writes
+        with pytest.raises(Refused):
+            drawn.api.app.update(models={ModelRole.DRAWING: ModelRef(PROVIDER, MODEL)})
+        assert drawn.api.app.get().models[ModelRole.DRAWING].name == WORKFLOW
+
+    def test_the_terminals_picker_lists_a_drawing_model_in_neither_view(self, drawn: App) -> None:
+        providers = list(drawn.api.providers.list(probe=False).providers)
+        # Built off any console, as every screen here is (Windows has none).
+        with create_pipe_input() as pipe, create_app_session(input=pipe, output=DummyOutput()):
+            picker = screen_models.ModelPicker(
+                drawn.api, providers, [], initial_spec=f"{PROVIDER}/{MODEL}", fetch=["comfyui"]
+            )
+            _settled(lambda: not picker.pending)
+            kinds = {entry.model: entry.kinds for entry in picker.all}
+            assert kinds[WORKFLOW] == {ModelKind.DRAWING}
+            assert picker.filtered == []
+
+    def test_the_terminals_picker_never_waits_on_a_provider_that_only_draws(
+        self, drawn: App, drawing: DrawingServer
+    ) -> None:
+        # Nothing else to list: the picker opens on its panel at once,
+        # ComfyUI still listing — it could add no model either view shows.
+        providers = list(drawn.api.providers.list(probe=False).providers)
+        drawing.hold_listing.set()
+        try:
+            with create_pipe_input() as pipe, create_app_session(input=pipe, output=DummyOutput()):
+                picker = screen_models.ModelPicker(
+                    drawn.api, providers, [], initial_spec=None, fetch=["comfyui"]
+                )
+                assert picker.pending == {"comfyui"}
+                assert picker.side == "providers"
+        finally:
+            drawing.hold_listing.clear()
 
 
 def _supervisor_model(app: App, story_id: int) -> object:

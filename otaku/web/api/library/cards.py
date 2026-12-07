@@ -159,11 +159,11 @@ def _cancel_generation(api: Api, ask: Ask) -> Any:
 
 @unqueued
 def _draw_portrait(api: Api, ask: Ask) -> Any:
-    """A portrait drawn for the card from its text by the body's
-    `drawing_preset`. Off the app's thread: a model and an engine asked
-    for a minute hold nothing else up."""
+    """A portrait drawn for the card from its text with the body's
+    `drawing_model`. Off the app's thread: a model and an engine asked for
+    a minute hold nothing else up."""
     return changed(
-        api.cards.portrait.create(ask.id("card"), drawing_preset=ask.need("drawing_preset"))
+        api.cards.portrait.create(ask.id("card"), drawing_model=ask.need("drawing_model"))
     )
 
 

@@ -412,18 +412,20 @@ class CardPortraitResource(Resource):
     and that drawing given up."""
 
     @any_thread
-    def create(self, card_id: int, *, drawing_preset: str) -> Changed[Card]:
+    def create(self, card_id: int, *, drawing_model: str) -> Changed[Card]:
         """A portrait drawn from the card's text — the model in use asked
-        how the character looks, then drawn by the preset named
-        `drawing_preset` — added to the card's portraits, after its others.
+        how the character looks, then drawn with `drawing_model`, a
+        `provider/name` spec — added to the card's portraits, after its
+        others.
         Safe from any thread, and slow on purpose: the model and the engine
         are asked off the app's thread, the card read and written on it.
-        Raises NotFound for a card the library does not hold; Conflict
-        while no model is in use, the card has none of the text a portrait
-        is drawn from, the engine cannot draw or the portrait is being drawn already, and for one
+        Raises NotFound for a card the library does not hold; Invalid for a
+        spec that names no model; Conflict while no model is in use, the
+        card has none of the text a portrait is drawn from, the engine
+        cannot draw or the portrait is being drawn already, and for one
         given up; Unavailable for what the model or the engine refuses."""
         app = self._app
-        said = domain_cards.draw_portrait(app, card_id, drawing_preset=drawing_preset)
+        said = domain_cards.draw_portrait(app, card_id, drawing_model=drawing_model)
         return Changed(
             app.run(lambda: _card(app, domain_cards.get_card(app, card_id)), reading=True), said
         )

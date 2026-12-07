@@ -466,7 +466,7 @@ def _answer_events(
     and the agents' jobs submitted at the end."""
     try:
         # A cold model is loaded first, so the window the prompt is cut
-        # to is the runner's and not a substitute (`OpenAIModels.ready`).
+        # to is the runner's and not a substitute (`ProviderModels.ready`).
         found = client.models.ready(model.name, on_idle=app._on_idle)
         context_window = found.context_window if found else None
         assembled = assemble(app, story_id, context_window, chain)
@@ -627,7 +627,7 @@ def _request(
             model.name,
             assembled.as_chat(),
             params,
-            level=saved.level,
+            thinking_level=saved.level,
             purpose="chat",
             on_idle=app._on_idle,
         )
@@ -641,7 +641,7 @@ def _request(
         # thinking channel to budget, and omlx's engine handed a budget of
         # 0 on a raw prompt returns nothing more often than not (Gemma 4,
         # measured).
-        level=None,
+        thinking_level=None,
         purpose="chat",
         on_idle=app._on_idle,
     )

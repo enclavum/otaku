@@ -46,7 +46,10 @@ class Integration:
     api_key: str
 
     def __init__(
-        self, config: IntegrationConfig, *, integration_sink: IntegrationSink | None = None
+        self,
+        config: IntegrationConfig,
+        *,
+        integration_sink: IntegrationSink | None = None,
     ) -> None:
         self.url = config.url or self.endpoint
         self.api_key = config.api_key
@@ -73,9 +76,7 @@ class IntegrationSink(Protocol):
     (`logging.IntegrationsLog`). `record_request` returns the id the
     response is filed under."""
 
-    def record_request(
-        self, integration: str, request: dict[str, object], *, drawing_engine: str = ""
-    ) -> str: ...
+    def record_request(self, integration: str, request: dict[str, object]) -> str: ...
 
     def record_response(
         self,
@@ -85,14 +86,13 @@ class IntegrationSink(Protocol):
         status: str,
         seconds: float,
         response: dict[str, object],
-        drawing_engine: str = "",
     ) -> None: ...
 
 
 class RequestRecorder:
     """Records one request the integration named `integration` sends —
-    `request` its method, url and body as sent; for a drawing, under its
-    `drawing_engine` too — as a context manager around sending it: the
+    `request` its method, url and body as sent — as a context manager
+    around sending it: the
     request on entry, before it goes; its response once it is back
     (`record_response`), filed under the request's id with the seconds it
     took; and, where an exception leaves the block before a response is
@@ -105,13 +105,11 @@ class RequestRecorder:
         integration: str,
         request: dict[str, object],
         *,
-        drawing_engine: str = "",
         integration_sink: IntegrationSink | None,
     ) -> None:
         self._integration_sink = integration_sink
         self._integration = integration
         self._request = request
-        self._drawing_engine = drawing_engine
         self._started = 0.0
         self._request_id = ""
         self._response_recorded = False
@@ -121,7 +119,7 @@ class RequestRecorder:
         if self._integration_sink is not None:
             with contextlib.suppress(Exception):
                 self._request_id = self._integration_sink.record_request(
-                    self._integration, self._request, drawing_engine=self._drawing_engine
+                    self._integration, self._request
                 )
         return self
 
@@ -158,7 +156,6 @@ class RequestRecorder:
                 status=status,
                 seconds=time.monotonic() - self._started,
                 response=response,
-                drawing_engine=self._drawing_engine,
             )
 
 

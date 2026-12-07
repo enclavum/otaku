@@ -1,11 +1,15 @@
-"""The client: who the engine is, the url rule for a local one, and what
-it can do composed as one object."""
+"""The client: who the engine is, the url rule for a local one, what it
+can do composed as one object, and the kinds of model it serves —
+completion and dictation always, decision where it names a decision
+half, drawing where it names a drawing half."""
 
 import pytest
 
-from otaku.providers import KeySource, Locality, ProviderCapabilities, ProviderConfig
+from otaku.providers import KeySource, Locality, ModelKind, ProviderCapabilities, ProviderConfig
+from otaku.providers.base.drawing import Drawing
 from otaku.providers.openai.client import OpenAIClient
 from otaku.providers.openai.completion import PROTOCOL_PARAMS
+from otaku.providers.systemone.decision import SystemOneDecision
 
 
 class _Engine(OpenAIClient):
@@ -24,6 +28,14 @@ class _Catalog(OpenAIClient):
 class _Somewhere(OpenAIClient):
     id = "somewhere"
     label = "Somewhere"
+
+
+class _Deciding(_Engine):
+    decision_class = SystemOneDecision
+
+
+class _Drawing(_Engine):
+    drawing_class = Drawing
 
 
 class TestIdentity:
@@ -87,3 +99,19 @@ class TestCapabilities:
 
     def test_the_base_has_no_account(self) -> None:
         assert _Engine(ProviderConfig(name="engine", url="http://h:1/v1")).balance() is None
+
+
+class TestSupportedModelKinds:
+    def test_completion_and_dictation_always(self) -> None:
+        assert _Engine.supported_model_kinds == {ModelKind.COMPLETION, ModelKind.DICTATION}
+
+    def test_decision_where_it_names_a_decision_half(self) -> None:
+        assert ModelKind.DECISION in _Deciding.supported_model_kinds
+        assert ModelKind.DRAWING not in _Deciding.supported_model_kinds
+
+    def test_drawing_beside_where_it_names_a_drawing_half(self) -> None:
+        assert _Drawing.supported_model_kinds == {
+            ModelKind.COMPLETION,
+            ModelKind.DICTATION,
+            ModelKind.DRAWING,
+        }

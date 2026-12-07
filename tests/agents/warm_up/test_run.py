@@ -129,7 +129,11 @@ class TestWarmUp:
         (asked,) = engine.asked
         assert asked["wire"] == list(PROMPT.as_chat())
         assert asked["params"] == {"temperature": 0, "max_tokens": 1}
-        assert (asked["level"], asked["purpose"], asked["watched"]) == ("low", "warm", False)
+        assert (asked["thinking_level"], asked["purpose"], asked["watched"]) == (
+            "low",
+            "warm",
+            False,
+        )
         assert engine.closed
 
     def test_its_usage_is_recorded_against_the_story(self) -> None:

@@ -1,14 +1,14 @@
 """The key an engine is asked with: which one is in force, where it
-came from, the headers that carry it, and whether the server accepts
-it. Every engine has one, or none; a catalog's subclass checks the key
-against its account, OpenRouter's adds the attribution headers its
-service reads.
+came from (`KeySource`), the headers that carry it, and whether the
+server accepts it (`ProviderAuth`). Every engine has one, or none; a
+catalog's subclass checks the key against its account, OpenRouter's
+adds the attribution headers its service reads.
 """
 
 import enum
 import os
 
-from otaku.providers.http import Http
+from otaku.providers.transport.http import Http
 from otaku.settings.providers import ProviderConfig
 
 
@@ -23,7 +23,7 @@ class KeySource(enum.Enum):
     ENV = "env"
 
 
-class OpenAIAuth:
+class ProviderAuth:
     def __init__(self, config: ProviderConfig, env_key: str) -> None:
         """`env_key` names the environment variable a missing key is read
         from, "" for an engine that reads none; it is read once, here."""

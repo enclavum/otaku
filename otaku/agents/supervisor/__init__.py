@@ -1,4 +1,4 @@
-"""The supervisor agent tracks the story's state.
+"""The supervisor agent tracks the story's short-term memory.
 
 Its modules: the job and what a run gives back (`job`), the agent itself
 (`agent`), one run, a call to the model (`run`), what a state holds —

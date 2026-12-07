@@ -1,6 +1,8 @@
 # The integrations against the real services they ask
 # (scenarios/integrations, marked `integration`): every card site, each web
-# search engine whose key is a repository secret, the support desk. A service changes on its own
+# search engine whose key is a repository secret, OpenRouter's drawing where
+# its key is one, the support desk — and ComfyUI's editor format, against
+# ComfyUI's latest release (the `comfyui` job). A service changes on its own
 # schedule, never on a push, so this runs twice a week and by hand, apart
 # from CI: a red run here means a service changed, and nothing else waits
 # on it.
@@ -25,3 +27,51 @@ jobs:
         env:
           TAVILY_API_KEY: ${{ secrets.TAVILY_API_KEY }}
           EXA_API_KEY: ${{ secrets.EXA_API_KEY }}
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+
+  # A workflow saved by ComfyUI's editor, converted by otaku as the editor
+  # converts it (`comfyui.editor`), held against the editor itself on
+  # ComfyUI's latest release — every node type and every template it ships —
+  # so a release that changes the format shows here. CPU only and no models:
+  # converting needs neither.
+  comfyui:
+    name: comfyui editor format
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.2.0
+        with:
+          python-version: "3.11"
+      - name: Install ComfyUI's latest release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          COMFYUI="$RUNNER_TEMP/comfyui"
+          echo "COMFYUI=$COMFYUI" >> "$GITHUB_ENV"
+          tag=$(gh release view --repo Comfy-Org/ComfyUI --json tagName --jq .tagName)
+          echo "ComfyUI $tag" >> "$GITHUB_STEP_SUMMARY"
+          git clone --quiet --depth 1 --branch "$tag" https://github.com/Comfy-Org/ComfyUI "$COMFYUI"
+          uv venv --python 3.12 "$COMFYUI/.venv"
+          uv pip install --python "$COMFYUI/.venv" torch torchvision torchaudio \
+            --index-url https://download.pytorch.org/whl/cpu
+          uv pip install --python "$COMFYUI/.venv" -r "$COMFYUI/requirements.txt"
+      - name: Start ComfyUI
+        run: |
+          cd "$COMFYUI"
+          nohup .venv/bin/python main.py --cpu --listen 127.0.0.1 --port 8188 \
+            > "$RUNNER_TEMP/comfyui.log" 2>&1 &
+          for _ in $(seq 1 150); do
+            curl --silent --fail http://127.0.0.1:8188/system_stats > /dev/null && exit 0
+            sleep 2
+          done
+          cat "$RUNNER_TEMP/comfyui.log"
+          exit 1
+      - name: Install a headless browser
+        run: uv run --with playwright playwright install --with-deps chromium
+      - run: uv run --with playwright pytest scenarios/integrations/test_comfyui_editor.py -m integration
+        env:
+          OTAKU_COMFYUI_URL: http://127.0.0.1:8188
+      - name: ComfyUI's log
+        if: failure()
+        run: cat "$RUNNER_TEMP/comfyui.log"

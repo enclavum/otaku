@@ -63,7 +63,7 @@ from otaku.backend.story.settings.services import (
 )
 from otaku.context.injections import Injection, InjectionPosition
 from otaku.prompts import Prompts
-from otaku.providers.openai.templates import PLAIN, TEXT_TEMPLATES, TextTemplate
+from otaku.providers.base.templates import PLAIN, TEXT_TEMPLATES, TextTemplate
 from otaku.settings.state import ModelRef
 from otaku.store.story import StorySettingDB
 

@@ -7,15 +7,15 @@ with its status."""
 from __future__ import annotations
 
 import enum
-from collections.abc import Callable, Hashable, Mapping
-from dataclasses import dataclass
+from collections.abc import Callable, Hashable, Mapping, Sequence
+from dataclasses import dataclass, replace
 from typing import Any
 
 from otaku.agents.base.job import AgentJob, AgentJobResult
 from otaku.agents.completion import AgentContextMode, AgentStoryCompletionJob
 from otaku.agents.illustrator.prompt import IllustratorStructuredPrompt
-from otaku.integrations import DrawingHub, DrawingProgress, DrawingRequest, DrawingResult
 from otaku.logging import LogLevel
+from otaku.providers import DrawingProgress, DrawingRequest, DrawingResult, ProviderClient
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -49,19 +49,24 @@ class IllustratorPromptJob(IllustratorBaseJob, AgentStoryCompletionJob):
 
 @dataclass(frozen=True, kw_only=True)
 class IllustratorDrawJob(IllustratorBaseJob):
-    """One drawing of `subject`, by the preset named `drawing_preset` of
-    the drawing integration (`drawing_integration`): what is sent to it
-    (`drawing_request`), its pictures read from the files named
-    (`reference_files`, in order), and what the prompt job returned for
-    it (`prompt_response`), which the illustration keeps. Told its
-    progress (`on_progress`). It asks no provider's engine — its provider
-    and model are "" — so a reader's turn never stops it."""
+    """One drawing of `subject`, by a provider's client (`drawing_client`),
+    its drawing half set, with the drawing model it lists as
+    `drawing_model`: what is sent to it (`drawing_request`), its
+    pictures read from the files named (`reference_files`, in order) —
+    as many sent as the model takes, the first, and the positive prompt,
+    where `compose_prompt` is given, written for those by their labels
+    (`reference_labels`, `compose_request`) — and what the prompt job
+    returned for it (`prompt_response`), which the illustration keeps.
+    Told its progress (`on_progress`). It asks no provider's engine — its
+    provider and model are "" — so a reader's turn never stops it."""
 
     subject: IllustratorSubject
-    drawing_integration: DrawingHub
-    drawing_preset: str
+    drawing_client: ProviderClient
+    drawing_model: str
     drawing_request: DrawingRequest
     reference_files: tuple[str, ...] = ()
+    reference_labels: tuple[str, ...] = ()
+    compose_prompt: Callable[[Sequence[str]], str] | None = None
     prompt_response: Mapping[str, Any]
     on_progress: Callable[[DrawingProgress], None]
 
@@ -69,18 +74,29 @@ class IllustratorDrawJob(IllustratorBaseJob):
     def label(self) -> str:
         return f"story {self.story_id}, {self.subject.label}"
 
-    @property
-    def drawing_request_json(self) -> dict[str, Any]:
-        """What is sent to the engine as the illustration keeps it, every
-        text as sent — a redraw sends it again with a new seed — its
-        pictures by file name."""
+    def compose_request(self, references: int) -> DrawingRequest:
+        """What is sent to a model taking `references` pictures: the first
+        of them, and the positive prompt written for those where
+        `compose_prompt` writes it."""
         request = self.drawing_request
+        if self.compose_prompt is None:
+            return request
+        return replace(
+            request,
+            positive_prompt=self.compose_prompt(self.reference_labels[:references]),
+            references=request.references[:references],
+        )
+
+    def describe_request(self, request: DrawingRequest, references: int) -> dict[str, Any]:
+        """`request`, as sent with its first `references` pictures, as the
+        illustration keeps it: every text as sent — a redraw sends it
+        again with a new seed — its pictures by file name."""
         return {
             "positive_prompt": request.positive_prompt,
             "negative_prompt": request.negative_prompt,
             "aspect": request.aspect.value,
             "seed": request.seed,
-            "references": list(self.reference_files),
+            "references": list(self.reference_files[:references]),
         }
 
 
@@ -118,7 +134,8 @@ class IllustratorStatus(enum.Enum):
 @dataclass(frozen=True)
 class IllustratorResult(AgentJobResult):
     """What an illustrator run returns: how it ended (`status`), and what
-    it made — the structured prompt, or the picture drawn; the story a
+    it made — the structured prompt, or the picture drawn and what was
+    sent to draw it (`drawing_request`); the story a
     prompt job's request carried, or tried to (`mode`) — one of the whole
     story that fell back to its last messages says so — None for a
     drawing, and for a job that never ran; where it failed, the error
@@ -129,6 +146,7 @@ class IllustratorResult(AgentJobResult):
     status: IllustratorStatus
     structured_prompt: IllustratorStructuredPrompt | None = None
     drawing_result: DrawingResult | None = None
+    drawing_request: DrawingRequest | None = None
     mode: AgentContextMode | None = None
 
     @property

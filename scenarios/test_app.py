@@ -71,8 +71,8 @@ FILES_OTHER_KEY = b"o" * 32
 CAT = b"\xff\xd8 not a real jpeg, but the store never looks"
 THUMB = b"thumb bytes"
 CAT_PHOTO = Path(__file__).parent / "fixtures" / "cat.jpg"
-# A drawing engine's request as the integrations log keeps it.
-DRAWN = {"method": "POST", "url": "http://127.0.0.1:8188/prompt", "json": {"prompt": {}}}
+# A web search's request as the integrations log keeps it.
+SEARCHED = {"method": "POST", "url": "https://search.test/q", "json": {"query": "river"}}
 
 
 def load_config(paths: Paths):
@@ -471,27 +471,25 @@ class TestRequestLog:
 
 class TestIntegrationsLog:
     """The integrations log pairs every request an integration sends with
-    the response to it — under the integration and, for a drawing, its
-    engine — its bodies sealed in an encrypted home, and reads them back
-    paired, the newest last."""
+    the response to it — under the integration — its bodies sealed in an
+    encrypted home, and reads them back paired, the newest last."""
 
     def test_a_response_is_filed_under_its_request(self, tmp_path) -> None:
         log = otaku_logging.IntegrationsLog(_state(tmp_path).logs_dir, PlainCipher())
-        request_id = log.record_request("drawing", DRAWN, drawing_engine="comfyui")
+        request_id = log.record_request("web_search", SEARCHED)
         log.record_response(
-            "drawing",
+            "web_search",
             request_id,
             status="ok",
             seconds=0.25,
-            response={"status_code": 200, "json": {"prompt_id": "p1"}},
-            drawing_engine="comfyui",
+            response={"status_code": 200, "json": {"results": []}},
         )
         request, response = _integrations_log(tmp_path)
-        assert (request["integration"], request["drawing_engine"]) == ("drawing", "comfyui")
-        assert request["body"] == DRAWN
+        assert request["integration"] == "web_search"
+        assert request["body"] == SEARCHED
         assert response["kind"] == "response" and response["request_id"] == request_id
         assert (response["status"], response["seconds"]) == ("ok", 0.25)
-        assert response["body"] == {"status_code": 200, "json": {"prompt_id": "p1"}}
+        assert response["body"] == {"status_code": 200, "json": {"results": []}}
 
     def test_an_encrypted_homes_bodies_are_sealed_and_read_back(self, tmp_path) -> None:
         log = otaku_logging.IntegrationsLog(_state(tmp_path).logs_dir, Cipher(FILES_KEY))
@@ -1549,9 +1547,26 @@ class TestConfigMigration:
         _cfg, providers = load_config(paths)
         assert "[providers." not in paths.config_file.read_text(encoding="utf-8")
         rendered = paths.providers_file.read_text(encoding="utf-8")
-        for section in ("[llamacpp]", "[koboldcpp]", "[ollama]", "[omlx]", "[lmstudio]"):
+        for section in (
+            "[llamacpp]",
+            "[koboldcpp]",
+            "[ollama]",
+            "[omlx]",
+            "[lmstudio]",
+            "[comfyui]",
+            "[sdwebui]",
+        ):
             assert section in rendered
-        assert set(providers) == {"llamacpp", "koboldcpp", "ollama", "omlx", "lmstudio"}
+        # the local engines, the drawing ones among them
+        assert set(providers) == {
+            "llamacpp",
+            "koboldcpp",
+            "ollama",
+            "omlx",
+            "lmstudio",
+            "comfyui",
+            "sdwebui",
+        }
 
     def test_a_first_run_writes_the_integrations_file_too(self, tmp_path) -> None:
         paths = Paths.resolve(tmp_path / "state")
@@ -1559,12 +1574,9 @@ class TestConfigMigration:
         paths.config_key_file.write_bytes(secrets.token_bytes(32))
         load_config(paths)
         # every configurable integration's section with no key: web
-        # search's, one key and no engine named; drawing's, a subsection
-        # per engine, each as it is founded — ComfyUI's with no workflow of
-        # the reader's own, and no preset named
+        # search's, one key and no engine named
         assert tomllib.loads(paths.integrations_file.read_text(encoding="utf-8")) == {
             "web_search": {"api_key": ""},
-            "drawing": {"comfyui": {"url": "http://127.0.0.1:8188", "api_key": "", "workflow": ""}},
         }
 
     def test_a_missing_integration_section_is_founded_and_a_plain_key_sealed(
@@ -1992,7 +2004,16 @@ class TestConfigMigration:
         paths.config_file.write_text("[settings]\nshow_banner = false\n", encoding="utf-8")
         _cfg, providers = load_config(paths)
         assert paths.providers_file.exists()
-        assert set(providers) == {"llamacpp", "koboldcpp", "ollama", "omlx", "lmstudio"}
+        # the local engines, the drawing ones among them
+        assert set(providers) == {
+            "llamacpp",
+            "koboldcpp",
+            "ollama",
+            "omlx",
+            "lmstudio",
+            "comfyui",
+            "sdwebui",
+        }
 
     @pytest.mark.skipif(sys.platform == "win32", reason="Windows has no POSIX mode bits")
     def test_backups_are_private(self, tmp_path) -> None:
@@ -2089,6 +2110,7 @@ class TestConfigMigration:
             "extraction": "generic/extract-model",
             "dictation": "generic/whisper",
             "decision": "",
+            "drawing": "",
         }
         assert raw["story"] == 3 and "think" not in raw
         entries = tomllib.loads(paths.models_file.read_text(encoding="utf-8"))

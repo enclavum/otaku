@@ -172,7 +172,7 @@ class ModelPicker(ModelList, ProviderPanel):
         so the cursor is already on it rather than one Tab away. Only
         while nobody is still answering: an empty list mid-listing is the
         question, not the answer."""
-        if not self.pending and not self.all:
+        if not self._is_waiting() and self._is_empty():
             self.side = "providers"
 
     def _toggle_side(self) -> None:
@@ -207,7 +207,7 @@ class ModelPicker(ModelList, ProviderPanel):
             # left to hear from moved the cursor here itself, and Esc
             # there means leave: stepping onto an empty list first is a
             # keystroke spent on nothing.
-            if not self.pending and not self.all:
+            if not self._is_waiting() and self._is_empty():
                 get_app().exit()
                 return
             self.side = "models"
