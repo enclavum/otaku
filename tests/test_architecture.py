@@ -917,6 +917,9 @@ _PAGE = {
     "settings": {"api", "browser", "dom", "shell"},
     "reports": {"api", "browser", "dom", "format", "held"},
     "transfer": {"api", "browser", "dom", "held", "shell", "status"},
+    # The story read as a book: `prose` sets its paragraphs as the
+    # transcript does, `language` leaves a line's command words out.
+    "book": {"api", "dom", "held", "language", "prose"},
     # The sign-in dialog and the rail's way out: `app` hands it to
     # `whenUnauthorized`, so a refused request can wait on it without the
     # client importing anything.
@@ -944,6 +947,7 @@ _PAGE = {
     "dictation": {"api", "browser", "composer", "dom", "microphone", "status"},
     "app": {
         "api",
+        "book",
         "browser",
         "commands",
         "composer",

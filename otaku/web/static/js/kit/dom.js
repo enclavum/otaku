@@ -42,6 +42,20 @@ export function actionButton(label, { kind = "", off = false, onclick } = {}) {
   return button;
 }
 
+// Each control's reasons to be out of reach, by name (`setShut`).
+const _shutFor = new WeakMap();
+
+/** `control` put out of reach for `reason` — inert — or given back for it
+    where `isShut` is false: inert while any reason holds, so one owner
+    never gives back what another shut. */
+export function setShut(control, reason, isShut) {
+  const reasons = _shutFor.get(control) ?? new Set();
+  if (isShut) reasons.add(reason);
+  else reasons.delete(reason);
+  _shutFor.set(control, reasons);
+  control.inert = reasons.size > 0;
+}
+
 /** An SVG element and its attributes. */
 export function svgElement(tag, attributes) {
   const node = document.createElementNS("http://www.w3.org/2000/svg", tag);

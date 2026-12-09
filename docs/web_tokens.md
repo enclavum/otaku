@@ -177,6 +177,7 @@ only that script.
 | `--otk-size-note` | notes, captions, choices |
 | `--otk-size-ui` | **every** button |
 | `--otk-size-mono` | fields, filters, model names |
+| `--otk-size-aside` | a line under a value: an agent's status detail, a list's "e.g." |
 | `--otk-size-mono-sm` | facts, urls, ids |
 | `--otk-size-small` | counts |
 | `--otk-size-label` | a section eyebrow, a chapter's number |
@@ -246,7 +247,11 @@ the platform's chrome.
 `--otk-scrollbar-w` reaches only a browser that lacks `scrollbar-color`:
 the standard `scrollbar-width`/`scrollbar-color` pair is what every
 current browser is given, and `thin` is its own width. The two colour
-tokens reach both.
+tokens reach both. The gutter a scrollbar takes is measured by the app
+and set on `.otk-page` as `--otk-gutter` (none for an overlay
+scrollbar): the transcript and the full state take it out of their right
+margin, so their text stands as far from both edges as the running
+head's and the state line's.
 
 ## Depth
 
@@ -278,19 +283,29 @@ in classes, so a stylesheet can name it the same way the scripts do.
 | `aria-disabled="true"` | `.otk-btn`, `.otk-mode`, `.otk-lightbox__arrow`, `.otk-pick__row` | out of reach for now; in Add a character, a card the story has already ("already in"), or one with no text yet ("empty card") |
 | `data-nopic` | `.otk-pick__preview` | Add a character: the card picked has no picture, its portrait's frame left empty |
 | `inert` | the composer's box, its verbs but the microphone, `.otk-attach`, `.otk-prefixes`, `[data-prefixes]` | out of reach while dictation listens; the box and the verbs read as disabled |
+| `inert` | `.otk-illbtn`, Send (`[data-send]`); Regen and Undo (`[data-turn]`), `.otk-revert` | out of reach while a picture is being made: the picture button and Send always, the last exchange's verbs where the picture is of its reply |
 | `aria-current="true"` | `.otk-spine__dot`, `.otk-pics__thumb` | the lit one of the spine's dots; the picture of a card shown large |
 | `hidden` | any pane or menu | not mounted |
 | `hidden` | `.otk-revert` | Revert is not offered: shown after an Undo or a Regen while there is something to take back, never while a reply is arriving; once shown it waits `--otk-revert-hold`, fades over `--otk-revert-fade`, and the app sets `hidden` on `animationend` — hover or focus holds it |
 | `hidden` | `.otk-mic-btn` | the microphone is not offered: no model is saved for dictation |
-| `hidden` | `.otk-illbtn` | the picture button is not offered: the story's illustrator is off, no model is in use, its engine cannot draw, or no reply stands at its head |
+| `hidden` | `.otk-illpick` | the picture button is not offered: the story's illustrator is off, no model is in use, its engine cannot draw, or no reply stands at its head |
+| `data-shape="wide"` / `"square"` / `"tall"` | `.otk-illpick` | the shape the picture button draws in, its frame drawn so (`.otk-illbtn`'s rect): the story's own, else the one its newest reply's pictures keep. A click draws; holding it (mouse or finger), right-click or ArrowUp raises the picker (`data-open`), the button faded, a click on it then only putting the picker away |
+| `data-open` | `.otk-illpick` | the shape picker is up over the picture button (`.otk-illpick__pop`): three undrawn plates at one height (`.otk-illpick__opt`, `data-ill-shape`, the one in force `aria-pressed="true"`), the others `disabled` where the newest reply's pictures keep a shape; letting go of a hold over one, or clicking it, draws in it, the story's shape from then on; Esc or a click elsewhere puts it away |
 | `aria-busy="true"` | `.otk-illbtn` | a picture is being written or drawn for the story: the button faint, out of reach |
+| `data-shape="wide"` / `"square"` / `"tall"` | `.otk-plate` | the shape its pictures are drawn in (`.otk-plate__pic`'s ratio: 16:9, 1:1, 3:4), the same width each, a square or a tall one taller; a message's pictures share one, and a plate keeps it |
 | `data-many="true"` / `"false"` | `.otk-plate` | the message has several pictures: the steps inside the picture (`.otk-plate__step`, ink discs, `disabled` and faded at either end) stand there always, and the count in the caption (`.otk-plate__count`) shows; the pencil and the cross in its corner (`.otk-plate__corner`, smaller discs, the cross red under the pointer) show as the pointer rests on the picture — always, without a pointer — whatever the count |
-| `.otk-plate__print` | `.otk-plate` | the pile's other pictures, as loose prints of hatched paper casting a soft shadow under the one shown: those before it on the left, those after on the right, every one of them, the nearest on top; each tilted 0.5°–1.7° and sticking out 3–9px, both from its picture's id, so it lies where it fell as the reader steps through, shortened so no corner leaves the picture's height (`plates.layPrints`); the picture keeps its size, the prints reaching past the column; never clicked |
+| `.otk-plate__print` | `.otk-plate` | the pile's other pictures, as loose prints of hatched paper under the one shown: those before it on the left, those after on the right, every one of them, the nearest on top; each tilted 0.5°–1.7° and sticking out 3–9px, both from its picture's id, so it lies where it fell as the reader steps through, shortened so no corner leaves the picture's height (`plates.layPrints`); the picture keeps its size, the prints reaching past the column; never clicked |
 | `data-drawing="true"` | `.otk-plate` | the picture on top is being made: a dashed well with what is being done — "prompting", then "drawing" (`.otk-plate__phase`) with the engine's step of how many once it says (`.otk-plate__steps`, "3 of 8 · ") — and one time across both (`.otk-plate__time`), the picture so far once the engine sends one (`.otk-plate__preview`), under a paper veil with the status in ink on it, and a creeping accent rule (`.otk-plate__creep`, `otk-creep`); the corner and the verbs give way to stop (`.otk-plate__verb--stop`), which leaves it cancelled (`data-cancelled`) |
 | `data-cancelled="true"` | `.otk-plate` | the picture on top was stopped while it was made: its well stays, still, the label in its middle (`.otk-plate__label`) reading "cancelled", the picture so far gone, and its caption as it read while it was made, the stop verb (`.otk-plate__verb--stop`) — "stopping…", disabled, from the click until the stop lands — then reading redraw, which asks the stopped job again; it stays until the plate is drawn again — the next picture asked, or the page reloaded |
 | `data-failed="true"` | `.otk-plate` | the picture on top could not be made: its well stays, still, the backend's sentence saying why (`.otk-plate__failure`) in place of the time, and its caption as it read while it was made, the stop verb reading retry, which asks the failed job again — the line under a plate is the same whatever became of the picture; it stays until the plate is drawn again — the next picture asked, or the page reloaded |
 | `data-prompting="true"` | `.otk-plate` | the picture turned over to the prompt it was drawn from (`.otk-plate__back`, its box `.otk-plate__prompt`): redraw (`.otk-plate__verb--go`) adds a picture drawn from it as edited, cancel or Esc turns it back |
+| `disabled` | `.otk-plate__verb` | on every plate while a picture is being made: redraw, the box's redraw, and the verb of one stopped or failed — stop stays |
 | `data-plate` | `.otk-lightbox` | opened from a plate: the frame wider, for a scene's wide picture, and the foot as any picture's — the count, the measure, the picture in a tab of its own — with the picture's caption (`.otk-lightbox__title`) after them |
+| `data-filled` | `.otk-lightbox` | opened from a plate: the frame cut to the plate's ratio and every picture filling it, enlarged where it is smaller and a sliver of one of another ratio trimmed, as on the plate — no band beside any |
+| `data-book` | `.otk-bookbtn` | Read as a book, in the contents: shown while the story held has a message; opens the book (`.otk-book`) |
+| `data-mode="spread"` / `"single"` | `.otk-book` | the story read as a book over the whole window: two pages side by side (`.otk-book-page--l`, `--r`), or one on a narrow window; pages turn by keys, wheel, click or drag, the leaf (`.otk-book-leaf`) carrying the page turned; a page's parts are its running head (`.otk-book-head`), its words (`.otk-book-body`) and its number (`.otk-book-folio`) |
+| `data-theme="dark"` / `"light"` | `.otk-book` | the book's own dark or light, kept in the browser; absent, the app's |
+| `aria-pressed="false"` | `.otk-book-bar__verb` | the reader's turns left out of the book (`.otk-book-you`, a turn set off in italic); the book flows again without them |
 | `data-discarded="shown"` / `"hidden"` | `.otk-col--messages` | the list also shows the discarded turns — undone, or replaced by a regen — as `.otk-row--discarded` rows, faint and unnumbered, after the turn they leave from |
 | `data-open="true"` | `.otk-call` | the notes, a tool turn or a reply's thinking shows its text under its label; its toggle (`.otk-call__toggle`) reads "hide" and carries `aria-expanded="true"` |
 | `data-popup="/model"` | a `<dialog>` | which command opens it |
@@ -320,7 +335,11 @@ in classes, so a stylesheet can name it the same way the scripts do.
 | `data-join="inline"` / `"paragraph"` | a turn in the transcript; `.otk-tail` | how it joins the turn before it: as it stands, or after a blank line — what the canvas layout draws by; on the typing place, `"paragraph"` alone, where the line typed will open one |
 | `data-blank` | `.otk-tail` | the canvas's typing place holds nothing yet, so it shows the caret where the line goes |
 | `data-refused` | the composer's box | on the canvas, where the box stands disabled, it holds the refusal of the line typed in the story, in place of its placeholder |
-| `data-on="false"` | `.otk-toolrow`, `.otk-toolpage` (an `.otk-feature`), `.otk-toolladder__chip` | the setting is off, on the Tools and Agents tabs: its index row's lamp an empty square, its page's sections stepping back, its chip on the ladder dotted — keeping its place |
+| `data-on="false"` | `.otk-toolrow`, `.otk-toolpage` (an `.otk-feature`), `.otk-toolladder__chip`, `.otk-ag-margin` | the setting is off, on the Tools and Agents tabs: its index row's lamp an empty square, its page's sections stepping back, its chip on the ladder dotted — keeping its place; an agent's status lamp in the margin the empty square too |
+| `.otk-ag-model`, `.otk-ag-model--inherit` | the Agents tab's margin | each model the agent asks, a slot: solid with its spec where it is its own; dashed, in words, while it asks the writing model or none is chosen. A slot that is a `button` opens Models at the agent's role, its arrow (`.otk-ag-model__go`) at the right; closing Models reads the margin again |
+| `.otk-ag-link` | the extractor's page on the Agents tab | where it writes, each a way to the dossier's tab that shows it — what (`.otk-ag-link__what`), the tab's name and an arrow (`.otk-ag-link__where`) |
+| `.otk-ag-st--idle` / `--running` / `--failed` | `.otk-ag-status` | the agent's state as a lamp beside its word — an empty ring, the accent blinking, a red square — its message under it (`.otk-ag-status__detail`, red for `.otk-ag-status--failed`); the extractor's, once it has read any, a bar of how far (`.otk-ag-prog`) |
+| `.otk-svdef`, `.otk-svdef--new` | the supervisor's page on the Agents tab | a tracker a box, taken away by its remove (`.otk-svdef__remove`); the dashed box at the end adds one, and the examples under the list (`.otk-svdef__egbtn`, after `.otk-svdef__eglbl`) add themselves on a click, each `hidden` while the list holds it |
 | `aria-current="true"` | `.otk-toolruler__cell` | where the setting's text is sent, on its page's ruler; a place it may not take is `.otk-toolruler__cell--no`, a dash |
 | `data-dragging` | `.otk-toolruler` | the mark is being dragged along the ruler, snapping to the places the setting may take |
 | `aria-selected="true"` | `.otk-toolladder__chip` | the setting the page reads, on the ladder (`.otk-toolladder`: the request top to bottom, the system message to the last of the reader's messages, each setting on its rung) |
@@ -334,6 +353,7 @@ in classes, so a stylesheet can name it the same way the scripts do.
 | `.otk-svface--none` / `.otk-sv__face--none` | a face | no card picture: the dashed frame |
 | `data-supervisor="reading"` | `<body>` | a review is running: the state's lamp (`.otk-sv__lamp`) blinks accent |
 | `data-kind="writing"` / `"dictation"` / `"drawing"` / `"settings"` | `.otk-panel__body--models` | the model picker: the kind of model the pressed role (`.otk-inuse__role[aria-pressed="true"]`) asks — writing, the extractor's and the supervisor's all `"writing"`; the illustrator's `"drawing"`, the providers' models of the drawing kind — or Settings, where every provider's url and key (`.otk-psets`) stand in the models' place |
+| `data-group="local"` / `"drawing"` / `"generic"` / `"cloud"` | `.otk-pgrp` | the model picker's providers in their groups, in that order, one rule under each: the engines on this machine, those that only draw, the generic provider (any OpenAI-compatible address), the hosted services — those the pressed role lists alone. The group's name runs up `.otk-pgrp__spine` beside its rows, in its middle — its short form ("loc", "drw", "gen", "cld") where the whole word is longer than its rows — and stays in view while they scroll; each row's second line (`.otk-prov__sub`) is where it runs, its address's host and port, "loading" while it is asked, "not set up" without one |
 | `data-searching="true"` | `.otk-models` | a search is typed: every provider's models of the kind, each provider's under its heading (`.otk-hits__head`), and under them who has not answered yet (`.otk-still`) |
 | `data-detail-open` / `data-page="models"` | `.otk-panel__body--models` | on a narrow window, the model's detail stands as a page over the lists, its way back (`.otk-detail__back`) at its top; on a phone, a provider's models stand as a page after the providers |
 | `.otk-dot--load` | `.otk-dot` | a provider still being asked, blinking |

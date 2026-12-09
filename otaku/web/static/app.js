@@ -15,8 +15,9 @@
    - Bodies arrive verbatim. Nothing on this side rewrites the text. */
 
 import { api, login, whenUnauthorized } from "./js/api/index.js";
-import { closeAll, putDown, topmost } from "./js/kit/browser.js";
+import { closeAll, guard, putDown, topmost } from "./js/kit/browser.js";
 import { editTurn, keepsScreen, openLibrary, openTab, run as runCommand } from "./js/commands.js";
+import { openBook } from "./js/screens/book.js";
 import { showSignOut, signIn, signOut } from "./js/screens/login.js";
 import { draft, focusComposer, primeHistory, submit, wire as wireComposer } from "./js/composer.js";
 import { wire as wireDictation } from "./js/dictation.js";
@@ -32,6 +33,7 @@ import {
   watchForChanges,
   watchServer,
   wireFullscreen,
+  wireGutter,
   wireLayout,
   wireTheme,
 } from "./js/play/shell.js";
@@ -88,6 +90,7 @@ function start() {
   // the mode among them
   wireLayout(landed);
   wireFullscreen();
+  wireGutter();
   // the story's state over the transcript, following the reader's place
   wireState();
   // the picture button, and the plates the illustrator sets in the story
@@ -136,6 +139,12 @@ function start() {
     if (event.target.closest("[data-characters]")) {
       openLibrary();
       foldRail();
+      return;
+    }
+    // The story read as a book: no command, the terminal reads no book.
+    if (event.target.closest("[data-book]")) {
+      foldRail();
+      guard(openBook)();
       return;
     }
     // The contents rows that are no command: a tab of the open story's

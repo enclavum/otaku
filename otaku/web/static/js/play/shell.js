@@ -12,7 +12,7 @@ import { guard } from "../kit/browser.js";
 import { $, $$ } from "../kit/dom.js";
 import { capitalized, contextLabel, label } from "../kit/format.js";
 import * as held from "./held.js";
-import { noteIllustrator } from "./plates.js";
+import { noteIllustrator, paintPickers, showStoryAspect } from "./plates.js";
 import { noteSupervisor } from "./state.js";
 import { offline, reached, tell, told, working } from "../kit/status.js";
 import {
@@ -47,20 +47,24 @@ let providing = null;
 let fill = "";
 
 /** What the runhead and the rail are drawn from: the app — its version,
-    the model in use — and the story this page holds, read as one. A story
-    that has gone meanwhile (deleted from another tab, from the terminal)
-    is held no longer. */
+    the model in use — and the story this page holds, with its illustrator
+    setting, read as one. A story that has gone meanwhile (deleted from
+    another tab, from the terminal) is held no longer. */
 export async function facts() {
   const id = held.story();
-  const [app, story] = await Promise.all([api.app.get(), id === null ? null : api.stories.get(id)]);
+  const [app, story, illustrator] = await Promise.all([
+    api.app.get(),
+    id === null ? null : api.stories.get(id),
+    id === null ? null : api.stories.settings.get(id, "illustrator"),
+  ]);
   if (story?.refused) {
     held.hold(null);
     return factsOf(app, null);
   }
-  return factsOf(app, story);
+  return factsOf(app, story, illustrator);
 }
 
-function factsOf(app, story) {
+function factsOf(app, story, illustrator = null) {
   const model = app.model;
   return {
     version: app.version,
@@ -81,8 +85,11 @@ function factsOf(app, story) {
     completion_type: story?.completion_type ?? "chat",
     can_attach: story?.can_attach ?? model?.can_attach ?? false,
     // the story's illustrator can picture its newest reply: the composer's
-    // picture button is offered
+    // picture button is offered, in the story's own shape
     can_illustrate: story?.can_illustrate ?? false,
+    // why it waits, able to draw, where only a reply is missing
+    illustrate_issue: story?.illustrate_issue ?? "",
+    illustration_aspect: illustrator?.values?.find((value) => value.name === "aspect")?.value ?? "landscape",
     // a model is saved for dictation: the composer's microphone is offered
     can_dictate: Boolean(app.models?.dictation),
     can_complete_text: model?.can_complete_text ?? false,
@@ -133,11 +140,15 @@ export function showFacts(facts) {
   // (`facts.can_attach`: the model sees, and the mode's wire carries one),
   // gone otherwise. The backend refuses a picture regardless.
   for (const button of $$("[data-attach]")) button.hidden = !facts.can_attach;
+  // The book, while the story holds a message to read (`screens/book.js`).
+  for (const button of $$("[data-book]")) button.hidden = !facts.turns;
   // The microphone, while a model is saved for dictation (`facts.can_dictate`).
   for (const button of $$("[data-dictate]")) button.hidden = !facts.can_dictate;
   // The picture button, while the story's illustrator can picture its
-  // newest reply (`facts.can_illustrate`).
-  for (const button of $$("[data-illustrate]")) button.hidden = !facts.can_illustrate;
+  // newest reply (`facts.can_illustrate`) — out of reach, saying why, while
+  // only the reply is missing — in the story's own shape.
+  for (const pick of $$("[data-ill-pick]")) pick.hidden = !facts.can_illustrate && !facts.illustrate_issue;
+  showStoryAspect(facts.illustration_aspect, facts.illustrate_issue);
   // Revert is offered by an Undo or a Regen alone (`commands.offerRevert`)
   // and withdrawn here once anything else left nothing to take back, or
   // another story is drawn: it was offered for this one.
@@ -215,6 +226,8 @@ export async function drawPlayed(storyId, { keepPlace = false } = {}) {
   displayTools(facts);
   showLayout(storyId, facts?.layout);
   showPlayed({ messages, question: facts?.question ?? null }, { keepPlace });
+  // the newest reply drawn anew: the shape its pictures keep, if any
+  paintPickers();
 }
 
 /** What a write answered with, shown where it belongs. The facts are
@@ -429,6 +442,24 @@ export function wireTheme() {
     }
     show();
   });
+}
+
+/** The scrollbar's gutter as this browser draws it — none for an overlay
+    scrollbar — on the page (`--otk-gutter`): the scrolling columns, the
+    transcript and the full state, take it out of their right margin, so
+    their text stands as far from both edges as the running head's and
+    the state line's. Measured again as the window changes, which is when
+    a scrollbar's style can. */
+export function wireGutter() {
+  const page = $(".otk-page");
+  const flow = $(".otk-transcript", page ?? document);
+  if (!page || !flow) return;
+  const measure = () => {
+    const gutter = flow.offsetWidth - flow.clientWidth;
+    page.style.setProperty("--otk-gutter", `${Math.max(0, gutter)}px`);
+  };
+  measure();
+  window.addEventListener("resize", measure);
 }
 
 /** Full screen, for a phone's few lines more. Offered only on a touch

@@ -105,6 +105,7 @@
   --otk-size-note:    16px;  /* notes and captions, prose face              */
   --otk-size-ui:      14px;  /* every button, display face                  */
   --otk-size-mono:    14px;  /* fields, filters, model names                */
+  --otk-size-aside:   14px;  /* a line under a value, prose face            */
   --otk-size-mono-sm: 13px;  /* facts, urls                                 */
   --otk-size-small:   12px;  /* counts                                      */
   --otk-size-label:   11px;  /* section eyebrow                             */
@@ -146,6 +147,7 @@
   --otk-scrollbar-w:  10px;    /* the app styles its own scrollbars        */
   --otk-scrollbar-thumb: oklch(0.60 0.011 165);  /* ink-family: it reads as drawn */
   --otk-scrollbar-track: oklch(0.945 0.006 165); /* the channel it runs in   */
+  --otk-gutter:       0px;     /* a scrollbar's gutter, measured on .otk-page */
 
   /* -- panel ladder ------------------------------------------------------- */
   --otk-col-lamp:     10px;    /* the resident/connected lamp gutter      */
@@ -493,6 +495,8 @@ textarea.otk-editable { margin: 0; padding: 0; border: 0; }
   margin: 0; font-family: var(--otk-font-prose); font-size: var(--otk-size-note);
   font-style: italic; line-height: 1.55; color: var(--otk-faint);
 }
+/* one that says why something cannot work */
+.otk-note--error { font-style: normal; color: var(--otk-danger); }
 
 /* a dotted leader: name left, value right */
 .otk-leader { display: flex; align-items: baseline; gap: 6px; padding: 3px 0; font-family: var(--otk-font-mono); font-size: var(--otk-size-mono); color: var(--otk-muted); }
@@ -600,7 +604,10 @@ textarea.otk-editable { margin: 0; padding: 0; border: 0; }
   overflow-anchor: none;             /* the flow holds its own space after an undo */
   --otk-turn-gap: calc(var(--otk-size-page) * var(--otk-leading-page));
   display: flex; flex-direction: column; gap: var(--otk-turn-gap);
-  padding: 22px var(--otk-page-pad) 30px;
+  /* the scrollbar's gutter taken out of the right margin (`--otk-gutter`,
+     `shell.wireGutter`): the text as far from both edges as the running
+     head's and the state's */
+  padding: 22px calc(var(--otk-page-pad) - var(--otk-gutter, 0px)) 30px var(--otk-page-pad);
 }
 .otk-prose { margin: 0; font-family: var(--otk-font-prose); font-size: var(--otk-size-page); line-height: var(--otk-leading-page); color: var(--otk-body); text-wrap: pretty; overflow-wrap: anywhere; }
 /* The model's own marks take no colour of their own: they read in whatever
@@ -1159,7 +1166,7 @@ textarea.otk-editable { margin: 0; padding: 0; border: 0; }
 /* tight against the glyph before it, whichever of the four are shown —
    Revert, the picture button, the clip, the microphone — the glyphs as
    close as the design sets them */
-:is(.otk-revert, .otk-illbtn, .otk-attach-btn):not([hidden]) ~ :is(.otk-illbtn, .otk-attach-btn, .otk-mic-btn) { margin-left: -13px; }
+:is(.otk-revert, .otk-illpick, .otk-attach-btn):not([hidden]) ~ :is(.otk-illpick, .otk-attach-btn, .otk-mic-btn) { margin-left: -13px; }
 /* DICTATION. The composer carries data-dictating="true" while listening: a
    small level and the elapsed time at the end of the writing line, which
    keeps what was typed. The level is the voice's spectrum: nine bars, a
@@ -1274,6 +1281,9 @@ textarea.otk-editable { margin: 0; padding: 0; border: 0; }
    declare, and the box is right from the first frame; a picture too tall
    is contained in it. */
 .otk-lightbox img { display: block; height: auto; max-width: 100%; max-height: calc(100dvh - 160px); object-fit: contain; }
+/* from a plate: the frame cut to the plate's ratio (`pictures.openPicture`)
+   and every picture filling it, as on the plate — no band beside any */
+.otk-lightbox[data-filled] img { width: 100%; height: 100%; object-fit: cover; }
 .otk-lightbox__foot { flex: none; display: flex; align-items: center; gap: 16px; padding: 12px var(--otk-panel-pad); border-top: var(--otk-hair) solid var(--otk-line-soft); background: var(--otk-band); font-family: var(--otk-font-mono); font-size: var(--otk-size-mono-sm); color: var(--otk-body); }
 .otk-lightbox__meta { color: var(--otk-faint); }
 .otk-lightbox__foot .otk-btn { margin-left: auto; }
@@ -1326,12 +1336,15 @@ textarea.otk-editable { margin: 0; padding: 0; border: 0; }
 .otk-plate__frame { position: relative; }
 .otk-plate__pile { position: relative; isolation: isolate; }
 /* a loose print: a picture of the pile under the one shown, the picture's
-   own size, its paper hatched and casting a soft shadow, tilted, sticking out
-   at its side and shortened as `plates.layPrints` lays it; never clicked */
-.otk-plate__print { position: absolute; inset: 0; background: repeating-linear-gradient(135deg, var(--otk-line) 0 1px, var(--otk-paper) 1px 4px); border: var(--otk-hair) solid var(--otk-line); box-shadow: 0 1px 4px oklch(0.2 0.01 80 / 0.22); pointer-events: none; }
-/* 16:9, the ratio a scene's picture is drawn in
-   (`providers.base.drawing._RATIOS`) */
+   own size, its paper hatched, tilted, sticking out at its side and
+   shortened as `plates.layPrints` lays it; never clicked */
+.otk-plate__print { position: absolute; inset: 0; background: repeating-linear-gradient(135deg, var(--otk-line) 0 1px, var(--otk-paper) 1px 4px); border: var(--otk-hair) solid var(--otk-line); pointer-events: none; }
+/* the ratio its pictures are drawn in (`providers.base.drawing._RATIOS`):
+   wide 16:9, a square, tall 3:4 (`data-shape`) — the same width each, a
+   square or a tall one taller */
 .otk-plate__pic { position: relative; display: flex; align-items: center; justify-content: center; aspect-ratio: 16 / 9; overflow: hidden; border: var(--otk-hair) solid var(--otk-line-soft); background: repeating-linear-gradient(135deg, var(--otk-band) 0 7px, var(--otk-well) 7px 14px); cursor: zoom-in; }
+.otk-plate[data-shape="square"] .otk-plate__pic { aspect-ratio: 1; }
+.otk-plate[data-shape="tall"] .otk-plate__pic { aspect-ratio: 3 / 4; }
 .otk-plate__image, .otk-plate__preview { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .otk-plate__image[hidden], .otk-plate__preview[hidden], .otk-plate__loading[hidden] { display: none; }
 .otk-plate__label { position: relative; padding: 2px 7px; background: var(--otk-well); font-family: var(--otk-font-mono); font-size: var(--otk-size-label); letter-spacing: var(--otk-track-foot); color: var(--otk-faint); }
@@ -1377,7 +1390,7 @@ textarea.otk-editable { margin: 0; padding: 0; border: 0; }
 .otk-plate__drawing { display: none; position: absolute; inset: 0; align-items: center; justify-content: center; background: var(--otk-well); }
 /* the picture so far, once the engine sends one, shows through a paper veil,
    the status in ink on it, no chip behind; the veil lifts with the well */
-.otk-plate__drawing:has(> .otk-plate__preview:not([hidden]))::after { content: ""; position: absolute; inset: 0; z-index: 1; background: color-mix(in oklch, var(--otk-paper) 66%, transparent); }
+.otk-plate__drawing:has(> .otk-plate__preview:not([hidden]))::after { content: ""; position: absolute; inset: 0; z-index: 1; background: color-mix(in oklch, var(--otk-paper) 52%, transparent); }
 .otk-plate__drawing > .otk-plate__label, .otk-plate__drawing > .otk-plate__failure, .otk-plate__drawing > .otk-plate__creep { z-index: 2; }
 .otk-plate__drawing:has(> .otk-plate__preview:not([hidden])) > .otk-plate__label { background: none; font-size: var(--otk-size-mono-sm); color: var(--otk-ink); }
 /* the running line a reply being written runs along (`.otk-generating__rule`) */
@@ -1413,11 +1426,33 @@ textarea.otk-editable { margin: 0; padding: 0; border: 0; }
    the picture in a tab of its own — its caption after them */
 .otk-lightbox[data-plate] .otk-lightbox__title { display: inline; order: 1; }
 .otk-lightbox[data-plate] .otk-lightbox__foot .otk-btn { order: 2; }
-/* the picture button: a vignette, a hill in an oval, bare like the clip
-   beside it; faint while a picture is made */
-.otk-illbtn:not([hidden]) { flex: none; align-self: stretch; display: inline-flex; align-items: center; justify-content: center; width: 36px; padding: 0; color: var(--otk-ink); cursor: pointer; }
+/* the picture button: a hill in a frame of the shape it will draw, bare
+   like the clip beside it; faint and out of reach while a picture is made */
+.otk-illpick:not([hidden]) { position: relative; flex: none; align-self: stretch; display: flex; }
+.otk-illbtn { flex: none; align-self: stretch; display: inline-flex; align-items: center; justify-content: center; width: 36px; padding: 0; color: var(--otk-ink); cursor: pointer; touch-action: none; -webkit-touch-callout: none; user-select: none; }
 .otk-illbtn:hover, .otk-illbtn:focus-visible { color: var(--otk-accent); }
-.otk-illbtn[aria-busy="true"] { color: var(--otk-faint); pointer-events: none; }
+/* waiting for a reply to picture: greyed, its shapes still held up */
+.otk-illbtn[aria-disabled="true"], .otk-illbtn[aria-disabled="true"]:hover { color: var(--otk-faint); cursor: default; }
+.otk-illbtn[aria-busy="true"], .otk-illbtn[inert] { color: var(--otk-faint); pointer-events: none; }
+/* the shape picker over it: three undrawn plates at one height, as they sit
+   in the story. A click draws; holding the button (mouse or finger),
+   right-click or ArrowUp raises it (data-open), the button faded, a click on
+   it only putting the picker away. A scene that already has pictures keeps
+   their shape: the other two are disabled */
+.otk-illpick__pop { position: absolute; left: 50%; bottom: 100%; translate: -50% 0; z-index: 20; display: none; padding-bottom: 10px; }
+.otk-illpick[data-open] .otk-illpick__pop { display: block; }
+.otk-illpick[data-open] .otk-illbtn { opacity: 0.4; }
+.otk-illpick__box { position: relative; display: flex; align-items: flex-end; gap: 4px; padding: 8px 8px 6px; background: var(--otk-paper); border: var(--otk-hair) solid var(--otk-line); box-shadow: var(--otk-shadow-slip); }
+.otk-illpick__box::after { content: ""; position: absolute; left: 50%; top: 100%; width: 9px; height: 9px; background: var(--otk-paper); border: var(--otk-hair) solid var(--otk-line); border-top: 0; border-left: 0; translate: -50% -4px; rotate: 45deg; }
+.otk-illpick__opt { display: flex; flex-direction: column; align-items: center; gap: 5px; padding: 4px 5px 2px; color: var(--otk-muted); }
+.otk-illpick__opt:hover { background: var(--otk-band); color: var(--otk-ink); }
+.otk-illpick__opt[aria-pressed="true"] { color: var(--otk-ink); }
+.otk-illpick__opt:disabled { opacity: 0.4; cursor: default; background: none; color: var(--otk-muted); }
+.otk-illpick__frame { height: 26px; border: var(--otk-hair) solid var(--otk-line); background: repeating-linear-gradient(135deg, var(--otk-band) 0 3px, var(--otk-well) 3px 6px); }
+.otk-illpick__opt[aria-pressed="true"] .otk-illpick__frame { border-color: var(--otk-ink); }
+.otk-illpick__frame--wide { width: 46px; } .otk-illpick__frame--square { width: 26px; } .otk-illpick__frame--tall { width: 19.5px; }
+.otk-illpick__label { font-family: var(--otk-font-mono); font-size: var(--otk-size-label); letter-spacing: 0.04em; }
+@media (hover: none) { .otk-illpick__opt { min-width: 44px; min-height: 44px; justify-content: flex-end; } }
 
 /* =============================================================================
    PANELS — an auxiliary tool the reader steps out to, never a page.
@@ -1699,6 +1734,77 @@ dialog::backdrop { background: var(--otk-scrim); backdrop-filter: blur(var(--otk
 .otk-feature__shown .otk-switch:hover .otk-switch__knob { background: var(--otk-faint); }
 .otk-feature__shown .otk-switch[aria-checked="false"] + .otk-feature__shown-label { color: var(--otk-faint); }
 .otk-feature__shown-label { font-family: var(--otk-font-display); font-size: var(--otk-size-ui); font-weight: 500; color: var(--otk-ink); }
+
+/* -- the Agents tab: an agent's page — what it does, when it runs set apart
+      as a list, a section for each thing it governs — and the margin: each
+      model it asks as a slot, its status as a lamp and a word -- */
+.otk-ag-what { margin: 0; max-width: var(--otk-measure); font-family: var(--otk-font-prose); font-size: var(--otk-size-read); line-height: 1.6; color: var(--otk-body); white-space: pre-line; text-wrap: pretty; }
+.otk-ag-what strong { font-weight: 600; color: var(--otk-ink); }
+.otk-toolpage[data-on="false"] .otk-ag-what { color: var(--otk-muted); }
+.otk-ag-sec { display: flex; flex-direction: column; gap: 10px; max-width: 700px; margin-top: 22px; padding-top: 18px; border-top: var(--otk-hair) solid var(--otk-line-soft); }
+.otk-ag-when { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 4px; }
+.otk-ag-when li { position: relative; padding-left: 20px; font-family: var(--otk-font-prose); font-size: var(--otk-size-note); line-height: 1.5; color: var(--otk-body); text-wrap: pretty; }
+.otk-ag-when li::before { content: ""; position: absolute; left: 0; top: 0.8em; width: 10px; border-top: 1px solid var(--otk-accent); }
+.otk-ag-sec .otk-section { margin-top: 8px; }
+.otk-ag-field { display: flex; flex-direction: column; gap: 8px; }
+.otk-ag-field + .otk-ag-field { margin-top: 10px; }
+.otk-ag-field textarea { resize: vertical; min-height: 66px; }
+.otk-ag-cond { margin: 0; display: flex; align-items: baseline; gap: 10px; font-family: var(--otk-font-prose); font-size: var(--otk-size-note); line-height: 1.5; color: var(--otk-body); }
+.otk-ag-cond .otk-dot { translate: 0 -2px; }
+/* where the extractor writes: each a way to the tab that shows it */
+.otk-ag-links { display: flex; flex-direction: column; gap: 6px; }
+.otk-ag-link { display: flex; align-items: center; gap: 12px; padding: 10px 12px; text-align: left; background: var(--otk-paper); border: var(--otk-hair) solid var(--otk-line); }
+.otk-ag-link:hover { border-color: var(--otk-ink); }
+.otk-ag-link__what { flex: 1; font-family: var(--otk-font-prose); font-size: var(--otk-size-note); color: var(--otk-body); }
+/* a tracker a box: what to follow; the blank box at the end adds one, the
+   examples under it add on a click */
+.otk-svdefs { display: flex; flex-direction: column; gap: 8px; }
+.otk-svdef { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; align-items: center; }
+.otk-svdef--new { grid-template-columns: minmax(0, 1fr); }
+.otk-svdef--new .otk-field { background: none; border-style: dashed; }
+.otk-svdef__remove { padding: 0 2px 0 6px; font-family: var(--otk-font-mono); font-size: var(--otk-size-label); letter-spacing: 0.06em; text-transform: uppercase; color: var(--otk-faint); }
+.otk-svdef__remove:hover { color: var(--otk-ink); }
+.otk-svdef__eg { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 14px; padding: 2px 2px 0; }
+.otk-svdef__eg[hidden], .otk-svdef__egbtn[hidden] { display: none; }
+.otk-svdef__eglbl { font-family: var(--otk-font-prose); font-size: var(--otk-size-aside); font-style: italic; color: var(--otk-faint); }
+.otk-svdef__egbtn { font-family: var(--otk-font-mono); font-size: var(--otk-size-mono-sm); color: var(--otk-muted); border-bottom: var(--otk-hair) dotted var(--otk-line); }
+.otk-svdef__egbtn::before { content: "+ "; color: var(--otk-faint); }
+.otk-svdef__egbtn:hover { color: var(--otk-ink); border-bottom-color: currentColor; }
+/* the margin */
+.otk-ag-pane { display: flex; flex-direction: column; gap: 16px; }
+.otk-ag-msec { display: flex; flex-direction: column; gap: 8px; }
+.otk-ag-plain { margin: 0; font-family: var(--otk-font-prose); font-size: var(--otk-size-note); line-height: 1.55; color: var(--otk-body); }
+/* a model it asks: solid where it is its own, its spec; dashed, in words,
+   while it asks the writing model — like the app's other placeholders. A
+   slot that opens Models there carries the arrow */
+.otk-ag-model { display: flex; align-items: center; gap: 12px; width: 100%; padding: 10px 12px; text-align: left; background: var(--otk-paper); border: var(--otk-hair) solid var(--otk-line); }
+button.otk-ag-model:hover { border-color: var(--otk-ink); }
+.otk-ag-model__text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.otk-ag-model__name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--otk-font-mono); font-size: var(--otk-size-mono-sm); color: var(--otk-ink); }
+.otk-ag-model__go, .otk-ag-link__where { flex: none; display: inline-flex; align-items: center; gap: 5px; font-family: var(--otk-font-mono); font-size: var(--otk-size-label); letter-spacing: 0.06em; text-transform: uppercase; color: var(--otk-faint); }
+.otk-ag-model__go svg, .otk-ag-link__where svg { width: 12px; height: 12px; fill: none; stroke: currentColor; stroke-width: 2; }
+button.otk-ag-model:hover .otk-ag-model__go, .otk-ag-link:hover .otk-ag-link__where { color: var(--otk-ink); }
+/* the mono name's caps sit below the box's middle: lifted */
+.otk-ag-model__name { translate: 0 -0.5px; }
+.otk-ag-model--inherit { border-style: dashed; background: none; }
+.otk-ag-model--inherit .otk-ag-model__name { font-family: var(--otk-font-prose); font-size: var(--otk-size-note); color: var(--otk-muted); white-space: normal; overflow: visible; translate: none; }
+/* where it stands: a lamp and a word — idle an empty ring, running the
+   accent blinking, in error a red square, its message under it; switched
+   off, the list's empty square */
+.otk-ag-status { display: flex; flex-direction: column; gap: 2px; }
+.otk-ag-status__now { display: flex; align-items: center; gap: 10px; font-family: var(--otk-font-prose); font-size: var(--otk-size-read); color: var(--otk-ink); }
+.otk-ag-status__detail { padding-left: 19px; font-family: var(--otk-font-prose); font-size: var(--otk-size-aside); color: var(--otk-muted); }
+.otk-ag-status--failed .otk-ag-status__detail { color: var(--otk-danger); }
+.otk-ag-st { flex: none; width: 9px; height: 9px; border-radius: 50%; }
+.otk-ag-st--idle { border: 1.5px solid var(--otk-muted); }
+.otk-ag-st--running { background: var(--otk-accent); animation: otk-blink 1.1s steps(1, end) infinite; }
+.otk-ag-st--failed { background: var(--otk-danger); border-radius: 0; }
+.otk-ag-margin[data-on="false"] .otk-ag-st { background: none; border: var(--otk-hair) solid var(--otk-line); border-radius: 0; animation: none; }
+/* how far the extractor has read, once it has read any */
+.otk-ag-prog { display: flex; flex-direction: column; gap: 6px; margin-top: 6px; }
+.otk-ag-prog__bar { display: block; height: 4px; background: var(--otk-line-soft); }
+.otk-ag-prog__bar > span { display: block; height: 100%; background: var(--otk-ink); }
+.otk-ag-prog__txt { font-family: var(--otk-font-mono); font-size: var(--otk-size-label); color: var(--otk-muted); }
 
 /* the page's ruler: where this setting goes, and the control that moves it —
    click a place or drag the mark; a place it may not take is a dash */
@@ -2600,6 +2706,20 @@ button.otk-toolruler__cell:hover .otk-toolruler__mark { border-color: var(--otk-
 .otk-tile__remove { opacity: 0; transition: opacity 0.12s; }
 .otk-tile__pic:hover > .otk-tile__remove, .otk-tile__remove:focus-visible { opacity: 1; }
 @media (hover: none) { .otk-pics__remove, .otk-tile__remove { opacity: 1; } }
+/* the library's arrows and crosses, an illustration's (`.otk-plate__step`,
+   `.otk-plate__corner`): ink discs, a little see-through, paper icons and a
+   faint paper ring, so they hold on dark pictures and light; solid under the
+   pointer, the cross red; an arrow spent at either end faded */
+.otk-tile__nav, .otk-tile__remove, .otk-pics__remove { border: 0; border-radius: 50%; background: oklch(0.22 0.012 80 / 0.62); box-shadow: inset 0 0 0 1px oklch(1 0 0 / 0.28); color: var(--otk-paper); cursor: pointer; }
+.otk-tile__nav { width: 34px; height: 34px; }
+.otk-tile__nav--prev { left: 10px; }
+.otk-tile__nav--next { right: 10px; }
+.otk-tile__nav:hover { background: var(--otk-ink); }
+.otk-tile__nav[aria-disabled="true"], .otk-tile__nav[aria-disabled="true"]:hover { opacity: 1; background: oklch(0.22 0.012 80 / 0.28); color: oklch(1 0 0 / 0.45); cursor: default; }
+.otk-tile__chev { display: block; width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.otk-tile__remove, .otk-pics__remove { width: 26px; height: 26px; }
+.otk-tile__remove:hover, .otk-pics__remove:hover { background: var(--otk-danger); color: var(--otk-paper); }
+.otk-tile__remove svg, .otk-pics__remove svg { display: block; width: 13px; height: 13px; }
 
 /* a linked story on the Card tab: the row itself opens its journals */
 .otk-linkrow { display: flex; align-items: baseline; gap: 10px; width: 100%; padding: 7px 0; border-bottom: var(--otk-hair) dotted var(--otk-line-soft); text-align: left; }
@@ -2867,7 +2987,7 @@ body[data-supervisor="reading"] .otk-sv__lamp { background: var(--otk-accent); a
 /* the pulls ride both edges from the first frame */
 .otk-svwrap[data-sv-drop="true"] .otk-svdrop__scroll > * { animation: otk-svdrop-rise 260ms 60ms ease-out backwards; }
 @keyframes otk-svdrop-rise { from { opacity: 0; transform: translateY(-6px); } }
-.otk-svdrop__scroll { container-type: inline-size; max-height: var(--otk-svdrop-max, calc(100dvh - 300px)); overflow-y: auto; scrollbar-gutter: stable; padding: 0 calc(var(--otk-page-pad) - var(--otk-scrollbar-w)) 0 var(--otk-page-pad); }
+.otk-svdrop__scroll { container-type: inline-size; max-height: var(--otk-svdrop-max, calc(100dvh - 300px)); overflow-y: auto; scrollbar-gutter: stable; padding: 0 calc(var(--otk-page-pad) - var(--otk-gutter, 0px)) 0 var(--otk-page-pad); }
 /* the foot's air lives on the content, so the sheet can close to nothing */
 .otk-svdrop__scroll > .otk-sv { padding-bottom: 30px; }
 /* as tall as what it holds, and at most down to the composer, leaving below
@@ -2899,23 +3019,42 @@ body[data-supervisor="reading"] .otk-sv__lamp { background: var(--otk-accent); a
 
 /* -- the roles as slim underlined tabs, like Premise · Messages · Scenes ·
       Cast. Each names its role, its model and the model's provider; the band
-      and the rules above and below set them apart from the lists they switch. -- */
-.otk-panel__body--models > .otk-inuse { grid-column: 1 / -1; display: flex; align-items: flex-end; gap: 34px; padding: 0 26px; overflow-x: auto; scrollbar-width: none; background: var(--otk-band); border-top: var(--otk-hair) solid var(--otk-line); border-bottom: var(--otk-hair) solid var(--otk-line); }
+      and the rules above and below set them apart from the lists they switch.
+      The roles scroll sideways where they outrun the band (`__roles`),
+      Settings standing fixed at its right, the roles passing under its edge. -- */
+.otk-panel__body--models > .otk-inuse { grid-column: 1 / -1; display: flex; align-items: flex-end; gap: 34px; padding: 0 26px; background: var(--otk-band); border-top: var(--otk-hair) solid var(--otk-line); border-bottom: var(--otk-hair) solid var(--otk-line); }
+.otk-inuse__roles { flex: 1 1 auto; min-width: 0; display: flex; align-items: flex-end; gap: 34px; overflow-x: auto; scrollbar-width: none; }
+.otk-inuse__roles::-webkit-scrollbar { display: none; }
 .otk-inuse__role { display: flex; align-items: baseline; gap: 9px; flex: none; padding: 11px 0 10px; margin-bottom: -1px; white-space: nowrap; border-bottom: var(--otk-mark) solid transparent; text-align: left; }
 .otk-inuse__role[aria-pressed="true"] { border-bottom-color: var(--otk-accent); }
 .otk-inuse__who { font-family: var(--otk-font-display); font-size: 16px; font-weight: 600; letter-spacing: -0.01em; text-transform: capitalize; color: var(--otk-muted); }
-.otk-inuse__model { font-family: var(--otk-font-mono); font-size: var(--otk-size-mono-sm); color: var(--otk-faint); }
+/* a model's name held to a length, the whole of it in the tab's tooltip */
+.otk-inuse__model { max-width: 20ch; overflow: hidden; text-overflow: ellipsis; font-family: var(--otk-font-mono); font-size: var(--otk-size-mono-sm); color: var(--otk-faint); }
 .otk-inuse__prov { font-family: var(--otk-font-mono); font-size: var(--otk-size-small); color: var(--otk-faint); }
 .otk-inuse__role[aria-pressed="true"] .otk-inuse__who, .otk-inuse__role:hover .otk-inuse__who { color: var(--otk-ink); }
 .otk-inuse__role[aria-pressed="true"] .otk-inuse__model { color: var(--otk-muted); }
-.otk-inuse__role--settings { margin-left: auto; }
+.otk-inuse__role--settings { flex: none; }
 
 /* -- providers: a list that can run to dozens -- */
 .otk-provs { background: var(--otk-band); }
+/* providers in their groups — local, drawing, generic, cloud — each named
+   up a spine beside its rows, in its middle, its short form where the whole
+   word is longer than its rows (`models.fitGroupName`, which reads the rows'
+   own height); the name stays in view while a long group scrolls. One rule
+   under every group, the last too, across its spine and its rows: its last
+   row draws none of its own */
+.otk-pgrp { display: grid; grid-template-columns: 26px minmax(0, 1fr); border-bottom: var(--otk-hair) solid var(--otk-line); }
+.otk-pgrp__rows > .otk-prov:last-child { border-bottom: 0; }
+.otk-pgrp__spine { display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 12px 0; border-right: var(--otk-hair) solid var(--otk-line-soft); }
+.otk-pgrp__name { position: sticky; top: 12px; writing-mode: vertical-rl; rotate: 180deg; font-family: var(--otk-font-mono); font-size: var(--otk-size-label); letter-spacing: var(--otk-track-label); text-transform: uppercase; color: var(--otk-muted); }
+.otk-pgrp__rows { min-width: 0; align-self: start; }
+.otk-pgrp__rows .otk-prov { padding-left: 12px; }
 .otk-prov { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 52px; padding: 6px 18px; border-left: var(--otk-mark) solid transparent; border-bottom: var(--otk-hair) solid var(--otk-line-soft); text-align: left; }
 .otk-prov[aria-selected="true"] { border-left-color: var(--otk-accent); background: var(--otk-paper); }
 .otk-prov__text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
-.otk-prov__name { font-family: var(--otk-font-display); font-size: 15px; font-weight: 700; color: var(--otk-ink); }
+/* a name on one line: what wraps past it hidden, so a long one shows its
+   first whole words where the column is narrower */
+.otk-prov__name { max-height: 1lh; overflow: hidden; font-family: var(--otk-font-display); font-size: 15px; font-weight: 700; color: var(--otk-ink); }
 .otk-prov__sub { font-family: var(--otk-font-mono); font-size: var(--otk-size-label); color: var(--otk-faint); }
 .otk-prov__count { order: 2; min-width: 20px; text-align: right; font-family: var(--otk-font-mono); font-size: var(--otk-size-small); color: var(--otk-faint); font-variant-numeric: tabular-nums; }
 .otk-dot--load { background: var(--otk-accent); animation: otk-blink 1.1s steps(1, end) infinite; }
@@ -2940,7 +3079,7 @@ body[data-supervisor="reading"] .otk-sv__lamp { background: var(--otk-accent); a
 .otk-panel__body--models[data-kind="settings"] > .otk-models,
 .otk-panel__body--models[data-kind="settings"] .otk-prov__count { display: none; }
 .otk-panel__body--models[data-kind="settings"] > [data-settings]:not([hidden]) { display: flex; grid-column: 2 / -1; position: static; padding: 0; }
-.otk-psets { flex: 1 1 auto; min-height: 0; overflow-y: auto; scrollbar-gutter: stable; padding: 6px 30px 40vh; scroll-behavior: smooth; }
+.otk-psets { flex: 1 1 auto; min-height: 0; overflow-y: auto; scrollbar-gutter: stable; padding: 6px 30px 30px; scroll-behavior: smooth; }
 .otk-psets .otk-pset { display: flex; flex-direction: column; max-width: 600px; padding: 26px 0 6px; }
 .otk-psets .otk-pset__head { display: flex; align-items: baseline; gap: 12px; padding-bottom: 10px; border-bottom: var(--otk-hair) solid var(--otk-ink); }
 .otk-psets .otk-pset__name { font-family: var(--otk-font-display); font-size: 18px; font-weight: 700; color: var(--otk-ink); }
@@ -2967,7 +3106,7 @@ body[data-supervisor="reading"] .otk-sv__lamp { background: var(--otk-accent); a
   .otk-panel__body--models > .otk-detail { display: none; }
   .otk-panel__body--models[data-detail-open] > .otk-detail:not([hidden]) { display: flex; position: absolute; inset: 0; z-index: 3; background: var(--otk-paper); overflow-y: auto; }
   .otk-detail__back { display: inline-flex; min-height: 44px; align-items: center; }
-  .otk-panel__body--models > .otk-inuse { gap: 24px; overflow: hidden; }
+  .otk-panel__body--models > .otk-inuse, .otk-inuse__roles { gap: 24px; }
   .otk-inuse__role { display: grid; grid-template-columns: max-content minmax(0, max-content); grid-auto-flow: column; grid-auto-columns: max-content; column-gap: 9px; align-items: baseline; flex: 0 1 auto; min-width: auto; }
   .otk-inuse__model { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
   .otk-inuse__prov { display: none; }
@@ -2977,10 +3116,8 @@ body[data-supervisor="reading"] .otk-sv__lamp { background: var(--otk-accent); a
 @media (max-width: 720px), (pointer: coarse) and (max-height: 540px) {
   .otk-panel__body--models { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto minmax(0, 1fr); }
   .otk-inuse__model { display: none; }
-  /* the roles' words alone scroll sideways, as the tabs do, where they outrun
-     the screen: Settings is the last */
-  .otk-panel__body--models > .otk-inuse { overflow-x: auto; }
-  .otk-panel__body--models > .otk-inuse::-webkit-scrollbar { display: none; }
+  /* the roles' words alone, scrolling sideways as the tabs do where they
+     outrun the screen; Settings stays where it stands (`.otk-inuse__roles`) */
   /* a model's tags go on a line of their own under its name, which keeps its
      line with the figures and shortens only where it is long */
   .otk-panel__body--models .otk-row__title { min-width: 0; }
@@ -2992,7 +3129,7 @@ body[data-supervisor="reading"] .otk-sv__lamp { background: var(--otk-accent); a
   .otk-panel__body--models:not([data-page="models"]) > .otk-models:not([data-searching="true"]) { display: none; }
   .otk-panel__body--models[data-kind="settings"] > .otk-provs { display: none; }
   .otk-panel__body--models[data-kind="settings"] > [data-settings]:not([hidden]) { grid-column: 1; }
-  .otk-psets { padding: 4px 16px 40vh; }
+  .otk-psets { padding: 4px 16px 30px; }
   .otk-psets .otk-pset__row { grid-template-columns: 70px minmax(0, 1fr); gap: 10px; }
 }
 
@@ -3024,6 +3161,166 @@ body[data-supervisor="reading"] .otk-sv__lamp { background: var(--otk-accent); a
 .otk-panel__foot--error::before, .otk-docket__foot--error::before, .otk-sheet__foot--error::before { inset: 0; }
 .otk-dialog__foot--error::before { inset: 0 -28px -14px; }
 .otk-dialog__foot--error .otk-dialog__escape { display: none; }
+
+/* =============================================================================
+   THE BOOK — the story held, read as a book over the whole window
+   (`screens/book.js`): two pages side by side, one on a narrow window. Pages
+   are laid out at one logical size (--pw × --ph) and the book scaled to fit
+   (--s), so a page holds the same words at any window size. Its colours are
+   the app's tokens, in the book's own dark or light (`data-theme` on it).
+   ========================================================================== */
+/* the way in, in the contents: paper, the words in the prose italic, a strip
+   of page edges at its right end, as a closed book seen from the side */
+.otk-bookbtn:not([hidden]) { flex: none; display: flex; align-items: center; height: 36px; margin: 0 30px 12px; box-sizing: border-box; padding: 0; border: var(--otk-hair) solid var(--otk-line); background: color-mix(in oklch, var(--otk-paper) 45%, transparent); color: var(--otk-ink); transition: background 0.2s; }
+.otk-bookbtn:hover { background: var(--otk-paper); }
+.otk-bookbtn__t { flex: 1; text-align: center; font-family: var(--otk-font-prose); font-size: 15px; font-style: italic; white-space: nowrap; }
+.otk-bookbtn__edge { align-self: stretch; width: 12px; border-left: var(--otk-hair) solid var(--otk-line); background: repeating-linear-gradient(90deg, transparent 0 2px, var(--otk-line) 2px 3px); }
+
+/* the window: all of it, nothing behind it to show */
+.otk-book { --pw: 460px; --ph: 680px; position: fixed; inset: 0; width: 100vw; height: 100dvh; margin: 0; overflow: hidden; flex-direction: column; background: var(--otk-band); color: var(--otk-ink); }
+.otk-book[open] { display: flex; }
+/* light where the app is dark: the light values, as `:root` holds them, of
+   the colours the book draws with — dark ones any element takes
+   (`[data-theme="dark"]`) */
+.otk-book[data-theme="light"] {
+  color-scheme: light;
+  --otk-paper:       oklch(0.984 0.005 95);
+  --otk-well:        oklch(0.955 0.008 95);
+  --otk-band:        oklch(0.968 0.007 95);
+  --otk-ink:         oklch(0.215 0.008 120);
+  --otk-body:        oklch(0.27 0.012 90);
+  --otk-muted:       oklch(0.45 0.01 150);
+  --otk-faint:       oklch(0.68 0.008 150);
+  --otk-line:        oklch(0.865 0.006 165);
+  --otk-line-soft:   oklch(0.90 0.012 95);
+  --otk-accent:      oklch(0.55 0.13 55);
+  --otk-accent-ink:  oklch(0.51 0.125 50);
+}
+
+/* the bar: the story, two reader settings and close, all typed */
+.otk-book-bar { flex: none; display: flex; align-items: center; gap: 22px; height: 44px; padding: 0 24px; }
+.otk-book-bar__title { display: flex; align-items: baseline; gap: 14px; min-width: 0; }
+.otk-book-bar__brand { flex: none; font-family: var(--otk-font-display); font-size: 15px; font-weight: 800; letter-spacing: -0.01em; color: var(--otk-ink); }
+.otk-book-bar__story { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--otk-font-prose); font-size: var(--otk-size-note); font-style: italic; color: var(--otk-muted); }
+.otk-book-bar__verb { flex: none; display: inline-flex; align-items: center; gap: 8px; padding: 0; font-family: var(--otk-font-mono); font-size: var(--otk-size-label); letter-spacing: 0.06em; text-transform: uppercase; text-decoration: none; color: var(--otk-faint); }
+.otk-book-bar__verb:hover { color: var(--otk-ink); }
+.otk-book-bar__close { color: var(--otk-muted); }
+.otk-book-bar__verb[aria-pressed="false"] { text-decoration: line-through; }
+
+/* the stage and the book */
+/* the stage runs on under the foot, so the book's shadow fades out behind it
+   instead of stopping at an edge */
+.otk-book-stage { --s: 1; margin-bottom: -44px; padding-bottom: 44px; box-sizing: border-box; flex: 1; min-height: 0; position: relative; display: flex; align-items: center; justify-content: center; overflow: hidden; touch-action: pan-y; user-select: none; -webkit-user-select: none; }
+.otk-book-book { --lt: 3px; --rt: 3px; position: relative; flex: none; width: calc(var(--pw) * 2); height: var(--ph); transform: scale(var(--s)); perspective: 2600px; }
+.otk-book[data-mode="single"] .otk-book-book { width: var(--pw); }
+/* the fore-edges: the pages read on the left, those to come on the right, as
+   thin stacks that trade thickness as you go */
+.otk-book-book::before, .otk-book-book::after { content: ""; position: absolute; z-index: -1; top: 3px; bottom: 3px; background: repeating-linear-gradient(90deg, var(--otk-paper) 0 1px, var(--otk-line-soft) 1px 2px); box-shadow: 0 14px 34px -14px oklch(0.2 0.01 80 / 0.45); }
+.otk-book-book::before { right: 100%; width: var(--lt); }
+.otk-book-book::after { left: 100%; width: var(--rt); }
+
+.otk-book-page { position: absolute; top: 0; width: var(--pw); height: var(--ph); box-sizing: border-box; display: flex; flex-direction: column; padding: 40px 46px 22px; overflow: hidden; background: var(--otk-paper); box-shadow: 0 14px 34px -16px oklch(0.2 0.01 80 / 0.45); }
+.otk-book-page--l { left: 0; }
+.otk-book-page--r { left: var(--pw); }
+.otk-book[data-mode="single"] .otk-book-page--l { display: none; }
+.otk-book[data-mode="single"] .otk-book-page--r { left: 0; }
+/* the gutter: each page darkens a little toward the spine */
+.otk-book-page::after { content: ""; position: absolute; top: 0; bottom: 0; width: 42px; pointer-events: none; }
+.otk-book-page--l::after { right: 0; background: linear-gradient(to left, oklch(0.2 0.01 80 / 0.12), transparent); }
+.otk-book-page--r::after, .otk-book-leaf .otk-book-page::after { left: 0; background: linear-gradient(to right, oklch(0.2 0.01 80 / 0.12), transparent); }
+.otk-book-leaf[data-dir="prev"] .otk-book-leaf__front::after, .otk-book-leaf[data-dir="next"] .otk-book-leaf__back::after { left: auto; right: 0; background: linear-gradient(to left, oklch(0.2 0.01 80 / 0.12), transparent); }
+.otk-book[data-mode="single"] .otk-book-page::after { width: 18px; }
+.otk-book[data-mode="single"] .otk-book-leaf .otk-book-page::after { left: 0; right: auto; background: linear-gradient(to right, oklch(0.2 0.01 80 / 0.12), transparent); }
+.otk-book-spine { position: absolute; z-index: 4; top: 0; bottom: 0; left: var(--pw); width: 1px; background: oklch(0.2 0.01 80 / 0.14); pointer-events: none; }
+.otk-book[data-mode="single"] .otk-book-spine { display: none; }
+
+/* hovering a page: its outer edge shades, as a page about to be turned */
+.otk-book-page > .otk-book-edge { position: absolute; top: 0; bottom: 0; width: 34px; opacity: 0; transition: opacity 0.18s; pointer-events: none; }
+.otk-book-page--r > .otk-book-edge { right: 0; background: linear-gradient(to left, oklch(0.2 0.01 80 / 0.10), transparent); }
+.otk-book-page--l > .otk-book-edge { left: 0; background: linear-gradient(to right, oklch(0.2 0.01 80 / 0.10), transparent); }
+.otk-book-book[data-hover="next"] .otk-book-page--r > .otk-book-edge, .otk-book-book[data-hover="prev"] .otk-book-page--l > .otk-book-edge { opacity: 1; }
+.otk-book-book[data-hover] { cursor: pointer; }
+.otk-book[data-mode="single"] .otk-book-book[data-hover="prev"] .otk-book-page--r > .otk-book-edge { opacity: 1; left: 0; right: auto; background: linear-gradient(to right, oklch(0.2 0.01 80 / 0.10), transparent); }
+
+/* the turning leaf: a page with two faces, hinged at the spine */
+.otk-book-leaf { position: absolute; z-index: 3; top: 0; left: var(--pw); width: var(--pw); height: var(--ph); transform-style: preserve-3d; transform-origin: left center; }
+.otk-book-leaf[hidden] { display: none; }
+.otk-book-leaf[data-dir="prev"] { left: 0; transform-origin: right center; }
+.otk-book[data-mode="single"] .otk-book-leaf { left: 0; transform-origin: left center; }
+.otk-book-leaf > .otk-book-page { left: 0; backface-visibility: hidden; -webkit-backface-visibility: hidden; box-shadow: none; }
+.otk-book-leaf__back { transform: rotateY(180deg); }
+.otk-book-leaf > .otk-book-page > .otk-book-shade { position: absolute; inset: 0; pointer-events: none; }
+.otk-book-leaf__front > .otk-book-shade { opacity: var(--fs, 0); background: linear-gradient(to right, oklch(0.2 0.01 80 / 0.5), oklch(0.2 0.01 80 / 0.08) 70%); }
+.otk-book-leaf[data-dir="prev"] .otk-book-leaf__front > .otk-book-shade { background: linear-gradient(to left, oklch(0.2 0.01 80 / 0.5), oklch(0.2 0.01 80 / 0.08) 70%); }
+.otk-book-leaf__back > .otk-book-shade { opacity: var(--bs, 0); background: linear-gradient(to left, oklch(1 0 0 / 0.0), oklch(0.2 0.01 80 / 0.35)); }
+/* the page being uncovered sits in the leaf's shadow near the spine */
+.otk-book-page > .otk-book-under { position: absolute; inset: 0; pointer-events: none; opacity: var(--us, 0); }
+.otk-book-page--r > .otk-book-under { background: linear-gradient(to right, oklch(0.2 0.01 80 / 0.4), transparent 55%); }
+.otk-book-page--l > .otk-book-under { background: linear-gradient(to left, oklch(0.2 0.01 80 / 0.4), transparent 55%); }
+/* the back of a single page: blank, the words showing faintly through */
+.otk-book-leaf__back.is-blank > .otk-book-body, .otk-book-leaf__back.is-blank > .otk-book-head, .otk-book-leaf__back.is-blank > .otk-book-folio { opacity: 0.07; transform: scaleX(-1); }
+
+/* a page's parts */
+.otk-book-head { flex: none; height: 16px; text-align: center; font-family: var(--otk-font-mono); font-size: var(--otk-size-label); letter-spacing: 0.12em; text-transform: uppercase; color: var(--otk-faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.otk-book-body { flex: 1; min-height: 0; overflow: hidden; margin-top: 20px; font-family: var(--otk-font-prose); font-size: 17px; line-height: 1.5; color: var(--otk-ink); text-align: justify; hyphens: auto; -webkit-hyphens: auto; font-variant-numeric: oldstyle-nums; }
+.otk-book-body p { margin: 0; text-indent: 1.4em; }
+/* a book is set in one ink: speech is marked by its quotes, not the app's voice colour */
+.otk-book-body :is(.otk-quote, .otk-prose--dialogue) { color: inherit; }
+.otk-book-body p.otk-book-cont, .otk-book-body .otk-book-ch + p, .otk-book-body .otk-book-fig + p, .otk-book-body .otk-book-you + p { text-indent: 0; }
+.otk-book-folio { flex: none; height: 16px; margin-top: 12px; font-family: var(--otk-font-mono); font-size: var(--otk-size-label); letter-spacing: 0.06em; color: var(--otk-faint); font-variant-numeric: tabular-nums; }
+.otk-book-page--l .otk-book-folio, .otk-book-leaf[data-dir="next"] .otk-book-leaf__back .otk-book-folio, .otk-book-leaf[data-dir="prev"] .otk-book-leaf__front .otk-book-folio { text-align: left; }
+.otk-book-page--r .otk-book-folio, .otk-book-leaf[data-dir="next"] .otk-book-leaf__front .otk-book-folio, .otk-book-leaf[data-dir="prev"] .otk-book-leaf__back .otk-book-folio { text-align: right; }
+.otk-book[data-mode="single"] .otk-book-folio { text-align: center !important; }
+
+/* a chapter opens a page, sunk a third of the way down, with a drop cap */
+.otk-book-ch { padding-top: 96px; margin-bottom: 34px; text-align: center; }
+.otk-book-ch__num { font-family: var(--otk-font-mono); font-size: var(--otk-size-label); letter-spacing: 0.14em; text-transform: uppercase; color: var(--otk-accent-ink); }
+.otk-book-ch__title { margin: 12px 0 0; font-family: var(--otk-font-prose); font-size: 29px; font-weight: 500; line-height: 1.2; letter-spacing: -0.005em; color: var(--otk-ink); text-wrap: balance; }
+.otk-book-ch + p::first-letter { float: left; margin: 5px 8px 0 0; font-size: 3.4em; line-height: 0.78; font-weight: 500; color: var(--otk-accent-ink); }
+/* your turns: set off, italic, a small diamond as in the transcript */
+.otk-book-body p.otk-book-you { position: relative; margin: 14px 0; padding-left: 1.4em; text-indent: 0; text-align: left; font-style: italic; color: var(--otk-muted); hyphens: manual; }
+.otk-book-you::before { content: "\25C6"; position: absolute; left: 0; top: 0.45em; font-size: 0.6em; font-style: normal; color: var(--otk-accent); }
+.otk-book-ch + p.otk-book-you::first-letter { float: none; margin: 0; font-size: 1em; line-height: inherit; font-weight: inherit; color: inherit; }
+/* an illustration: the plate's picture, its caption in the prose voice */
+.otk-book-fig { margin: 16px 0 18px; }
+.otk-book-fig img { display: block; width: 100%; aspect-ratio: 16 / 9; object-fit: cover; border: var(--otk-hair) solid var(--otk-line-soft); }
+.otk-book-fig[data-shape="square"] img { aspect-ratio: 1; }
+.otk-book-fig[data-shape="portrait"] img { aspect-ratio: 3 / 4; }
+.otk-book-fig figcaption { margin-top: 8px; text-align: center; font-family: var(--otk-font-prose); font-size: var(--otk-size-aside); font-style: italic; color: var(--otk-muted); }
+
+/* the title page, the endpapers and the last page */
+.otk-book-page.is-end { background: var(--otk-well); }
+.otk-book-page.is-end > * { display: none; }
+.otk-book-title { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; text-align: center; }
+.otk-book-title__name { font-family: var(--otk-font-prose); font-size: 36px; font-weight: 500; line-height: 1.15; color: var(--otk-ink); text-wrap: balance; }
+.otk-book-title__with { font-family: var(--otk-font-prose); font-size: var(--otk-size-read); font-style: italic; color: var(--otk-muted); }
+.otk-book-title__rule { width: 36px; height: 1px; margin: 10px 0; background: var(--otk-accent); }
+.otk-book-title__imprint { font-family: var(--otk-font-mono); font-size: var(--otk-size-label); letter-spacing: 0.14em; text-transform: uppercase; color: var(--otk-faint); }
+.otk-book-fin { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; text-align: center; }
+.otk-book-fin__mark { width: 36px; height: 1px; margin-bottom: 4px; background: var(--otk-accent); }
+.otk-book-fin__text { font-family: var(--otk-font-prose); font-size: var(--otk-size-read); font-style: italic; color: var(--otk-muted); }
+
+/* the foot: where you are, a rail to jump anywhere (ticks are chapters), the count */
+.otk-book-foot { position: relative; z-index: 5; flex: none; display: grid; grid-template-columns: minmax(0, 1fr) minmax(160px, 520px) minmax(0, 1fr); align-items: center; gap: 22px; height: 44px; padding: 0 24px; }
+.otk-book-foot__where { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: right; font-family: var(--otk-font-prose); font-size: var(--otk-size-aside); font-style: italic; color: var(--otk-muted); }
+.otk-book-foot__count { font-family: var(--otk-font-mono); font-size: var(--otk-size-label); letter-spacing: 0.06em; color: var(--otk-faint); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.otk-book-rail { position: relative; height: 28px; cursor: pointer; touch-action: none; outline: none; }
+.otk-book-rail__line { position: absolute; left: 0; right: 0; top: 50%; height: 1px; background: var(--otk-line); }
+.otk-book-rail__tick { position: absolute; top: 50%; width: 1px; height: 9px; translate: -50% -50%; background: var(--otk-muted); }
+.otk-book-rail__thumb { position: absolute; top: 50%; height: 3px; translate: 0 -50%; background: var(--otk-ink); transition: left 0.25s; }
+.otk-book-rail:hover .otk-book-rail__line { background: var(--otk-muted); }
+.otk-book-rail:focus-visible { outline: var(--otk-hair) dotted var(--otk-line); outline-offset: 2px; }
+
+.otk-book-measure { position: absolute; left: -9999px; top: 0; visibility: hidden; pointer-events: none; }
+.otk-book-measure .otk-book-page { position: relative; left: 0; }
+
+/* a phone: one page, a slimmer bar and foot */
+@media (max-width: 760px) {
+  .otk-book-bar { gap: 16px; padding: 0 16px; height: 46px; }
+  .otk-book-bar__brand { display: none; }
+  .otk-book-foot { grid-template-columns: minmax(0, 1fr) auto; gap: 14px; height: 48px; padding: 0 16px; }
+  .otk-book-foot__where { display: none; }
+}
 
 /* =============================================================================
    RESPONSIVE — the shell folds before the page does

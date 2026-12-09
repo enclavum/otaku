@@ -18,17 +18,28 @@
    too, the backend's sentence saying why in its well — each until the
    page draws the plate again.
 
+   A plate takes the shape its pictures are drawn in — wide, square or
+   tall, the same width each (`data-shape`) — and keeps it: a message's
+   pictures share one. The composer's picture button draws in the shape its
+   frame shows: the story's own, else the one its newest reply's pictures
+   keep, the other two then out of reach in its picker; holding it,
+   right-click or ArrowUp raises the picker, and a shape picked there is
+   the story's from then on. While a picture is being made, nothing that
+   would disturb it is in reach: the picture button, Send, every plate's
+   redraw and retry, and the last exchange's Regen, Undo and Revert where
+   the picture is of its reply.
+
    The transcript draws a plate with its reply (`makeReplyPlate`) and says
    how the flow changes with a reader's place kept (`whenPlatesChange`);
    this file follows the illustrator — from the composer's picture button,
    a plate's redraw, and the heartbeat, which finds one started elsewhere
    (`noteIllustrator`) — and draws a plate again from its message once its
    work is over. The plate's sentences are the backend's; its words — the
-   verbs, the well's labels — are the page's. */
+   verbs, the well's labels, the picker's — are the page's. */
 
 import { api } from "../api/index.js";
 import { askConfirm } from "../kit/browser.js";
-import { $, $$, LINE_STROKE, element, span, svgElement } from "../kit/dom.js";
+import { $, $$, LINE_STROKE, element, setShut, span, svgElement } from "../kit/dom.js";
 import { openPicture } from "../kit/pictures.js";
 import { complain, settle, tell } from "../kit/status.js";
 import * as held from "./held.js";
@@ -64,6 +75,22 @@ const _PLAYED_ONLY = ":scope > .otk-error, :scope > .otk-verbose, :scope > .otk-
 const _TILT = { least: 0.5, most: 1.7 };
 const _OUT = { least: 3, most: 9 };
 const _PRINT_MARGIN = 4;
+// A shape by the backend's word (`DrawingAspect`), as the page names it —
+// on a plate, the picture button and its picker.
+const _SHAPES = { landscape: "wide", square: "square", portrait: "tall" };
+const _ASPECTS = { wide: "landscape", square: "square", tall: "portrait" };
+// The picture button's frame and hill for each shape: x, y, width, height,
+// and the hill's path, in its 24-wide box.
+const _FRAMES = {
+  wide: [2, 4.5, 20, 15, "m2 15.9 5.2-5.2 3 3 2-2 9.8 4.8"],
+  square: [3.35, 3.35, 17.3, 17.3, "m3.35 15 4.5-4.5 3 3 2-2 7 7"],
+  tall: [4.5, 2, 15, 20, "m4.5 14.16 3.9-3.9 3 3 2-2 6.1 6.1"],
+};
+// How long the picture button is held before its picker rises.
+const _HOLD_MS = 400;
+// A click after a hold let go on the button itself is the hold's end, not
+// a click: it is not taken for one this long.
+const _HELD_CLICK_MS = 300;
 // Every plate's prints laid again whenever its picture changes size.
 const _resized = new ResizeObserver((seen) => {
   for (const each of seen) {
@@ -89,6 +116,11 @@ let following = null;
 // The heartbeat said the illustrator runs, and the story held had nothing
 // at work: not followed again until the heartbeat says it stopped.
 let isElsewhere = false;
+// The story held's own shape, as its illustrator setting last read
+// (`showStoryAspect`): a picture of a message with none yet is drawn in it.
+let storyAspect = "landscape";
+// Why the picture button cannot picture the story now — "" where it can.
+let waitingFor = "";
 
 /** How the transcript changes the flow with the reader's place kept. */
 export function whenPlatesChange(change) {
@@ -103,17 +135,32 @@ export function makeReplyPlate(turn) {
   if (!versions.length) return null;
   const plate = makePlate(turn.id);
   const shown = versions.findIndex((each) => each.selected);
-  piles.set(plate, { versions, at: shown < 0 ? versions.length - 1 : shown, isMaking: false, failure: "" });
+  piles.set(plate, {
+    versions,
+    at: shown < 0 ? versions.length - 1 : shown,
+    isMaking: false,
+    failure: "",
+    aspect: versions[0].aspect,
+  });
   render(plate);
   return plate;
 }
 
 /** The plate of a /draw line just played, its picture being made: set
-    under the line at once, drawing — the drawing its turn asked for is
-    followed once that turn is over (`followDrawing`). */
+    under the line at once, drawing, in the story's own shape, as the line
+    is drawn — the drawing its turn asked for is followed once that turn is
+    over (`followDrawing`). */
 export function makeDrawingPlate(messageId) {
   const plate = makePlate(messageId);
-  piles.set(plate, { versions: [], at: 0, isMaking: true, failure: "", isCancelled: false, caption: "" });
+  piles.set(plate, {
+    versions: [],
+    at: 0,
+    isMaking: true,
+    failure: "",
+    isCancelled: false,
+    caption: "",
+    aspect: storyAspect,
+  });
   render(plate);
   $(".otk-plate__phase", plate).textContent = _DRAWING;
   return plate;
@@ -126,11 +173,29 @@ export function followDrawing() {
   if (story !== null) follow(story);
 }
 
-/** The composer's picture button and the plates' verbs, listened to. */
+/** The composer's picture button, its picker and the plates' verbs,
+    listened to. */
 export function wire() {
-  for (const button of $$("[data-illustrate]")) button.addEventListener("click", illustrate);
+  for (const pick of $$("[data-ill-pick]")) wirePicker(pick);
   transcript.addEventListener("click", onPlate);
   transcript.addEventListener("keydown", onPlateKey);
+}
+
+/** The story held's own shape, its illustrator setting's (`aspect`), as
+    the facts read it: the picture button drawn in it again. */
+export function showStoryAspect(aspect, issue = "") {
+  /* The story's shape, and why the picture button cannot picture the
+     story now where it waits for a reply ("" where it can): out of reach
+     then, its shapes still raised to pick the story's. */
+  storyAspect = aspect;
+  waitingFor = issue;
+  for (const pick of $$("[data-ill-pick]")) closePicker(pick);
+  paintPickers();
+}
+
+/** Whether a picture is being made: nothing is sent meanwhile. */
+export function isIllustrating() {
+  return following !== null;
 }
 
 /** What the heartbeat says of the illustrator: at work, the story held is
@@ -351,7 +416,6 @@ function render(plate) {
   if (ended) {
     verb.textContent = _ENDED_VERBS[ended];
     verb.dataset.plateVerb = "retry";
-    verb.disabled = false;
   } else if (verb.textContent !== _STOPPING) {
     verb.textContent = "stop";
     verb.dataset.plateVerb = "stop";
@@ -375,6 +439,24 @@ function render(plate) {
   $(".otk-plate__of", plate).textContent = String(size);
   $("[data-plate-step='-1']", plate).disabled = pile.at <= 0;
   $("[data-plate-step='1']", plate).disabled = pile.at >= size - 1;
+  plate.dataset.shape = _SHAPES[aspectOf(pile)] ?? "wide";
+  paintVerbs(plate);
+  // what the newest reply's pictures keep may have changed
+  paintPickers();
+}
+
+/** The shape of a pile: its pictures', else the one being made. */
+const aspectOf = (pile) => pile.versions[0]?.aspect ?? pile.aspect ?? "landscape";
+
+function paintVerbs(plate) {
+  /* While a picture is being made, the verbs that would ask for another
+     are out of reach on every plate — redraw, the box's redraw, and the
+     verb of one stopped or failed; stop stays. */
+  const isBusy = isIllustrating();
+  $("[data-plate-verb='redraw']", plate).disabled = isBusy;
+  $("[data-plate-verb='redraw-from']", plate).disabled = isBusy;
+  const verb = $(".otk-plate__verb--stop", plate);
+  if (verb.dataset.plateVerb === "retry") verb.disabled = isBusy;
 }
 
 function corner(modifier, name, label, glyph) {
@@ -513,16 +595,22 @@ function onPlateKey(event) {
 }
 
 function openPile(plate) {
-  // the pile on the desk: its stored pictures, stepped the same way;
-  // one being made, or turned over, has nothing to enlarge
+  // the pile on the desk: its stored pictures, stepped the same way, in a
+  // frame of the plate's own ratio each fills as it fills the plate; one
+  // being made, or turned over, has nothing to enlarge
   if (plate.dataset.drawing === "true" || plate.dataset.prompting === "true") return;
   const pile = piles.get(plate);
   const versions = pile.versions;
   if (!versions.length) return;
+  const pic = $(".otk-plate__pic", plate);
   openPicture(
     versions.map((each) => each.picture),
     Math.min(pile.at, versions.length - 1),
-    { titles: versions.map((each) => each.caption), onShow: (at) => step(plate, at) },
+    {
+      titles: versions.map((each) => each.caption),
+      onShow: (at) => step(plate, at),
+      ratio: [pic.offsetWidth, pic.offsetHeight],
+    },
   );
 }
 
@@ -554,14 +642,14 @@ function splitPrompts(typed) {
 async function redrawPlate(
   story,
   messageId,
-  { isMaking = false, failure = "", isCancelled = false, caption = "" } = {},
+  { isMaking = false, failure = "", isCancelled = false, caption = "", aspect = "landscape" } = {},
 ) {
   /* The plate of `messageId` drawn again from its message as the store
      holds it — a picture being made added on top where `isMaking`, its
      `caption` once written, or one that could not be, `failure` saying
-     why, or one stopped, where `isCancelled` — gone where nothing is left
-     to show, and nothing done where the story held is no longer
-     `story`. */
+     why, or one stopped, where `isCancelled`, in its pictures' shape, else
+     `aspect` — gone where nothing is left to show, and nothing done where
+     the story held is no longer `story`. */
   const message = await api.stories.messages.get(story, messageId);
   if (message.refused || held.story() !== story || isOneText()) return;
   // the turn the picture is of: a reply, or a /draw line
@@ -571,12 +659,13 @@ async function redrawPlate(
   const versions = message.illustrations ?? [];
   if (!versions.length && !isMaking) {
     if (old) reflow(() => old.remove(), { shrinking: true });
+    paintPickers(); // a shape its pictures kept is theirs no more
     return;
   }
   const plate = makePlate(messageId);
   const selected = versions.findIndex((each) => each.selected);
   const at = isMaking ? versions.length : selected < 0 ? versions.length - 1 : selected;
-  piles.set(plate, { versions, at, isMaking, failure, isCancelled, caption });
+  piles.set(plate, { versions, at, isMaking, failure, isCancelled, caption, aspect });
   render(plate);
   if (old) reflow(() => old.replaceWith(plate), { shrinking: true });
   /* Right after the turn's words, as a stored turn draws it: ahead of what
@@ -613,7 +702,12 @@ async function ask(now) {
     now.quiet = false;
     if (now.messageId !== work.message_id) {
       now.messageId = work.message_id;
-      await redrawPlate(now.story, work.message_id, { isMaking: true, caption: work.caption });
+      markBusy(true); // what it pictures known: the last exchange's verbs, where it is its reply
+      await redrawPlate(now.story, work.message_id, {
+        isMaking: true,
+        caption: work.caption,
+        aspect: work.aspect,
+      });
     }
     showMaking(now, work);
     now.timer = setTimeout(() => ask(now), _FOLLOW_MS);
@@ -631,6 +725,7 @@ async function ask(now) {
     failure,
     isCancelled,
     caption: work.caption,
+    aspect: work.aspect,
   });
   if (!now.quiet && work.report) tell(work.report, isFailed ? "otk-error" : "");
 }
@@ -667,9 +762,160 @@ function showMaking(now, work) {
 function end(now) {
   if (following === now) following = null;
   clearTimeout(now.timer);
-  markBusy(false);
+  // in reach again — but while a newer picture is followed
+  markBusy(following !== null);
 }
 
 function markBusy(isBusy) {
-  for (const button of $$("[data-illustrate]")) button.setAttribute("aria-busy", String(isBusy));
+  /* What would disturb a picture being made, out of reach while it is —
+     the picture button, Send, every plate's verbs that ask for another,
+     and the last exchange's Regen, Undo and Revert where the picture is
+     of its reply, or not known yet — and in reach again once it is over. */
+  for (const button of $$("[data-illustrate]")) {
+    button.setAttribute("aria-busy", String(isBusy));
+    setShut(button, "illustrating", isBusy);
+  }
+  for (const pick of $$("[data-ill-pick]")) closePicker(pick);
+  for (const send of $$("[data-send]")) setShut(send, "illustrating", isBusy);
+  const pictured = following?.messageId;
+  const newest = $$("[data-message]", transcript).at(-1)?.dataset.message;
+  const isOfLast = isBusy && (pictured == null || String(pictured) === newest);
+  for (const verb of $$("[data-turn], [data-revert]")) setShut(verb, "illustrating", isOfLast);
+  for (const plate of $$(".otk-plate", transcript)) if (piles.has(plate)) paintVerbs(plate);
+}
+
+// ---------- the picture button ----------
+
+function lockedAspect() {
+  /* The shape the newest message's pictures keep, where it is a reply — a
+     message's pictures share one — or null where it has none: a picture of
+     it is drawn in that shape, the story's own aside. */
+  const newest = $$("[data-message]", transcript).at(-1);
+  if (!newest?.classList.contains("otk-reply")) return null;
+  const plate = $(`.otk-plate[data-plate="${newest.dataset.message}"]`, transcript);
+  const pile = plate && piles.get(plate);
+  return pile?.versions.length ? aspectOf(pile) : null;
+}
+
+/** The picture button in the shape it will draw — the newest reply's
+    pictures', else the story's — and its picker, that one pressed and,
+    where the pictures hold one, the other two out of reach: drawn again
+    whenever a plate is, or the transcript. */
+export function paintPickers() {
+  const lock = lockedAspect();
+  const shape = _SHAPES[lock ?? storyAspect] ?? "wide";
+  const locked = lock && _SHAPES[lock];
+  for (const pick of $$("[data-ill-pick]")) {
+    pick.dataset.shape = shape;
+    const button = $("[data-illustrate]", pick);
+    const [x, y, width, height, hill] = _FRAMES[shape];
+    const frame = $("rect", button);
+    for (const [name, value] of Object.entries({ x, y, width, height })) frame.setAttribute(name, value);
+    $("path", button).setAttribute("d", hill);
+    const title = waitingFor
+      ? `${waitingFor}\nHold to choose the shape.`
+      : `Illustrate the scene, ${shape} · ${locked ? `this scene’s pictures are ${locked}` : "hold to choose the shape"}`;
+    button.title = title;
+    button.setAttribute("aria-label", title);
+    button.setAttribute("aria-disabled", String(Boolean(waitingFor)));
+    for (const option of $$("[data-ill-shape]", pick)) {
+      const named = option.dataset.illShape;
+      option.setAttribute("aria-pressed", String(named === shape));
+      option.disabled = Boolean(locked) && named !== locked;
+      option.title = option.disabled ? `This scene’s pictures are ${locked}` : `Draw ${named}`;
+      option.setAttribute("aria-label", option.title);
+    }
+  }
+}
+
+function wirePicker(pick) {
+  /* A click draws in the shape shown. Holding the button (mouse or
+     finger), right-click or ArrowUp raises the shapes; sliding onto one
+     and letting go, or clicking it, draws in it. While they are up, the
+     button only puts them away; so do Esc and a click anywhere else. */
+  const button = $("[data-illustrate]", pick);
+  let timer = 0;
+  let isHeld = false;
+  let ignoreClickUntil = 0;
+  const open = () => {
+    paintPickers();
+    pick.setAttribute("data-open", "");
+    button.setAttribute("aria-expanded", "true");
+  };
+  button.addEventListener("pointerdown", (event) => {
+    if (event.button !== 0) return;
+    isHeld = false;
+    timer = setTimeout(() => {
+      isHeld = true;
+      open();
+    }, _HOLD_MS);
+  });
+  button.addEventListener("contextmenu", (event) => {
+    event.preventDefault();
+    clearTimeout(timer);
+    open();
+  });
+  document.addEventListener("pointerup", (event) => {
+    clearTimeout(timer);
+    if (!isHeld) return;
+    isHeld = false;
+    // let go over a shape: that one; over the button itself: the click
+    // that ends the hold is not one
+    const over = document.elementFromPoint(event.clientX, event.clientY);
+    const option = over?.closest("[data-ill-shape]");
+    if (option && pick.contains(option) && !option.disabled) option.click();
+    else if (over && button.contains(over)) ignoreClickUntil = Date.now() + _HELD_CLICK_MS;
+  });
+  button.addEventListener("click", () => {
+    if (Date.now() < ignoreClickUntil) {
+      ignoreClickUntil = 0;
+      return;
+    }
+    if (pick.hasAttribute("data-open")) closePicker(pick);
+    else if (!waitingFor) illustrate();
+  });
+  button.addEventListener("keydown", (event) => {
+    if (event.key !== "ArrowUp") return;
+    event.preventDefault();
+    open();
+    $("[data-ill-shape]:not(:disabled)", pick)?.focus();
+  });
+  pick.addEventListener("click", (event) => {
+    const option = event.target.closest("[data-ill-shape]");
+    if (!option || option.disabled) return;
+    closePicker(pick);
+    pickShape(_ASPECTS[option.dataset.illShape]);
+  });
+  document.addEventListener("pointerdown", (event) => {
+    if (!pick.contains(event.target)) closePicker(pick);
+  });
+  document.addEventListener("keydown", (event) => {
+    if (event.key !== "Escape" || !pick.hasAttribute("data-open")) return;
+    closePicker(pick);
+    button.focus();
+  });
+}
+
+function closePicker(pick) {
+  pick.removeAttribute("data-open");
+  $("[data-illustrate]", pick)?.setAttribute("aria-expanded", "false");
+}
+
+async function pickShape(aspect) {
+  /* A shape picked: the story's own from then on, then a picture drawn in
+     it where the story can be pictured now — but where the newest reply's
+     pictures hold one, which is the one drawn and changes nothing of the
+     story's. */
+  const story = held.story();
+  if (story === null) return;
+  if (!lockedAspect() && aspect !== storyAspect) {
+    const saved = await api.stories.settings.update(story, "illustrator", { values: { aspect } });
+    if (saved.refused) {
+      complain(saved.notice);
+      return;
+    }
+    storyAspect = aspect;
+    paintPickers();
+  }
+  if (!waitingFor) illustrate();
 }
