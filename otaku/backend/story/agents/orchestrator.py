@@ -43,6 +43,7 @@ from otaku.backend.story.agents.illustrator import (
     build_prompt_job,
     build_redraw_job,
     build_retry_job,
+    choose_aspect,
     find_drawing_issue,
     save_illustration,
 )
@@ -50,7 +51,7 @@ from otaku.backend.story.agents.supervisor import build_supervisor_job
 from otaku.backend.story.agents.warm_up import build_warm_up_job
 from otaku.backend.story.settings.services import StorySettings, settings_of
 from otaku.context.prompt import AssembledPrompt, WireTurn, estimate_tokens
-from otaku.providers import DrawingProgress, Locality
+from otaku.providers import DrawingAspect, DrawingProgress, Locality
 from otaku.settings.state import ModelRef, ModelRole
 from otaku.store.schema import Message
 
@@ -372,12 +373,15 @@ class AgentOrchestrator:
             prioritized=True,
         )
 
-    def illustrate(self, story_id: int, message_id: int) -> AgentJobFuture | None:
+    def illustrate(
+        self, story_id: int, message_id: int, *, aspect: DrawingAspect | None = None
+    ) -> AgentJobFuture | None:
         """The reader asks for a picture of a message on the story's chain:
         the illustrator's prompt job, what to draw of the moment there, at
         once — its future; the drawing follows its structured prompt
-        (`_on_illustrator_ended`). Anything of the story's illustrator still
-        at work is stopped first. It reads the story as the story's agents
+        (`_on_illustrator_ended`), in `aspect`, else in the shape the
+        message's pictures have, else the story's (`choose_aspect`).
+        Anything of the story's illustrator still at work is stopped first. It reads the story as the story's agents
         do, from where `completion.pack_story` says. None where the message is not on
         the chain, the story's illustrator is off or its engine cannot
         draw, the turns have no model, or the play's request there does
@@ -396,7 +400,9 @@ class AgentOrchestrator:
         )
         if story_packed is None:
             return None
-        job = build_prompt_job(app, story_id, story_packed)
+        if aspect is None:
+            aspect = choose_aspect(app, story_id, message_id, settings)
+        job = build_prompt_job(app, story_id, story_packed, aspect=aspect)
         if job is None:
             return None
         self.stop_illustrator(story_id, reason="the reader asked for another picture")
@@ -439,15 +445,16 @@ class AgentOrchestrator:
         """The reader's own words drawn, now — a `/draw` line's, the picture
         attached to its row (`message_id`): no prompt job, `prompt` the
         picture in words, the story's addition after it, its negative
-        prompt, by its engine; its future. Anything of the story's
-        illustrator still at work is stopped first. None where its engine
-        cannot draw."""
+        prompt, in the story's shape — never a message's — by its engine;
+        its future. Anything of the story's illustrator still at work is
+        stopped first. None where its engine cannot draw."""
         structured_prompt = IllustratorStructuredPrompt(caption="", prompt=prompt, characters=())
         job = build_draw_job(
             self._app,
             story_id,
             message_id,
             structured_prompt,
+            aspect=settings_of(self._app, story_id).illustrator.aspect,
             on_progress=self._make_progress_hook(story_id),
         )
         if job is None:
@@ -458,10 +465,11 @@ class AgentOrchestrator:
     def retry_illustrator(self, story_id: int) -> AgentJobFuture | None:
         """The reader asks for the story's illustrator's last job this
         launch, which failed or was stopped, again, at once: a prompt job
-        asked again for its message, the story read as it stands now
-        (`illustrate`); a drawing sent again as it was asked, with a new
-        seed, with the story's drawing model as it is now
-        (`illustrator.build_retry_job`) — its future. None where that job
+        asked again for its message, the story read as it stands now, its
+        picture in the shape first asked (`illustrate`); a drawing sent again
+        as it was asked, its shape too, with a new seed, with the story's
+        drawing model as it is now (`illustrator.build_retry_job`) — its
+        future. None where that job
         neither failed nor was stopped, or cannot be asked again."""
         future = self._app._agents_runner.future(ILLUSTRATOR, story_id)
         if future is None or not future.done():
@@ -471,7 +479,7 @@ class AgentOrchestrator:
             return None
         job = future.job
         if isinstance(job, IllustratorPromptJob):
-            return self.illustrate(story_id, job.message_id)
+            return self.illustrate(story_id, job.message_id, aspect=job.aspect)
         assert isinstance(job, IllustratorDrawJob)  # the agent's two kinds of job
         again = build_retry_job(self._app, job, on_progress=self._make_progress_hook(story_id))
         if again is None:
@@ -624,6 +632,7 @@ class AgentOrchestrator:
                 job.story_id,
                 job.message_id,
                 result.structured_prompt,
+                aspect=job.aspect,
                 on_progress=self._make_progress_hook(job.story_id),
             )
             after = f"after {ILLUSTRATOR} ({job.label})"

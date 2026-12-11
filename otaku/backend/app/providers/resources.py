@@ -32,8 +32,9 @@ class ProvidersResource(Resource):
         catalogs, "cloud" the catalogs and the generic provider (whose
         url could point anywhere), a provider's name that one alone; a
         provider no section is written for has nothing to ask. `probe`
-        False asks nobody: the panel's vocabulary, and the models in use
-        as last listed. Safe from any thread — it reads the files and asks
+        False asks nobody: the panel's vocabulary, and each provider's
+        models as its last listing left them, in memory (`answered`, never
+        `asked`). Safe from any thread — it reads the files and asks
         the providers, never the store — so a picker lists each provider
         on a thread of its own. Raises NotFound for a name no provider
         answers to."""

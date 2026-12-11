@@ -23,8 +23,8 @@ handed across. A row marked `unqueued` (`web.api.request`) runs on the
 handler's own thread: its verb is `any_thread` and slow on purpose — a
 recording being written down, a card written from its pictures, its
 portrait drawn from its text, a card read from its file or fetched from
-a link, whose store steps hop onto the app's thread themselves (`App.run`) — so
-nothing waits behind it. The METHOD is the lane (`web.server`): a route
+a link, the providers asked for their models, whose store steps hop onto
+the app's thread themselves (`App.run`) — so nothing waits behind it. The METHOD is the lane (`web.server`): a route
 is a GET exactly when its call only reads, since a read is answered
 between a reply's frames and while the model is silent, and the page sends every
 read as a GET (`js/api/http.js`) — a read filed as a POST would queue

@@ -40,7 +40,7 @@
 import { api } from "../api/index.js";
 import { askConfirm } from "../kit/browser.js";
 import { $, $$, LINE_STROKE, element, setShut, span, svgElement } from "../kit/dom.js";
-import { openPicture } from "../kit/pictures.js";
+import { drawPips, openPicture } from "../kit/pictures.js";
 import { complain, settle, tell } from "../kit/status.js";
 import * as held from "./held.js";
 
@@ -66,9 +66,12 @@ const _MAKING = "Drawing the scene…";
 const _NEGATIVE = "Negative prompt:";
 // How often the illustrator at work is asked how far it is.
 const _FOLLOW_MS = 1000;
-// What a reply played this visit holds after its words, which a reload
-// does not draw: a plate goes ahead of it.
-const _PLAYED_ONLY = ":scope > .otk-error, :scope > .otk-verbose, :scope > .otk-generating__status";
+// What stands after a reply's words that a stored turn draws after its
+// plate — the question waiting (`transcript.showAsk`) — or that a reload
+// does not draw at all — what only a reply played this visit holds: a
+// plate goes ahead of it all, where a reload sets it.
+const _AFTER_PLATE =
+  ":scope > .otk-ask--live, :scope > .otk-error, :scope > .otk-verbose, :scope > .otk-generating__status";
 // How a loose print lies, from its picture's id: tilted 0.5°–1.7° either
 // way, sticking out 3–9px from under the picture, and shortened so that no
 // corner rises past the picture's top or falls past its bottom (the margin).
@@ -108,6 +111,7 @@ const piles = new WeakMap();
 // once it says (`whenPlatesChange`): `shrinking` where the change gives
 // up room.
 let reflow = (change) => change();
+let pictureEnded = () => {};
 
 // The illustrator followed: the story, the message it pictures, when the
 // page began to show it, the step its preview was last read at, and the
@@ -125,6 +129,12 @@ let waitingFor = "";
 /** How the transcript changes the flow with the reader's place kept. */
 export function whenPlatesChange(change) {
   reflow = change;
+}
+
+/** What the transcript does once a picture the reader asked for is over —
+    drawn, failed or stopped — handed the message it pictures. */
+export function whenPictureEnds(then) {
+  pictureEnded = then;
 }
 
 /** The plate a turn is drawn with — a reply, or a /draw line: its
@@ -366,7 +376,8 @@ function makePlate(messageId) {
   // the loose prints are laid under it as the pile stands (`layPrints`)
   pile.append(pic, back);
   _resized.observe(pic);
-  frame.append(edit, remove, stepButton("prev"), pile, stepButton("next"));
+  // the pips at the picture's foot, a picture's tile's (`drawPips`)
+  frame.append(edit, remove, stepButton("prev"), pile, stepButton("next"), span("otk-plate__pips"));
   const cap = element("figcaption", "otk-plate__cap");
   const count = span("otk-plate__count");
   count.append(span("otk-plate__n"), " of ", span("otk-plate__of"));
@@ -382,8 +393,8 @@ function makePlate(messageId) {
 
 function render(plate) {
   /* The plate as its pile stands: the picture shown or the one being
-     made, the prints of the others at its sides, the count and the
-     steps. */
+     made, the prints of the others at its sides, the count, the steps
+     and the pips. */
   const pile = piles.get(plate);
   const size = sizeOf(pile);
   const shown = pile.versions[pile.at] ?? null;
@@ -439,6 +450,7 @@ function render(plate) {
   $(".otk-plate__of", plate).textContent = String(size);
   $("[data-plate-step='-1']", plate).disabled = pile.at <= 0;
   $("[data-plate-step='1']", plate).disabled = pile.at >= size - 1;
+  drawPips($(".otk-plate__pips", plate), pile.at, size, "Illustration");
   plate.dataset.shape = _SHAPES[aspectOf(pile)] ?? "wide";
   paintVerbs(plate);
   // what the newest reply's pictures keep may have changed
@@ -651,7 +663,7 @@ async function redrawPlate(
      `aspect` — gone where nothing is left to show, and nothing done where
      the story held is no longer `story`. */
   const message = await api.stories.messages.get(story, messageId);
-  if (message.refused || held.story() !== story || isOneText()) return;
+  if (message.refused || held.story() !== story) return;
   // the turn the picture is of: a reply, or a /draw line
   const article = $(`[data-message="${messageId}"]`, transcript);
   if (!article) return;
@@ -668,14 +680,14 @@ async function redrawPlate(
   piles.set(plate, { versions, at, isMaking, failure, isCancelled, caption, aspect });
   render(plate);
   if (old) reflow(() => old.replaceWith(plate), { shrinking: true });
-  /* Right after the turn's words, as a stored turn draws it: ahead of what
-     only a reply played this visit holds after them — a failure, the stats
-     line, the status row it keeps the room of (`transcript.endTurn`) — so
-     the plate stands where a reload sets it. */
-  else reflow(() => article.insertBefore(plate, $(_PLAYED_ONLY, article)));
+  /* Right after the turn's words, as a stored turn draws it: ahead of the
+     question waiting and of what only a reply played this visit holds
+     after them — a failure, the stats line, the status row it keeps the
+     room of (`transcript.endTurn`) — so the plate stands where a reload
+     sets it. */
+  else reflow(() => article.insertBefore(plate, $(_AFTER_PLATE, article)));
 }
 
-const isOneText = () => transcript.dataset.transcript === "canvas";
 
 // ---------- following the illustrator ----------
 
@@ -728,6 +740,7 @@ async function ask(now) {
     aspect: work.aspect,
   });
   if (!now.quiet && work.report) tell(work.report, isFailed ? "otk-error" : "");
+  if (!now.quiet) pictureEnded(work.message_id);
 }
 
 function showMaking(now, work) {

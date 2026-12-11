@@ -891,7 +891,8 @@ _PAGE = {
         "transfer",
     },
     # All characters, and the card picker every "which card" goes through;
-    # `transfer` for the card dialog an invite and an import open.
+    # `transfer` for the card dialog an invite and an import open; `models`
+    # for the portrait's drawing model, changed in Models.
     "characters": {
         "api",
         "browser",
@@ -899,6 +900,7 @@ _PAGE = {
         "format",
         "held",
         "markdown",
+        "models",
         "pictures",
         "shell",
         "transfer",
@@ -942,7 +944,8 @@ _PAGE = {
         "transcript",
         "transfer",
     },
-    "composer": {"api", "commands", "dom", "held", "language", "status", "transcript"},
+    # `plates` for whether a picture is being made, which holds Send back.
+    "composer": {"api", "commands", "dom", "held", "language", "plates", "status", "transcript"},
     # What is said, written down into the composer.
     "dictation": {"api", "browser", "composer", "dom", "microphone", "status"},
     "app": {

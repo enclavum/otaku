@@ -264,6 +264,9 @@ def _story(app: App, record: StoryRecord) -> Story:
         completion_type=layout.completion_type(facts.can_complete_text),
         can_attach=domain_settings.can_attach(facts, layout),
         can_illustrate=domain_illustrations.can_illustrate(app, record.story.id, record.newest),
+        illustrate_issue=domain_illustrations.find_illustrate_issue(
+            app, record.story.id, record.newest
+        ),
         is_on_cloud=domain_settings.is_on_cloud(app, record.story.id, facts),
         question=Question(asked.text, asked.question, asked.options) if asked else None,
         shown_tools=record.shown_tools,

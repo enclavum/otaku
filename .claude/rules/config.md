@@ -63,10 +63,10 @@ story is held. A role asking the writing model takes no tag of its own
 in either picker. A new
 purpose is a model of the story's setting, never a role or a field of
 its own — but for the one a role keeps for every story that names none,
-the last one chosen: drawing's, which the illustrator draws with where a
-story's own (`StorySettingIllustrator.drawing_model`) is none, and a
-card's portrait where the browser has picked none in the card window's
-menu. Every choice a story makes pins it too
+the last one chosen: illustration's, which the illustrator draws with
+where a story's own (`StorySettingIllustrator.drawing_model`) is none,
+and a card's portrait where none is pinned for portraits — a role of
+its own, kept for every card. Every choice a story makes pins it too
 (`StorySetting.on_save`); the page picker's Illustrator role sets the
 story's where one is held, the role's alone where none is.
 

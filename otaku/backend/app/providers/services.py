@@ -77,12 +77,19 @@ _MODEL_PINS = {
         "Decision model unset.",
         "No decision model is set.",
     ),
-    ModelRole.DRAWING: _ModelPin(
+    ModelRole.ILLUSTRATION: _ModelPin(
         ModelKind.DRAWING,
-        "Drawing now uses {spec}.",
-        "Drawing already uses {spec}.",
-        "Drawing model unset.",
-        "No drawing model is chosen.",
+        "The illustrator now uses {spec}.",
+        "The illustrator already uses {spec}.",
+        "Illustration model unset.",
+        "No illustration model is chosen.",
+    ),
+    ModelRole.PORTRAITS: _ModelPin(
+        ModelKind.DRAWING,
+        "Card portraits are now drawn with {spec}.",
+        "Card portraits are already drawn with {spec}.",
+        "Card portraits are drawn with the illustration model.",
+        "Card portraits already use the illustration model.",
     ),
 }
 # What a model of the wrong kind is told, by the kind it is not.
@@ -186,8 +193,9 @@ def list_providers(app: App, *, scope: str = "", probe: bool = True) -> Listing:
     "local" all but the hosted catalogs, "cloud" the catalogs and the
     generic provider (whose url could point anywhere), a provider's name
     that one alone; a provider no section is written for has nothing to
-    ask. `probe` False asks nobody. Raises NotFound for a name no
-    provider answers to."""
+    ask. `probe` False asks nobody: each configured provider's models as
+    its last listing left them, in memory, where one did (`read_cached_info`).
+    Raises NotFound for a name no provider answers to."""
     registry = app._providers
     configured = frozenset(registry.list())
     catalogs = {cls.id for cls in ALL_CLIENTS.values() if cls.locality is not Locality.LOCAL}
@@ -203,7 +211,14 @@ def list_providers(app: App, *, scope: str = "", probe: bool = True) -> Listing:
     else:
         asked = everyone
     if not probe:
-        asked = set()
+        last = (registry.read_cached_info(name) for name in registry.list())
+        return Listing(
+            order=(*ALL_CLIENTS, *sorted(configured - set(ALL_CLIENTS))),
+            configured=configured,
+            asked=frozenset(),
+            rows=tuple(info for info in last if info is not None),
+            failures={},
+        )
     answers = registry.map(registry.info, [name for name in registry.list() if name in asked])
     return Listing(
         order=(*ALL_CLIENTS, *sorted(configured - set(ALL_CLIENTS))),

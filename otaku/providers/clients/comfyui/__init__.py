@@ -24,6 +24,7 @@ memory ComfyUI holds is given back on its own call (`/free`).
 from __future__ import annotations
 
 import contextlib
+import functools
 import hashlib
 import json
 import mimetypes
@@ -207,12 +208,12 @@ class ComfyUIDrawing(Drawing):
             if isinstance(e, UnreachableError):
                 raise
             return Workflow.unusable(path, str(e))
-        return Workflow.read(path, saved, lambda: self._read_definitions(server, http))
+        return Workflow.read(path, saved, functools.partial(self._read_definitions, server, http))
 
-    def _read_definitions(self, server: str, http: Http) -> dict[str, Any]:
+    def _read_definitions(self, server: str, http: Http, *, fresh: bool = False) -> dict[str, Any]:
         """ComfyUI's node definitions (`/object_info`), as read within
-        `_DEFINITIONS_MAX_AGE`, else now."""
-        if self._definitions is not None:
+        `_DEFINITIONS_MAX_AGE` — else, or `fresh`, now."""
+        if self._definitions is not None and not fresh:
             read_at, held = self._definitions
             if time.monotonic() - read_at < _DEFINITIONS_MAX_AGE:
                 return held

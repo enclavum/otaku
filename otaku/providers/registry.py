@@ -198,6 +198,23 @@ class Registry:
             models,
         )
 
+    def read_cached_info(self, provider: str) -> ProviderInfo | None:
+        """One provider's identity and models as its last listing left them,
+        nothing asked of it — what a picker shows while it asks again. None
+        for one not configured, or never listed since its client was built."""
+        client = self.get(provider)
+        models = client.models.list_cached() if client is not None else None
+        if client is None or models is None:
+            return None
+        return ProviderInfo(
+            client.id,
+            client.label,
+            client.locality,
+            client.auth.key_source,
+            client.capabilities,
+            models,
+        )
+
     def map(self, fn: Callable[[str], _T], ids: Iterable[str] | None = None) -> Results[_T]:
         """Run `fn(id)` for every configured provider — or the `ids`
         given — concurrently, results in that order: one dead provider's

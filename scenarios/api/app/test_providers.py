@@ -31,6 +31,7 @@ import tomllib
 from collections.abc import Iterator
 from dataclasses import dataclass, field, replace
 from pathlib import Path
+from typing import Any
 
 import pytest
 from prompt_toolkit.application import create_app_session
@@ -461,6 +462,36 @@ class TestCloudProviders:
                     time.sleep(0.02)
                 assert picker.pending == set()
                 assert {e.full_spec for e in picker.all} == {"openrouter/test-model"}
+        finally:
+            app.close()
+
+    def test_the_picker_opens_on_the_models_last_listed_asking_again_behind_them(
+        self, server, tmp_path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        set_config_provider(tmp_path / "state", server, name="openrouter")
+        app = launch(tmp_path / "state", server)
+        opened: list[dict[str, object]] = []
+
+        class Opened:
+            """The picker as `pick` builds it, never run."""
+
+            def __init__(self, api, providers, entries, **kwargs) -> None:
+                opened.append({"rows": {e.full_spec for e in entries}, **kwargs})
+
+            def run(self) -> None:
+                return None
+
+        monkeypatch.setattr(screen_models, "ModelPicker", Opened)
+        try:
+            screen_models.pick(app.api)  # nothing listed yet: nothing to show
+            app.api.providers.list(scope="openrouter")
+            screen_models.pick(app.api)
+            first, second = opened
+            assert "openrouter/test-model" not in first["rows"]
+            assert "openrouter" not in first["connected"]
+            assert "openrouter/test-model" in second["rows"]
+            assert "openrouter" in second["connected"]
+            assert "openrouter" in second["fetch"]  # and asked again
         finally:
             app.close()
 
@@ -993,6 +1024,43 @@ class TestListing:
             client = LlamaCppClient(_config(server, "llamacpp"))
             assert [r.name for r in client.models.list()] == ["qwen.gguf"]
             assert client.models.get("qwen.gguf") is not None
+        finally:
+            server.close()
+
+    def test_the_listing_kept_is_the_last_one_asked_none_before_any(self) -> None:
+        server = ModelServer(models=("b", "a"))
+        try:
+            client = GenericClient(_config(server, "generic"))
+            assert client.models.list_cached() is None
+            client.models.list()
+            server.models = ["c"]
+            kept = client.models.list_cached()
+            assert kept is not None and sorted(m.name for m in kept) == ["a", "b"]
+            server.models = []
+            client.models.list()
+            assert client.models.list_cached() == []  # listed, and it lists nothing
+        finally:
+            server.close()
+
+    def test_asking_nobody_each_provider_shows_its_models_as_last_listed(
+        self, tmp_path: Path
+    ) -> None:
+        server = ModelServer(models=("a", "b"))
+        try:
+            set_config_provider(tmp_path / "state", server, name="openrouter")
+            app = launch(tmp_path / "state", server)
+            try:
+                unlisted = _row(app.api.providers.list(probe=False), "openrouter")
+                assert not unlisted.answered and unlisted.models == ()
+                app.api.providers.list(scope="openrouter")
+                server.models = ["c"]
+                kept = _row(app.api.providers.list(probe=False), "openrouter")
+                assert (kept.asked, kept.answered) == (False, True)
+                assert sorted(m.name for m in kept.models) == ["a", "b"]
+                asked = _row(app.api.providers.list(scope="openrouter"), "openrouter")
+                assert [m.name for m in asked.models] == ["c"]
+            finally:
+                app.close()
         finally:
             server.close()
 
@@ -2702,6 +2770,11 @@ class TestWindowsAndState:
             )
         finally:
             server.close()
+
+
+def _row(panel: Any, provider: str) -> Any:
+    """`provider`'s row of a listing."""
+    return next(row for row in panel.providers if row.id == provider)
 
 
 def _panel_walk(app: App, provider: str, attr: str) -> str:

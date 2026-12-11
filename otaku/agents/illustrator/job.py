@@ -15,7 +15,13 @@ from otaku.agents.base.job import AgentJob, AgentJobResult
 from otaku.agents.completion import AgentContextMode, AgentStoryCompletionJob
 from otaku.agents.illustrator.prompt import IllustratorStructuredPrompt
 from otaku.logging import LogLevel
-from otaku.providers import DrawingProgress, DrawingRequest, DrawingResult, ProviderClient
+from otaku.providers import (
+    DrawingAspect,
+    DrawingProgress,
+    DrawingRequest,
+    DrawingResult,
+    ProviderClient,
+)
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -35,7 +41,10 @@ class IllustratorPromptJob(IllustratorBaseJob, AgentStoryCompletionJob):
     the newest of `messages`, asked of the model — the one that wrote the
     reply, or the story's own — the whole story falling back to its last
     messages (`IllustratorPromptRun.run`); the names the story knows
-    are the supervisor's."""
+    are the supervisor's. The shape its picture is drawn in (`aspect`) is
+    settled when it is asked, so the drawing that follows keeps it."""
+
+    aspect: DrawingAspect
 
     @property
     def message_id(self) -> int:
@@ -178,3 +187,9 @@ class IllustratorResult(AgentJobResult):
     def summary(self) -> str:
         """The status — never the error, which may be the engine's words."""
         return self.status.value
+
+
+def read_request_aspect(described: Mapping[str, Any]) -> DrawingAspect:
+    """The shape a request kept as `IllustratorDrawJob.describe_request`
+    keeps it was drawn in; wide for one that says none."""
+    return DrawingAspect.from_value(described.get("aspect")) or DrawingAspect.LANDSCAPE

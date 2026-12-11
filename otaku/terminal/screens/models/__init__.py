@@ -5,9 +5,9 @@ A single full-screen Application, split 1:1. The left side lists every
 model from every reachable provider — grouped under provider captions
 in the panel's order (`api.providers.list`, the one source of
 the captions), bare model names, providers with no models absent —
-color-coded by load state. Only the local providers are waited for before
-the screen opens; each cloud catalog's rows arrive when it answers, the
-panel naming what is still loading. The user can:
+color-coded by load state. It opens on each provider's models as its
+last listing left them, and every provider's rows are replaced when it
+answers again, the panel naming what is still loading. The user can:
     - move the cursor (↑/↓/PgUp/PgDn/Home/End)
     - type-to-filter by pressing `/` first; Esc cancels the filter
     - toggle load state with `l`/`u` (a confirm dialog, then a spinner)
@@ -76,7 +76,7 @@ from otaku.terminal.api import Api, ModelKind, ModelRole
 from otaku.terminal.api import app as api_app
 from otaku.terminal.screens.base import base_style, bordered_box, text_line
 from otaku.terminal.screens.models.models import ModelList
-from otaku.terminal.screens.models.providers import ProviderPanel
+from otaku.terminal.screens.models.providers import ProviderPanel, entries_of
 from otaku.terminal.tty import clipboard, latin_key
 from otaku.terminal.tty.theme import theme
 
@@ -448,24 +448,29 @@ def pick(api: Api, initial_spec: str | None = None, story_id: int | None = None)
     Opens even with nothing to list — the panel is the one door to
     configuring a provider.
 
-    NOTHING is waited for: the screen opens on an empty list and every
-    configured provider answers into it, each saying "loading…" in the
-    panel until it does. A local engine is usually quick, but usually is
-    not always — a laptop that has gone to sleep, an ollama that is
+    NOTHING is waited for: the screen opens on each provider's models
+    as its last listing left them — in otaku's memory, none right after
+    it starts — and every configured provider is asked again and answers
+    into it, each saying "loading…" in the panel until it does. A local
+    engine is usually quick, but usually is not always — a laptop that
+    has gone to sleep, an ollama that is
     starting, a url pointing at nothing — and a picker that opens after
     the slowest of them reads as a hang. The rows land as they arrive,
     and a remembered model takes the cursor whenever its provider is the
     one that answered."""
     listing = api.providers.list(probe=False)
+    # what each provider listed last, in otaku's memory, shown at once and
+    # asked again behind it — none right after otaku starts
+    known = [provider for provider in listing.providers if provider.answered]
     picker = ModelPicker(
         api,
         list(listing.providers),
-        [],
+        entries_of(known),
         initial_spec=initial_spec,
         # Every CONFIGURED provider, not every supported one: one with no
         # section has nothing to ask and would spend a thread learning it.
         fetch=sorted(provider.id for provider in listing.providers if provider.configured),
-        connected=set(),
+        connected={provider.id for provider in known},
         story_id=story_id,
     )
     return picker.run()

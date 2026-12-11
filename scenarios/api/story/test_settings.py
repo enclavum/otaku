@@ -564,7 +564,7 @@ class TestSettingsRefused:
         assert value_of(setting(app, "supervisor"), "model") == ""
         assert value_of(setting(app, "illustrator"), "prompt_model") == ""
         assert value_of(setting(app, "illustrator"), "drawing_model") == ""
-        assert ModelRole.DRAWING not in app.api.app.get().models
+        assert ModelRole.ILLUSTRATION not in app.api.app.get().models
 
     def test_the_illustrators_drawing_model_is_kept_for_every_story_that_names_none(
         self, server: scripted.ModelServer, drawing: DrawingServer, tmp_path: Path
@@ -579,7 +579,7 @@ class TestSettingsRefused:
                 story, "illustrator", values={"drawing_model": f" comfyui/{WORKFLOW} "}
             )
             assert value_of(setting(app, "illustrator"), "drawing_model") == f"comfyui/{WORKFLOW}"
-            pinned = app.api.app.get().models[ModelRole.DRAWING]
+            pinned = app.api.app.get().models[ModelRole.ILLUSTRATION]
             assert (pinned.provider, pinned.name) == ("comfyui", WORKFLOW)
         finally:
             app.close()

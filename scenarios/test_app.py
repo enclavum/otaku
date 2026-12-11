@@ -2110,7 +2110,8 @@ class TestConfigMigration:
             "extraction": "generic/extract-model",
             "dictation": "generic/whisper",
             "decision": "",
-            "drawing": "",
+            "illustration": "",
+            "portraits": "",
         }
         assert raw["story"] == 3 and "think" not in raw
         entries = tomllib.loads(paths.models_file.read_text(encoding="utf-8"))

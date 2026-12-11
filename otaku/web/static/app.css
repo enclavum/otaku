@@ -570,6 +570,9 @@ textarea.otk-editable { margin: 0; padding: 0; border: 0; }
 .otk-rail__head { display: flex; flex-direction: column; gap: 8px; padding: 0 30px 22px; }
 .otk-rail__head::after { content: ""; height: var(--otk-hair); background: var(--otk-line); }
 .otk-toc { flex: 1; display: flex; flex-direction: column; gap: 2px; padding: 0 30px; overflow-y: auto; counter-reset: otk-folio; }
+/* on a short window the contents scroll under what stands below them: they
+   fade out over their last 24px instead of being cut, and scroll clear of it */
+.otk-toc { padding-bottom: 24px; -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 24px), transparent); mask-image: linear-gradient(to bottom, #000 calc(100% - 24px), transparent); }
 .otk-toc__row { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; width: 100%; padding: 5px 0; font-family: var(--otk-font-prose); font-size: var(--otk-size-note); color: var(--otk-muted); counter-increment: otk-folio; }
 .otk-toc__row:hover:not(:disabled) { color: var(--otk-ink); }
 .otk-toc__row--lead { color: var(--otk-ink); }
@@ -849,6 +852,12 @@ textarea.otk-editable { margin: 0; padding: 0; border: 0; }
    the other layouts; the canvas has no flex gap, so the block's own margins
    stand the one gap off the text on either side */
 .otk-transcript[data-transcript="canvas"] .otk-reply > .otk-ask { margin: var(--otk-block-gap) 0; }
+/* A plate is set after its message's words, a paragraph's gap off them and
+   off what follows: the paragraph after it opens without its own gap line,
+   and a row run on inline after it goes on under it. The gap under it is
+   6px less, the room a line keeps over its letters, so the two read alike. */
+.otk-transcript[data-transcript="canvas"] :is(.otk-reply, .otk-turn) > .otk-plate { margin: var(--otk-block-gap) 0 calc(var(--otk-block-gap) - 6px); }
+.otk-transcript[data-transcript="canvas"] > :has(> .otk-plate) + [data-join="paragraph"]::before { display: none; }
 /* A block that OPENS a reply (`.otk-ask--first`) leaves the spacing to what
    stands before the reply: the transcript's gap in the other layouts, the
    paragraph gap (`::before`) here. A reply joined inline has neither, so its
@@ -1264,14 +1273,13 @@ textarea.otk-editable { margin: 0; padding: 0; border: 0; }
    picture, absent when the turn has one; at an end the arrow stays and fades */
 /* drawn as a plate's steps: ink discs, a size up, solid under the pointer,
    faded at either end */
-.otk-lightbox__arrow:not([hidden]) { position: absolute; top: 50%; transform: translateY(-50%); z-index: 2; display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; padding: 0; border: 0; border-radius: 50%; background: oklch(0.22 0.012 80 / 0.62); box-shadow: inset 0 0 0 1px oklch(1 0 0 / 0.28); color: var(--otk-paper); cursor: pointer; }
+.otk-lightbox__arrow:not([hidden]) { position: absolute; top: 50%; transform: translateY(-50%); z-index: 2; display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; padding: 0; border: 0; border-radius: 50%; background: oklch(0.22 0.012 80 / 0.62); box-shadow: inset 0 0 0 1px oklch(1 0 0 / 0.28); color: oklch(0.984 0.005 95); cursor: pointer; }
 .otk-lightbox__arrow svg { width: 20px; height: 20px; }
 .otk-lightbox__arrow path { stroke-width: 1.6; }
 .otk-lightbox__arrow--prev { left: 18px; }
 .otk-lightbox__arrow--next { right: 18px; }
-.otk-lightbox__arrow:hover, .otk-lightbox__arrow:focus-visible { background: var(--otk-ink); }
+.otk-lightbox__arrow:hover, .otk-lightbox__arrow:focus-visible { background: oklch(0.22 0.012 80); }
 .otk-lightbox__arrow[aria-disabled="true"], .otk-lightbox__arrow[aria-disabled="true"]:hover { background: oklch(0.22 0.012 80 / 0.28); color: oklch(1 0 0 / 0.45); cursor: default; }
-.otk-tile__nav[aria-disabled="true"] { opacity: 0.35; cursor: default; }
 .otk-lightbox__count { color: var(--otk-body); font-variant-numeric: tabular-nums; }
 /* At its own size on the well, downsized to the frame when it is too big,
    never upsized to fill it. Its own size is the row's measure, written on
@@ -1291,6 +1299,7 @@ textarea.otk-editable { margin: 0; padding: 0; border: 0; }
 .otk-lightbox__open { flex: none; display: flex; align-items: center; justify-content: center; width: 34px; height: 34px; color: var(--otk-muted); line-height: 0; }
 .otk-lightbox__open svg { fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
 .otk-lightbox__open:hover { color: var(--otk-accent-ink); }
+.otk-lightbox__files { flex: none; display: flex; gap: 2px; }
 @media (max-width: 600px) {
   .otk-lightbox { max-width: calc(100vw - 32px); }
   .otk-lightbox__frame { width: calc(100vw - 32px); max-width: calc(100vw - 32px); }
@@ -1314,7 +1323,8 @@ textarea.otk-editable { margin: 0; padding: 0; border: 0; }
 /* =============================================================================
    ILLUSTRATIONS — the illustrator's pictures of the scene, set in the story as
    a plate after the reply they show, on request from the picture button
-   beside Send (`plates.js`). The canvas draws none: a plate is a block.
+   beside Send (`plates.js`). In the one text a plate is a block after its
+   message's words, as a book sets a picture.
 
    A pile: one picture shows at a time, the rest lie behind it as sheets on
    either side — those before it on the left, those after on the right, three
@@ -1349,25 +1359,33 @@ textarea.otk-editable { margin: 0; padding: 0; border: 0; }
 .otk-plate__image[hidden], .otk-plate__preview[hidden], .otk-plate__loading[hidden] { display: none; }
 .otk-plate__label { position: relative; padding: 2px 7px; background: var(--otk-well); font-family: var(--otk-font-mono); font-size: var(--otk-size-label); letter-spacing: var(--otk-track-foot); color: var(--otk-faint); }
 /* the buttons: ink discs, a little see-through, paper icons and a faint paper
-   ring, so they hold on dark pictures and light; solid under the pointer. The
+   ring, so they hold on dark pictures and light; solid under the pointer.
+   Their colours are fixed, never the theme's: a picture is the same in either. The
    steps stand inside the picture's edges always, faded at either end, none
    for one picture alone */
 .otk-plate__chev { display: block; width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-.otk-plate__step { position: absolute; top: 50%; translate: 0 -50%; z-index: 2; display: flex; align-items: center; justify-content: center; width: 34px; height: 34px; padding: 0; border: 0; border-radius: 50%; background: oklch(0.22 0.012 80 / 0.62); box-shadow: inset 0 0 0 1px oklch(1 0 0 / 0.28); color: var(--otk-paper); cursor: pointer; }
-.otk-plate__step:hover { background: var(--otk-ink); }
+.otk-plate__step { position: absolute; top: 50%; translate: 0 -50%; z-index: 2; display: flex; align-items: center; justify-content: center; width: 34px; height: 34px; padding: 0; border: 0; border-radius: 50%; background: oklch(0.22 0.012 80 / 0.62); box-shadow: inset 0 0 0 1px oklch(1 0 0 / 0.28); color: oklch(0.984 0.005 95); cursor: pointer; }
+.otk-plate__step:hover { background: oklch(0.22 0.012 80); }
 .otk-plate__step:disabled, .otk-plate__step:disabled:hover { background: oklch(0.22 0.012 80 / 0.28); color: oklch(1 0 0 / 0.45); cursor: default; }
 .otk-plate__step--prev { left: 10px; }
 .otk-plate__step--next { right: 10px; }
 /* the corner: the pencil and delete, smaller discs, as the pointer rests on
    the picture; delete turns red under it */
 /* held over the library's own button they are made from, which comes later */
-.otk-plate .otk-plate__corner { z-index: 3; top: 12px; right: 12px; width: 26px; height: 26px; border: 0; border-radius: 50%; background: oklch(0.22 0.012 80 / 0.62); box-shadow: inset 0 0 0 1px oklch(1 0 0 / 0.28); color: var(--otk-paper); cursor: pointer; }
+.otk-plate .otk-plate__corner { z-index: 3; top: 12px; right: 12px; width: 26px; height: 26px; border: 0; border-radius: 50%; background: oklch(0.22 0.012 80 / 0.62); box-shadow: inset 0 0 0 1px oklch(1 0 0 / 0.28); color: oklch(0.984 0.005 95); cursor: pointer; }
 .otk-plate .otk-plate__corner--edit { right: 44px; }
-.otk-plate .otk-plate__corner:hover { background: var(--otk-danger); color: var(--otk-paper); }
-.otk-plate .otk-plate__corner--edit:hover { background: var(--otk-ink); }
+.otk-plate .otk-plate__corner:hover { background: var(--otk-danger); color: oklch(0.984 0.005 95); }
+.otk-plate .otk-plate__corner--edit:hover { background: oklch(0.22 0.012 80); }
 .otk-plate__corner svg { display: block; width: 13px; height: 13px; }
 /* shown to a keyboard's focus too, never kept by a click's */
 .otk-plate__frame:hover .otk-plate__corner, .otk-plate__frame:has(:focus-visible) .otk-plate__corner { opacity: 1; }
+/* pips, as on a character tile: centred at the picture's foot, one per picture,
+   five at most, sliding with the end ones shrunk when there are more that way */
+.otk-plate__pips { position: absolute; z-index: 2; left: 50%; bottom: 12px; translate: -50% 0; display: flex; align-items: center; gap: 5px; height: 20px; padding: 0 8px; border-radius: 999px; background: oklch(0.22 0.012 80 / 0.62); box-shadow: inset 0 0 0 1px oklch(1 0 0 / 0.28); pointer-events: none; }
+.otk-plate__pips > i { width: 6px; height: 6px; border-radius: 50%; background: oklch(1 0 0 / 0.42); }
+.otk-plate__pips > i[data-edge] { width: 4px; height: 4px; }
+.otk-plate__pips > i[data-now] { background: oklch(0.984 0.005 95); }
+.otk-plate[data-many="false"] .otk-plate__pips, .otk-plate[data-drawing="true"] .otk-plate__pips { display: none; }
 /* the caption: what it shows, in the prose voice, the count and the verbs */
 .otk-plate__cap { display: flex; align-items: baseline; gap: 12px; }
 .otk-plate__title { flex: 1 1 auto; min-width: 0; font-family: var(--otk-font-prose); font-size: var(--otk-size-note); font-style: italic; line-height: 1.4; color: var(--otk-muted); text-wrap: pretty; }
@@ -1749,8 +1767,6 @@ dialog::backdrop { background: var(--otk-scrim); backdrop-filter: blur(var(--otk
 .otk-ag-field { display: flex; flex-direction: column; gap: 8px; }
 .otk-ag-field + .otk-ag-field { margin-top: 10px; }
 .otk-ag-field textarea { resize: vertical; min-height: 66px; }
-.otk-ag-cond { margin: 0; display: flex; align-items: baseline; gap: 10px; font-family: var(--otk-font-prose); font-size: var(--otk-size-note); line-height: 1.5; color: var(--otk-body); }
-.otk-ag-cond .otk-dot { translate: 0 -2px; }
 /* where the extractor writes: each a way to the tab that shows it */
 .otk-ag-links { display: flex; flex-direction: column; gap: 6px; }
 .otk-ag-link { display: flex; align-items: center; gap: 12px; padding: 10px 12px; text-align: left; background: var(--otk-paper); border: var(--otk-hair) solid var(--otk-line); }
@@ -1802,8 +1818,6 @@ button.otk-ag-model:hover .otk-ag-model__go, .otk-ag-link:hover .otk-ag-link__wh
 .otk-ag-margin[data-on="false"] .otk-ag-st { background: none; border: var(--otk-hair) solid var(--otk-line); border-radius: 0; animation: none; }
 /* how far the extractor has read, once it has read any */
 .otk-ag-prog { display: flex; flex-direction: column; gap: 6px; margin-top: 6px; }
-.otk-ag-prog__bar { display: block; height: 4px; background: var(--otk-line-soft); }
-.otk-ag-prog__bar > span { display: block; height: 100%; background: var(--otk-ink); }
 .otk-ag-prog__txt { font-family: var(--otk-font-mono); font-size: var(--otk-size-label); color: var(--otk-muted); }
 
 /* the page's ruler: where this setting goes, and the control that moves it —
@@ -2479,10 +2493,6 @@ button.otk-toolruler__cell:hover .otk-toolruler__mark { border-color: var(--otk-
 .otk-tile__pic { position: relative; aspect-ratio: 3 / 4; display: flex; align-items: flex-end; padding: 6px; overflow: hidden; border: var(--otk-hair) solid var(--otk-line-soft); background: repeating-linear-gradient(135deg, var(--otk-band) 0 7px, var(--otk-well) 7px 14px); }
 .otk-tile__pic > img, .otk-charrow__pic > img, .otk-picsend__thumb > img, .otk-pics__thumb > img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .otk-tile__empty { position: relative; font-family: var(--otk-font-mono); font-size: var(--otk-size-foot); color: var(--otk-faint); }
-.otk-tile__nav { position: absolute; z-index: 1; top: 50%; transform: translateY(-50%); width: 22px; height: 22px; display: flex; align-items: center; justify-content: center; background: color-mix(in oklch, var(--otk-paper) 88%, transparent); border: var(--otk-hair) solid var(--otk-line-soft); color: var(--otk-ink); }
-.otk-tile__nav--prev { left: 4px; }
-.otk-tile__nav--next { right: 4px; }
-.otk-tile__count { position: absolute; z-index: 1; right: 6px; bottom: 6px; padding: 1px 4px; background: color-mix(in oklch, var(--otk-paper) 88%, transparent); font-family: var(--otk-font-mono); font-size: var(--otk-size-foot); color: var(--otk-muted); }
 .otk-tile__name { font-family: var(--otk-font-display); font-size: 15px; font-weight: 600; color: var(--otk-ink); }
 /* a tagline is one line wherever it stands, cut with an ellipsis */
 .otk-tile__tag { font-family: var(--otk-font-prose); font-size: 14px; font-style: italic; line-height: 1.35; color: var(--otk-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -2495,8 +2505,8 @@ button.otk-toolruler__cell:hover .otk-toolruler__mark { border-color: var(--otk-
    picture's bottom corner; and a card's shown picture removed, by the cross
    in its top corner, boxed alike — each 6px off the picture's edge,
    measured inside its hairline */
-.otk-tick, .otk-pics__remove, .otk-tile__remove { position: absolute; z-index: 1; right: calc(6px - var(--otk-hair)); width: 18px; height: 18px; display: flex; align-items: center; justify-content: center; background: var(--otk-paper); font-size: 13px; line-height: 1; color: var(--otk-ink); }
-.otk-tick, .otk-tile__remove { right: calc(8px - var(--otk-hair)); }
+.otk-tick, .otk-pics__remove { position: absolute; z-index: 1; right: calc(6px - var(--otk-hair)); width: 18px; height: 18px; display: flex; align-items: center; justify-content: center; background: var(--otk-paper); font-size: 13px; line-height: 1; color: var(--otk-ink); }
+.otk-tick { right: calc(8px - var(--otk-hair)); }
 .otk-tick { bottom: calc(8px - var(--otk-hair)); }
 .otk-tick[aria-checked="true"]::after { content: "\2713"; }
 .otk-tick--inline { position: static; flex: none; width: 16px; height: 16px; font-size: 12px; }
@@ -2570,40 +2580,26 @@ button.otk-toolruler__cell:hover .otk-toolruler__mark { border-color: var(--otk-
 .otk-sheet--card .otk-sheet__fields .otk-edit { gap: 4px; }
 .otk-sheet--card .otk-sheet__fields .otk-edit__head { height: 20px; margin-bottom: 0; }
 .otk-sheet--card .otk-sheet__fields .otk-edit > .otk-edit__hint:last-child { height: 18px; }
-/* A card's text written from its pictures: the fields' bar under the
-   fields (`.otk-gen`) — the versions with their counter once there is a
-   first, and Generate card from picture at its end. The pictures take a wider
-   column than another sheet's. */
+/* The pictures take a wider column than another sheet's. */
 .otk-sheet--card .otk-sheet__body { grid-template-columns: 340px minmax(0, 1fr); gap: 32px; padding-top: 12px; }
-.otk-gen { display: flex; align-items: center; gap: 14px; padding-bottom: 12px; border-bottom: var(--otk-hair) solid var(--otk-line-soft); }
-.otk-gen__steps[hidden] { display: none; }
-.otk-gen__steps[hidden] + .otk-split { margin-left: auto; }
 .otk-gen__steps { margin-left: auto; display: flex; align-items: center; gap: 8px; }
 .otk-gen__step { width: 22px; height: 28px; display: flex; align-items: center; justify-content: center; padding: 0; line-height: 0; color: var(--otk-muted); }
 .otk-gen__step svg { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .otk-gen__step:hover { color: var(--otk-danger); }
 .otk-gen__step:disabled, .otk-gen__step[aria-disabled="true"] { color: var(--otk-line); pointer-events: none; }
 .otk-gen__count { text-align: center; font-family: var(--otk-font-mono); font-size: var(--otk-size-mono-sm); color: var(--otk-muted); font-variant-numeric: tabular-nums; }
-/* A button that reads otherwise while a run is going keeps its width:
-   both captions stand in one cell, the one not in force hidden — Cancel
-   where an ancestor is `data-busy`. */
+/* A verb that reads otherwise while a run is going keeps its width:
+   both captions stand in one cell, the one not in force hidden — cancel
+   where its row is `data-busy` (`.otk-cardact`). */
 .otk-swap { display: inline-grid; grid-template-columns: minmax(0, max-content); justify-items: stretch; text-align: center; }
 .otk-swap > span { grid-area: 1 / 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .otk-swap__busy { visibility: hidden; }
-[data-busy] .otk-swap__idle { visibility: hidden; }
-[data-busy] .otk-swap__busy { visibility: visible; }
-/* On a narrow window the bar keeps to one line: Generate card from picture
-   gives way, its caption — and the language's code in it — cut short with
-   an ellipsis, while the label, the versions, the time and the button's
-   arrow keep their width. */
-.otk-gen > * { flex: none; }
-.otk-gen > .otk-split { flex: 0 1 auto; min-width: 0; }
 .otk-gen__count { white-space: nowrap; }
 
-/* A split button — Generate card from picture, Export: the main part acts
-   with the choice in force, its code beside the caption, the arrow opens
-   the menu of choices (`.otk-langs`, opening upward with `data-up` where
-   the column has no room below). */
+/* A split button — a card's language, Export: the main part acts with the
+   choice in force, its code beside the caption, the arrow opens the menu
+   of choices (`.otk-langs`, over the window, opening upward with `data-up`
+   where the window has no room below). */
 .otk-split { position: relative; display: inline-flex; align-items: stretch; }
 .otk-split > .otk-split__go { flex: 0 1 auto; min-width: 0; }
 .otk-split__code { margin-left: 8px; font-family: var(--otk-font-mono); font-size: var(--otk-size-label); letter-spacing: 0.06em; color: var(--otk-faint); }
@@ -2617,9 +2613,10 @@ button.otk-toolruler__cell:hover .otk-toolruler__mark { border-color: var(--otk-
 .otk-split > .otk-split__go:not(:disabled):not([aria-disabled="true"]),
 .otk-split:hover > .otk-split__go:not(:disabled):not([aria-disabled="true"]) { border-right-color: var(--otk-line); }
 [data-busy] .otk-split__menu { color: var(--otk-line); pointer-events: none; }
-.otk-langs { position: absolute; top: calc(100% + 6px); right: 0; z-index: 5; width: 220px; display: flex; flex-direction: column; padding: 6px 0; background: var(--otk-paper); border: var(--otk-hair) solid var(--otk-line); box-shadow: var(--otk-shadow-slip); }
+/* a split button's menu, over the window in the top layer (a popover), placed
+   against its button (`characters.openMenu`) */
+.otk-langs { position: fixed; inset: auto; margin: 0; overflow: visible; color: var(--otk-ink); width: 220px; display: flex; flex-direction: column; padding: 6px 0; background: var(--otk-paper); border: var(--otk-hair) solid var(--otk-line); box-shadow: var(--otk-shadow-slip); }
 .otk-langs[hidden] { display: none; }
-.otk-langs[data-up] { top: auto; bottom: calc(100% + 6px); }
 .otk-langs__head { padding: 6px 14px 8px; margin-bottom: 4px; border-bottom: var(--otk-hair) solid var(--otk-line-soft); font-family: var(--otk-font-mono); font-size: var(--otk-size-label); letter-spacing: 0.1em; text-transform: uppercase; color: var(--otk-faint); }
 .otk-langs__opt { display: flex; align-items: center; gap: 10px; height: 34px; padding: 0 14px; text-align: left; border-left: var(--otk-mark) solid transparent; }
 .otk-langs__opt:hover { background: var(--otk-band); }
@@ -2635,7 +2632,7 @@ button.otk-toolruler__cell:hover .otk-toolruler__mark { border-color: var(--otk-
    the right; its menu opens from its left edge and grows to its longest
    row */
 .otk-split--export { margin-right: auto; }
-.otk-langs--wide { left: 0; right: auto; width: max-content; min-width: 220px; }
+.otk-langs--wide { width: max-content; min-width: 220px; }
 .otk-langs--wide .otk-langs__code { width: 34px; }
 /* While a run is going the run's time stands where the versions do, and a
    bright segment runs along the bar's rule: the line is exactly as wide
@@ -2645,22 +2642,15 @@ button.otk-toolruler__cell:hover .otk-toolruler__mark { border-color: var(--otk-
    70% × the position: -42.86% starts it a segment's width out on the
    left, 142.86% ends it out on the right.) */
 @keyframes otk-sweep { from { background-position: -42.86% 0; } to { background-position: 142.86% 0; } }
-.otk-gen { position: relative; }
-.otk-gen__elapsed { margin-left: auto; min-width: 4ch; padding-right: 8px; text-align: right; font-family: var(--otk-font-mono); font-size: var(--otk-size-mono-sm); color: var(--otk-accent-ink); font-variant-numeric: tabular-nums; }
-.otk-gen[data-busy]::after {
-  content: ""; position: absolute; left: 0; right: 0; bottom: -1px; height: 1px;
-  background: linear-gradient(var(--otk-accent), var(--otk-accent)) no-repeat 0 0 / 30% 100%;
-  animation: otk-sweep 1.5s cubic-bezier(0.45, 0, 0.55, 1) infinite;
-}
-/* the stories' label between the generation bar's rule and its own, as
-   far from each */
+/* the stories' label between the fields' last rule and its own, as far
+   from each */
 .otk-sheet__section { padding-block: 12px; border-bottom: var(--otk-hair) solid var(--otk-line-soft); }
 .otk-sheet__foot { flex: none; display: flex; align-items: center; gap: 8px; padding: 12px 24px; border-top: var(--otk-hair) solid var(--otk-line-soft); background: var(--otk-band); }
 /* a button's words never wrap: the hint beside them gives way */
 .otk-sheet__foot .otk-btn { flex: none; white-space: nowrap; }
-/* a card's foot in three: its export and the sentence its actions answer,
-   Start a story in the middle, and the card's own changes at the end */
-.otk-sheet__foot--card { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); }
+/* a card's foot: its export and the sentence its actions answer, and the
+   card's own changes at the end */
+.otk-sheet__foot--card { display: grid; grid-template-columns: minmax(0, 1fr) auto; }
 .otk-sheet__side { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .otk-sheet__side--end { justify-content: flex-end; }
 .otk-sheet__foot--hint { font-family: var(--otk-font-mono); font-size: var(--otk-size-label); color: var(--otk-faint); }
@@ -2674,20 +2664,104 @@ button.otk-toolruler__cell:hover .otk-toolruler__mark { border-color: var(--otk-
 .otk-pics__main { position: relative; flex: none; aspect-ratio: 3 / 4; overflow: hidden; border: var(--otk-hair) solid var(--otk-line-soft); background: repeating-linear-gradient(135deg, var(--otk-band) 0 7px, var(--otk-well) 7px 14px); }
 .otk-pics__main > img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; background: var(--otk-well); cursor: zoom-in; }
 .otk-pics.is-dragover .otk-pics__main { border-color: var(--otk-accent); }
+/* the new portrait's place while it is drawn, over the picture as an
+   illustration being drawn is (`.otk-plate__drawing`): its steps and delete
+   away meanwhile */
+.otk-pics__drawing { display: none; position: absolute; inset: 0; z-index: 1; align-items: center; justify-content: center; background: var(--otk-well); }
+.otk-pics__main[data-drawing] .otk-pics__drawing { display: flex; }
+.otk-pics__main[data-drawing] :is(.otk-tile__step, .otk-tile__del) { display: none; }
+/* the card's main picture: the plate's discs at the large tile's size (the picture
+   is about half a plate's width), steps always
+   there, delete on hover; the thumbnails say which is shown, so no count */
+.otk-pics__main { overflow: hidden; --tile-step: 30px; --tile-chev: 15px; --tile-corner: 24px; --tile-x: 12px; }
+.otk-pics__main .otk-tile__step { opacity: 1; pointer-events: auto; }
+.otk-pics__main .otk-tile__step--prev { left: 10px; }
+.otk-pics__main .otk-tile__step--next { right: 10px; }
+.otk-pics__main .otk-tile__del { top: 10px; right: 10px; }
+.otk-pics__main:hover .otk-tile__del, .otk-pics__main:has(:focus-visible) .otk-tile__del { opacity: 1; pointer-events: auto; }
+.otk-pics__thumbs { display: flex; flex-wrap: wrap; gap: 6px; }
+.otk-pics__thumb { width: 50px; height: 50px; border: var(--otk-hair) solid var(--otk-line-soft); background: var(--otk-well); cursor: pointer; }
+.otk-pics__thumb[aria-current="true"] { border: var(--otk-mark) solid var(--otk-accent); }
+.otk-pics__add { width: 50px; height: 50px; display: flex; align-items: center; justify-content: center; border: var(--otk-hair) dashed var(--otk-line); font-family: var(--otk-font-mono); font-size: 20px; color: var(--otk-muted); }
+.otk-pics__hint { font-family: var(--otk-font-mono); font-size: var(--otk-size-label); line-height: 1.5; color: var(--otk-faint); }
+/* the card's actions under the picture: Start a story, then typed verbs on dotted rows,
+   each led by the sparkle that marks a generation */
+.otk-cardacts { display: flex; flex-direction: column; gap: 10px; margin-top: 6px; }
+.otk-cardact { position: relative; display: flex; align-items: center; gap: 14px; min-height: 28px; border-bottom: var(--otk-hair) dotted var(--otk-line-soft); }
+/* rows of one height, stacked rule to rule, a rule above the first too: each
+   verb sits centred between two rules alike */
+.otk-cardacts { gap: 0; }
+.otk-cardacts > .otk-cardact { min-height: 0; height: 38px; }
+.otk-cardact:first-of-type { border-top: var(--otk-hair) dotted var(--otk-line-soft); }
+.otk-cardacts > .otk-cardact:not(:first-of-type) { height: 37px; }
+.otk-cardacts > .otk-cardact__start { margin: 0 0 16px; }
+.otk-cardact__verb.otk-swap { flex: none; display: inline-grid; justify-items: start; padding: 0; font-family: var(--otk-font-mono); font-size: var(--otk-size-label); letter-spacing: 0.06em; text-transform: uppercase; color: var(--otk-ink); }
+.otk-cardact__verb .otk-swap__idle { display: inline-flex; align-items: center; gap: 6px; }
+.otk-cardact__verb svg { width: 12px; height: 12px; fill: none; stroke: currentColor; stroke-width: 2; }
+.otk-cardact__verb svg.otk-cardact__gen { width: 14px; height: 14px; stroke-width: 1.5; stroke-linejoin: round; translate: 0 0.6px; }
+.otk-cardact__verb:hover { color: var(--otk-accent-ink); }
+.otk-cardact__engine { flex: 1; min-width: 0; display: flex; align-items: center; justify-content: flex-end; gap: 8px; padding: 0; text-align: left; }
+.otk-cardact__engname { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--otk-font-mono); font-size: var(--otk-size-label); color: var(--otk-muted); }
+.otk-cardact__engine:hover .otk-cardact__engname, .otk-cardact__engine:hover .otk-ag-model__go { color: var(--otk-ink); }
+.otk-cardact__steps { margin: 0 auto; }
+.otk-cardact__steps .otk-gen__count { font-size: var(--otk-size-label); letter-spacing: 0.06em; color: var(--otk-ink); }
+/* the language at the row's right end, the versions, where there are any,
+   centred between it and the verb */
+.otk-cardact__langs { flex: none; margin-left: auto; }
+.otk-cardact__steps + .otk-cardact__langs { margin-left: 0; }
+.otk-cardact__caret { margin-left: 3px; font-size: 1.5em; line-height: 0; }
+.otk-cardact__lang.otk-split__menu { padding: 0; border: 0; background: none; font-family: var(--otk-font-mono); font-size: var(--otk-size-label); letter-spacing: 0.06em; text-transform: uppercase; color: var(--otk-faint); }
+.otk-cardact__lang.otk-split__menu:hover, .otk-cardact__lang[aria-expanded="true"] { color: var(--otk-ink); background: none; }
+.otk-cardact__time { display: none; margin-left: auto; font-family: var(--otk-font-mono); font-size: var(--otk-size-mono-sm); color: var(--otk-accent-ink); font-variant-numeric: tabular-nums; }
+.otk-cardact__rule { position: absolute; left: 0; right: 0; bottom: -1px; height: 1px; overflow: hidden; pointer-events: none; }
+.otk-cardact[data-busy] .otk-swap__idle { visibility: hidden; }
+.otk-cardact[data-busy] .otk-swap__busy { visibility: visible; color: var(--otk-danger); }
+.otk-cardact[data-busy] .otk-cardact__time { display: inline; }
+.otk-cardact[data-busy] :is(.otk-cardact__engine, .otk-cardact__steps, .otk-cardact__langs) { display: none; }
+.otk-cardact[data-busy] .otk-cardact__rule { background: linear-gradient(var(--otk-accent), var(--otk-accent)) no-repeat 0 0 / 30% 100%; animation: otk-sweep 1.5s cubic-bezier(0.45, 0, 0.55, 1) infinite; }
+.otk-cardact__start { width: 100%; margin-top: 6px; justify-content: center; }
+/* a tile's picture carries the plate's ink discs: steps at the sides and delete
+   at the top-right, on hover or keyboard focus (always on touch); pips centred
+   at the foot, one per picture, five at most, sliding with the end ones shrunk
+   when there are more; the tick, a disc too, at the bottom-right. An unticked
+   tick shows on hover until any card is ticked, then all show: you're choosing.
+   Sizes follow the view: small / mid / large. */
+.otk-chars { --tile-step: 26px; --tile-chev: 13px; --tile-corner: 22px; --tile-x: 11px; --tile-tick: 20px; }
+.otk-chars[data-view="small"] { --tile-step: 22px; --tile-chev: 11px; --tile-corner: 20px; --tile-x: 10px; --tile-tick: 18px; }
+.otk-chars[data-view="large"] { --tile-step: 30px; --tile-chev: 15px; --tile-corner: 24px; --tile-x: 12px; --tile-tick: 22px; }
+.otk-tile__pic { overflow: hidden; }
+.otk-tile__step, .otk-tile__del { position: absolute; z-index: 2; display: flex; align-items: center; justify-content: center; padding: 0; border: 0; border-radius: 50%; background: oklch(0.22 0.012 80 / 0.62); box-shadow: inset 0 0 0 1px oklch(1 0 0 / 0.28); color: oklch(0.984 0.005 95); line-height: 0; cursor: pointer; opacity: 0; pointer-events: none; transition: opacity 0.12s; }
+/* keyboard focus only: a click leaves focus on the button, which must not keep the card lit */
+.otk-tile:hover :is(.otk-tile__step, .otk-tile__del), .otk-tile:is(:focus-visible, :has(:focus-visible)) :is(.otk-tile__step, .otk-tile__del) { opacity: 1; pointer-events: auto; }
+@media (hover: none) { .otk-tile__step, .otk-tile__del { opacity: 1; pointer-events: auto; } }
+.otk-tile__step { top: 50%; translate: 0 -50%; width: var(--tile-step); height: var(--tile-step); }
+.otk-tile__step .otk-plate__chev { width: var(--tile-chev); height: var(--tile-chev); }
+.otk-tile__step:hover { background: oklch(0.22 0.012 80); }
+.otk-tile__step:disabled { background: oklch(0.22 0.012 80 / 0.28); color: oklch(1 0 0 / 0.45); cursor: default; }
+.otk-tile__step--prev { left: 6px; }
+.otk-tile__step--next { right: 6px; }
+.otk-tile__del { top: 6px; right: 6px; width: var(--tile-corner); height: var(--tile-corner); }
+.otk-tile__del svg { display: block; width: var(--tile-x); height: var(--tile-x); fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
+.otk-tile__del:hover { background: var(--otk-danger); }
+.otk-tile__pips { position: absolute; z-index: 2; left: 50%; bottom: 6px; translate: -50% 0; display: flex; align-items: center; gap: 4px; height: calc(var(--tile-tick) - 2px); padding: 0 6px; border-radius: 999px; background: oklch(0.22 0.012 80 / 0.62); box-shadow: inset 0 0 0 1px oklch(1 0 0 / 0.28); pointer-events: none; }
+.otk-tile__pips > i { width: 5px; height: 5px; border-radius: 50%; background: oklch(1 0 0 / 0.42); transition: width 0.12s, height 0.12s; }
+.otk-tile__pips > i[data-edge] { width: 3px; height: 3px; }
+.otk-tile__pips > i[data-now] { background: oklch(0.984 0.005 95); }
+/* 2px under the delete disc: its bright ring makes the edge crisp, so it reads as large */
+.otk-tile__pic > .otk-tick { top: auto; left: auto; bottom: 6px; right: 6px; z-index: 2; width: var(--tile-tick); height: var(--tile-tick); border: 0; border-radius: 50%; background: oklch(0.22 0.012 80 / 0.62); box-shadow: inset 0 0 0 1.5px oklch(1 0 0 / 0.75); color: oklch(0.984 0.005 95); font-size: calc(var(--tile-tick) * 0.62); transition: opacity 0.12s; }
+.otk-tile__pic > .otk-tick[aria-checked="true"] { background: var(--otk-accent); box-shadow: inset 0 0 0 1px oklch(1 0 0 / 0.35); }
+.otk-chars__gallery:not(:has(:where(.otk-tick[aria-checked="true"]))) .otk-tile .otk-tick[aria-checked="false"] { opacity: 0; }
+.otk-chars__gallery .otk-tile:hover .otk-tick[aria-checked], .otk-chars__gallery .otk-tile:is(:focus-visible, :has(:focus-visible)) .otk-tick[aria-checked] { opacity: 1; }
+@media (hover: none) { .otk-chars__gallery .otk-tile .otk-tick[aria-checked] { opacity: 1; } }
 .otk-pics__thumbs { display: flex; flex-wrap: wrap; gap: 6px; }
 .otk-pics__thumb { position: relative; overflow: hidden; width: 50px; height: 50px; border: var(--otk-hair) solid var(--otk-line-soft); background: var(--otk-well); cursor: pointer; }
 .otk-pics__thumb[aria-current="true"] { border: var(--otk-mark) solid var(--otk-accent); }
 .otk-pics__thumb.is-dragging, .otk-tile.is-dragging, .otk-charrow.is-dragging { opacity: 0.4; }
 .otk-pics__add { width: 50px; height: 50px; display: flex; align-items: center; justify-content: center; border: var(--otk-hair) dashed var(--otk-line); font-family: var(--otk-font-mono); font-size: 20px; color: var(--otk-muted); }
 .otk-pics__hint { font-family: var(--otk-font-mono); font-size: var(--otk-size-label); line-height: 1.5; color: var(--otk-faint); }
-/* Generate from card under the pictures. While a portrait is drawn the
-   time shows beside it — its slot always there, so showing it moves
-   nothing — and a pending thumbnail holds the new picture's place, the
-   segment sweeping along its foot as along the generation bar's rule */
-.otk-pics__genrow { display: flex; align-items: center; gap: 10px; margin-top: 6px; }
-.otk-pics__genrow > .otk-gen__elapsed { margin-left: 0; padding-right: 0; text-align: left; visibility: hidden; }
-.otk-pics[data-busy] .otk-pics__genrow > .otk-gen__elapsed { visibility: visible; }
-.otk-pics__pending { display: none; background: transparent; border: var(--otk-hair) dashed var(--otk-line); cursor: default; }
+/* While a portrait is drawn a pending thumbnail holds the new picture's
+   place, the segment sweeping along its foot as along its row's rule */
+.otk-pics__pending { display: none; background: transparent; border: var(--otk-hair) dashed var(--otk-line); }
 .otk-pics[data-busy] .otk-pics__pending { display: block; }
 .otk-pics__pending::after {
   content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 1px;
@@ -2700,26 +2774,9 @@ button.otk-toolruler__cell:hover .otk-toolruler__mark { border-color: var(--otk-
    keys, and always on a screen with no hover */
 .otk-pics__remove { top: calc(6px - var(--otk-hair)); opacity: 0; }
 .otk-pics__main:hover > .otk-pics__remove, .otk-pics__remove:focus-visible { opacity: 1; }
-.otk-tile__remove { top: calc(8px - var(--otk-hair)); }
 /* a tile's delete fades in over its picture under the pointer, and out
    after it; on a touch screen it stays */
-.otk-tile__remove { opacity: 0; transition: opacity 0.12s; }
-.otk-tile__pic:hover > .otk-tile__remove, .otk-tile__remove:focus-visible { opacity: 1; }
-@media (hover: none) { .otk-pics__remove, .otk-tile__remove { opacity: 1; } }
-/* the library's arrows and crosses, an illustration's (`.otk-plate__step`,
-   `.otk-plate__corner`): ink discs, a little see-through, paper icons and a
-   faint paper ring, so they hold on dark pictures and light; solid under the
-   pointer, the cross red; an arrow spent at either end faded */
-.otk-tile__nav, .otk-tile__remove, .otk-pics__remove { border: 0; border-radius: 50%; background: oklch(0.22 0.012 80 / 0.62); box-shadow: inset 0 0 0 1px oklch(1 0 0 / 0.28); color: var(--otk-paper); cursor: pointer; }
-.otk-tile__nav { width: 34px; height: 34px; }
-.otk-tile__nav--prev { left: 10px; }
-.otk-tile__nav--next { right: 10px; }
-.otk-tile__nav:hover { background: var(--otk-ink); }
-.otk-tile__nav[aria-disabled="true"], .otk-tile__nav[aria-disabled="true"]:hover { opacity: 1; background: oklch(0.22 0.012 80 / 0.28); color: oklch(1 0 0 / 0.45); cursor: default; }
-.otk-tile__chev { display: block; width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-.otk-tile__remove, .otk-pics__remove { width: 26px; height: 26px; }
-.otk-tile__remove:hover, .otk-pics__remove:hover { background: var(--otk-danger); color: var(--otk-paper); }
-.otk-tile__remove svg, .otk-pics__remove svg { display: block; width: 13px; height: 13px; }
+@media (hover: none) { .otk-pics__remove { opacity: 1; } }
 
 /* a linked story on the Card tab: the row itself opens its journals */
 .otk-linkrow { display: flex; align-items: baseline; gap: 10px; width: 100%; padding: 7px 0; border-bottom: var(--otk-hair) dotted var(--otk-line-soft); text-align: left; }
@@ -2782,7 +2839,6 @@ button.otk-toolruler__cell:hover .otk-toolruler__mark { border-color: var(--otk-
 /* three tile sizes, mid the one above; list is the fourth view */
 .otk-chars[data-view="small"] .otk-chars__gallery { grid-template-columns: repeat(auto-fill, 112px); gap: 12px; }
 .otk-chars[data-view="small"] .otk-tick { right: calc(6px - var(--otk-hair)); bottom: calc(6px - var(--otk-hair)); }
-.otk-chars[data-view="small"] .otk-tile__remove { right: calc(6px - var(--otk-hair)); top: calc(6px - var(--otk-hair)); }
 .otk-chars[data-view="small"] .otk-tile { gap: 5px; padding: 5px; }
 .otk-chars[data-view="small"] .otk-tile__tag,
 .otk-chars[data-view="small"] .otk-tile__meta,
@@ -2794,7 +2850,6 @@ button.otk-toolruler__cell:hover .otk-toolruler__mark { border-color: var(--otk-
 .otk-chars[data-view="large"] .otk-tile__tag { font-size: 15px; }
 .otk-chars[data-view="large"] .otk-tile--new { min-height: 320px; }
 /* flipping through a card's pictures is the large tiles' alone */
-.otk-chars:not([data-view="large"]) .otk-tile__pic > .otk-tile__nav { display: none; }
 .otk-tile--new__plus { font-family: var(--otk-font-mono); font-size: 22px; line-height: 1; color: var(--otk-muted); }
 .otk-tile--new__label { font-family: var(--otk-font-display); font-size: 15px; font-weight: 600; color: var(--otk-ink); }
 .otk-tile--new__hint { font-family: var(--otk-font-mono); font-size: var(--otk-size-label); line-height: 1.4; color: var(--otk-faint); }
@@ -3171,7 +3226,7 @@ body[data-supervisor="reading"] .otk-sv__lamp { background: var(--otk-accent); a
    ========================================================================== */
 /* the way in, in the contents: paper, the words in the prose italic, a strip
    of page edges at its right end, as a closed book seen from the side */
-.otk-bookbtn:not([hidden]) { flex: none; display: flex; align-items: center; height: 36px; margin: 0 30px 12px; box-sizing: border-box; padding: 0; border: var(--otk-hair) solid var(--otk-line); background: color-mix(in oklch, var(--otk-paper) 45%, transparent); color: var(--otk-ink); transition: background 0.2s; }
+.otk-bookbtn:not([hidden]) { flex: none; display: flex; align-items: center; height: 36px; margin: 8px 30px 12px; box-sizing: border-box; padding: 0; border: var(--otk-hair) solid var(--otk-line); background: color-mix(in oklch, var(--otk-paper) 45%, transparent); color: var(--otk-ink); transition: background 0.2s; }
 .otk-bookbtn:hover { background: var(--otk-paper); }
 .otk-bookbtn__t { flex: 1; text-align: center; font-family: var(--otk-font-prose); font-size: 15px; font-style: italic; white-space: nowrap; }
 .otk-bookbtn__edge { align-self: stretch; width: 12px; border-left: var(--otk-hair) solid var(--otk-line); background: repeating-linear-gradient(90deg, transparent 0 2px, var(--otk-line) 2px 3px); }

@@ -63,19 +63,18 @@ class _ToolField:
 # the same table (`web/static/js/screens/tools.js`). A setting without a caption
 # is not drawn: nothing here could say what it is for.
 _ABOUT: dict[str, str] = {
-    "supervisor": "Follows the story's state after each reply and tracks:",
+    "supervisor": (
+        "Creates short-term memory by keeping track of the current story state — place, time, "
+        "characters leaving, joining, etc. The state is then injected back at the end of the "
+        "story so that the LLM doesn't mess up story facts."
+    ),
     "extractor": (
-        "Reads the story and creates two-level summaries — per scene and rollup. Finds "
-        "story characters and writes their first-view journals per scene."
+        "Creates long-term memory — story summaries — and also extracts characters that have "
+        "been introduced without a card."
     ),
     "warm_up": (
-        "Speeds up the model's next reply by refreshing its cache when it goes stale. "
-        "Local models only.\n"
-        "\n"
-        "It runs:\n"
-        "- after the extractor agent finishes;\n"
-        "- after a reply, when the next request is going to replace older messages with more "
-        "scene summaries."
+        "Prefills the KV cache for the next user turn: sends the currently available context "
+        "to the LLM, so that it gets cached. Local models only."
     ),
     "story_reminder": "Injected into this story with every reply.",
     "shared_reminder": "Injected into the story with every reply, common across stories.",
@@ -93,13 +92,22 @@ _ABOUT: dict[str, str] = {
     ),
 }
 
-# What an agent does, over its caption: the first line of its own
-# docstring (`agents.supervisor`, `agents.extractor`, `agents.warm_up`),
-# "the agent" for its name, which the title above gives.
-_INTRO: dict[str, str] = {
-    "supervisor": "The agent tracks the story's short-term memory.",
-    "extractor": "The agent distils lore into long-term memory.",
-    "warm_up": "The agent prefills the KV cache for the next user turn.",
+# When each agent runs, under `_RUNS_HEAD`, after a sentence of its own
+# where `_RUNS_LEAD` gives one — the page's tables (`tools.js`), but for
+# the extractor's forced pass, which the terminal asks with a command.
+_RUNS_HEAD = "When it runs:"
+_RUNS: dict[str, tuple[str, ...]] = {
+    "supervisor": ("after each turn",),
+    "extractor": ("after you've been idle for some time", "when you type /extract"),
+    "warm_up": (
+        "a new summary kicks in",
+        "you've edited one of the messages deep in the story, e.g. the system message",
+        "after the extractor agent finishes",
+    ),
+}
+_RUNS_LEAD = {
+    "warm_up": "When your next turn won't use the LLM cache, and therefore will be slow, "
+    "for example:",
 }
 
 # A caption's bold opening, where it has one: the words the caption
@@ -116,8 +124,8 @@ _OPENS_GROUP = frozenset({"questions", "story_reminder", "emulate_text_completio
 # commas — the supervisor's two trackers — each with the example that
 # stands in for it while it is empty.
 _LISTS = {
-    "world_trackers": "e.g. the weather, who holds the key",
-    "character_trackers": "e.g. health, mood",
+    "world_trackers": "e.g. the weather, who holds the key, the season, money",
+    "character_trackers": "e.g. health, mood, what they carry, what they want",
 }
 
 # The one setting whose text is not the story's: every story is sent the
@@ -280,22 +288,16 @@ class ToolsTab(DossierBase):
         ]
 
     def _tool_above(self) -> StyleAndTextTuples:
-        """What the panel opens with: the setting's caption, then every
-        field above its text and the text's label, one blank line
-        between."""
+        """What the panel opens with: the setting's caption, an agent's
+        when it runs, then every field above its text and the text's
+        label, one blank line between."""
         if not self.settings:
             return [("class:preview.muted", "nothing to preview")]
         setting = self.settings[self.cursor]
         width = max(10, self._preview_inner_width())
-        out: StyleAndTextTuples = []
-        intro = _INTRO.get(setting.name)
-        if intro is not None:
-            # the agent's own line under the title's blank row, and a blank
-            # line before the caption
-            out += [*_caption(intro, "", width), ("class:preview.body", "\n\n")]
-        out += _caption(
-            _ABOUT[setting.name] + _tracked(setting), _LEAD.get(setting.name, ""), width
-        )
+        out = _caption(_ABOUT[setting.name], _LEAD.get(setting.name, ""), width)
+        if setting.name in _RUNS:
+            out += [("class:preview.body", "\n\n"), *_caption(_runs(setting.name), "", width)]
         above, _, text = self._tool_parts()
         for f in above:
             out += [("class:preview.body", "\n\n"), *_joined(self._tool_read(f))]
@@ -485,22 +487,13 @@ def _read_text(f: _ToolField, width: int) -> list[tuple[str, str]]:
     return [("class:preview.body", line) for line in wrap_text(f.text or "(nothing yet)", width)]
 
 
-def _tracked(setting: StorySetting) -> str:
-    """What a caption says after itself of the flags a setting holds
-    together — the sections the supervisor follows — the ones on, as the
-    page's caption names them (`web/static/js/screens/tools.js`): ""
-    for a setting with none."""
-    on = [
-        flag.label[:1].lower() + flag.label[1:]
-        for held in setting.values
-        if isinstance(held.value, dict)
-        for flag in held.choices
-        if held.value.get(flag.name)
-    ]
-    if not on:
-        return ""
-    listed = on[0] if len(on) == 1 else f"{', '.join(on[:-1])} and {on[-1]}"
-    return f" {listed}."
+def _runs(name: str) -> str:
+    """When the agent `name` runs, as its panel says it: the head, its own
+    sentence after it where it has one, then a line each."""
+    lead = _RUNS_LEAD.get(name)
+    # the sentence runs on from the head, one paragraph
+    head = f"{_RUNS_HEAD} {lead[:1].lower()}{lead[1:]}" if lead else _RUNS_HEAD
+    return "\n".join([head, *(f"- {line}" for line in _RUNS[name])])
 
 
 def _caption(text: str, lead: str, width: int) -> StyleAndTextTuples:

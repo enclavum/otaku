@@ -101,6 +101,7 @@ from otaku.backend.errors import Conflict, Invalid, NotFound
 from otaku.backend.story.agents.orchestrator import AgentOrchestrator
 from otaku.backend.story.state import services as story_state
 from otaku.backend.story.state.services import get_open_question
+from otaku.providers import DrawingAspect
 from otaku.settings import models as models_file
 from otaku.store.story import StorySettingDB
 from scenarios.api.library.test_cards import CARD, CAT, SERAPHINA
@@ -2494,6 +2495,31 @@ class TestIllustrator:
         finally:
             app.close()
 
+    def test_a_message_keeps_the_shape_it_was_first_pictured_in(
+        self, server: scripted.ModelServer, drawing: DrawingServer, tmp_path: Path
+    ) -> None:
+        app = illustrated(server, drawing, tmp_path)
+        try:
+            story = illustrating(app)
+            portrait = {"aspect": DrawingAspect.PORTRAIT}
+            app.api.stories.settings.update(story, "illustrator", values=portrait)
+            app.play("I climb the stairs.")
+            reply = app.messages[-1]
+            orchestrator = AgentOrchestrator(app.backend)
+            orchestrator.illustrate(story, reply.id)
+            first = wait_for_picture(app, reply.id)
+            assert first.drawing_request["aspect"] == "portrait"
+            for size in inputs_of(drawing.prompts[-1], "EmptyFlux2LatentImage"):
+                assert size["width"] * 4 == size["height"] * 3  # upright, 3:4
+            # the story's shape changed since: the message's next picture keeps its own
+            square = {"aspect": DrawingAspect.SQUARE}
+            app.api.stories.settings.update(story, "illustrator", values=square)
+            orchestrator.illustrate(story, reply.id)
+            second = wait_for_picture(app, reply.id, other_than=first.id)
+            assert second.drawing_request["aspect"] == "portrait"
+        finally:
+            app.close()
+
     def test_a_characters_card_portrait_is_sent_along_and_named(
         self, server: scripted.ModelServer, drawing: DrawingServer, tmp_path: Path
     ) -> None:
@@ -3003,7 +3029,7 @@ def illustrated(
     set_drawing_provider(root, drawing.url)
     app = launch(root, server, spec=f"{provider}/{MODEL}")
     # drawn with its Klein, the drawing model kept for every story that names none
-    app.api.app.update(models={ModelRole.DRAWING: ModelRef("comfyui", WORKFLOW)})
+    app.api.app.update(models={ModelRole.ILLUSTRATION: ModelRef("comfyui", WORKFLOW)})
     return app
 
 

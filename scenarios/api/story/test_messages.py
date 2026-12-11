@@ -46,6 +46,7 @@ from otaku.backend.story.messages.schemas import (
 from otaku.backend.story.play import NO_PICTURE_ON_TEXT, NOTHING_TO_SEND
 from otaku.backend.story.stories.schemas import Story
 from otaku.context.assembler import JoinType, estimate_tokens
+from otaku.providers import DrawingAspect
 from otaku.settings import models as models_file
 from otaku.store.schema import Message
 from otaku.terminal.commands import FULL_SCREEN, SHORTCUTS
@@ -666,6 +667,21 @@ class TestDraw:
             assert shown.selected and shown.prompt == "PICTURE a lantern on wet stairs"
             # no prompt job and no reply: no model was asked about it
             assert not any("lantern" in json.dumps(body) for body in server.requests)
+        finally:
+            app.close()
+
+    def test_its_picture_is_drawn_in_the_storys_shape(
+        self, server: scripted.ModelServer, drawing: DrawingServer, tmp_path: Path
+    ) -> None:
+        app = illustrated(server, drawing, tmp_path)
+        try:
+            story = illustrating(app)
+            square = {"aspect": DrawingAspect.SQUARE}
+            app.api.stories.settings.update(story, "illustrator", values=square)
+            app.play("I climb the stairs.")
+            app.play("/draw a lantern on wet stairs")
+            picture = wait_for_picture(app, app.messages[-1].id)
+            assert picture.drawing_request["aspect"] == "square"
         finally:
             app.close()
 

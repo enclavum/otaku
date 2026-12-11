@@ -82,19 +82,20 @@ def convert_to_api(
 ) -> tuple[Graph, list[str]]:
     """The API graph of `workflow`, saved by ComfyUI's editor, read with the
     node definitions `object_info` — and a sentence for each thing that
-    could not be carried over: a node ComfyUI does not have, one only its
-    editor can fill."""
+    could not be carried over: the kinds of node ComfyUI does not list,
+    in one, first; a node only its editor can fill."""
     nodes, links = _flatten(workflow)
     by_id = {str(node["id"]): node for node in nodes}
     graph: Graph = {}
     problems: list[str] = []
+    missing_types: dict[str, list[str]] = {}
     for node_id, node in by_id.items():
         class_type = node.get("type")
         if class_type in _VIRTUAL or node.get("mode") in (_MUTED, _BYPASSED):
             continue
         info = object_info.get(str(class_type))
         if info is None:
-            problems.append(f"node {node_id}: ComfyUI has no node {class_type!r}")
+            missing_types.setdefault(str(class_type), []).append(node_id)
             continue
         inputs, queued = _read_widgets(node, info)
         if queued:
@@ -119,7 +120,28 @@ def convert_to_api(
             value = graph.get(source, {}).get("inputs", {}).get(widget, _MISSING)
             if node_id in graph and value is not _MISSING and not isinstance(value, list):
                 graph[node_id]["inputs"][name] = value
-    return graph, problems
+    return graph, [_describe_missing_types(missing_types), *problems] if missing_types else problems
+
+
+def _describe_missing_types(missing_types: dict[str, list[str]]) -> str:
+    """Why nodes of the kinds named cannot be carried over, each kind with
+    its nodes: ComfyUI leaves out of its definitions a node it lacks, and
+    one whose definition failed — a loader whose models folder it cannot
+    read."""
+    kinds = [
+        f"{class_type!r} ({'node' if len(ids) == 1 else 'nodes'} {', '.join(ids)})"
+        for class_type, ids in missing_types.items()
+    ]
+    if len(kinds) == 1:
+        return (
+            f"ComfyUI does not list {kinds[0]} — it is not installed, "
+            "or ComfyUI could not read the models it loads"
+        )
+    named = f"{', '.join(kinds[:-1])} and {kinds[-1]}"
+    return (
+        f"ComfyUI does not list {named} — they are not installed, "
+        "or ComfyUI could not read the models they load"
+    )
 
 
 # ---------- widgets ----------

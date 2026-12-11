@@ -89,7 +89,7 @@ class AppResource(Resource):
         what each write says. The writing one is played on from now on, its
         saved settings following it, and is never unpinned; None unpins
         another — extraction follows the writing one again, dictation and
-        drawing have none. Raises Invalid with nothing to change, and
+        illustration have none. Raises Invalid with nothing to change, and
         whatever each write refuses."""
         app = self._app
         said: list[str] = []

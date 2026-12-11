@@ -6,7 +6,9 @@ The prompt job pictures the newest of its messages; a drawing is of one
 subject — a message, a character or a place — named in the agents log
 by ids, never by a name, and asks no provider's engine. What a drawing
 sent is kept as the illustration keeps it, its texts as sent and the
-pictures it sent by file name (`describe_request`). A run that failed, or a
+pictures it sent by file name (`describe_request`), and the shape it was
+drawn in read back from it, wide where it names none (`read_request_aspect`).
+A prompt job carries the shape its picture is to be drawn in. A run that failed, or a
 prompt job that found no room or its model, counts as failed — the last
 handled, so logged as a warning, a failure as an error — one stopped as
 cancelled, and its summary is its status, never the error.
@@ -24,6 +26,7 @@ from otaku.agents.illustrator.job import (
     IllustratorResult,
     IllustratorStatus,
     IllustratorSubject,
+    read_request_aspect,
 )
 from otaku.logging import LogLevel
 from otaku.providers import DrawingAspect, DrawingReference, DrawingRequest, ProviderClient
@@ -69,6 +72,16 @@ class TestDrawJob:
             "references": ["crd-0001-a.jpg"],
         }
         assert job.describe_request(request, 0)["references"] == []
+
+    def test_the_shape_it_was_drawn_in_is_read_back_from_what_is_kept(self) -> None:
+        for aspect in DrawingAspect:
+            request = DrawingRequest(positive_prompt="Mara.", aspect=aspect)
+            kept = draw_job(story=3, request=request).describe_request(request, 0)
+            assert read_request_aspect(kept) is aspect
+
+    def test_a_request_kept_naming_no_shape_reads_as_wide(self) -> None:
+        assert read_request_aspect({}) is DrawingAspect.LANDSCAPE
+        assert read_request_aspect({"aspect": "round"}) is DrawingAspect.LANDSCAPE
 
 
 class TestSubject:
@@ -137,6 +150,7 @@ def prompt_job(*, story: int, message: int) -> IllustratorPromptJob:
         short_template="",
         past_prompt=None,
         context_in_force=None,
+        aspect=DrawingAspect.LANDSCAPE,
     )
 
 

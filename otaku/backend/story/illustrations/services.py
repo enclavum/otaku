@@ -1,5 +1,6 @@
 """A story's illustrations as a frontend reaches them: whether the story
-can be illustrated (`can_illustrate`), and the refusal where it cannot
+can be illustrated (`can_illustrate`), why it waits for a reply where it
+cannot yet (`find_illustrate_issue`), and the refusal where it cannot
 (`validate_illustrator`); the illustrator asked for a picture of a
 message (`illustrate`), its work read as it stands — its progress and
 the picture so far among it (`get_illustrator_work`, `get_preview`) —
@@ -32,12 +33,18 @@ from otaku.backend.errors import (
 from otaku.backend.story.agents.illustrator import find_drawing_issue
 from otaku.backend.story.agents.orchestrator import AgentOrchestrator
 from otaku.backend.story.settings.services import settings_of
-from otaku.providers import DrawingProgress
+from otaku.providers import DrawingAspect, DrawingProgress
 from otaku.settings.state import ModelRole
 from otaku.store.schema import Illustration, Message
 
 NO_SUCH_ILLUSTRATION = "No such illustration in this story."
 _OFF = "The illustrator is off for this story."
+# Why the picture button waits — what it pictures is the newest reply —
+# and the way to a picture meanwhile.
+_AFTER_A_REPLY = (
+    "Can only illustrate the story after an assistant turn.\n"
+    "You can use the /draw command to generate an image with a custom prompt."
+)
 _DOES_NOT_FIT = (
     "The story does not fit the model's context, even summarized, "
     "so the illustrator cannot read it."
@@ -68,14 +75,15 @@ class IllustratorWork:
     stands (`status`), the message it pictures, whether it is writing
     what to draw or drawing it (`is_drawing`), what the picture shows in
     a few words once the prompt job wrote it (`caption`, "" before, and
-    for a `/draw` line's), and how far the drawing is — None before it
-    reports, and once it is over."""
+    for a `/draw` line's), how far the drawing is — None before it
+    reports, and once it is over — and the shape the picture is drawn in."""
 
     status: AgentJobStatus
     message_id: int
     is_drawing: bool
     caption: str
     progress: DrawingProgress | None
+    aspect: DrawingAspect
 
 
 # ---------- whether the story can be illustrated ----------
@@ -85,7 +93,24 @@ def can_illustrate(app: App, story_id: int, newest: Message | None) -> bool:
     """Whether the story's newest message — `newest`, the head — can be
     pictured: a reply, the story's illustrator on, a model in use to write
     what to draw, and the engine it draws by able to draw."""
-    if newest is None or newest.role != "assistant" or app._model(ModelRole.WRITING) is None:
+    return _is_reply(newest) and _can_draw(app, story_id)
+
+
+def find_illustrate_issue(app: App, story_id: int, newest: Message | None) -> str:
+    """Why the story's illustrator, able to draw, cannot picture it now:
+    its newest message — `newest`, the head — is no reply. "" where it can,
+    and where it could not draw anyway."""
+    return _AFTER_A_REPLY if not _is_reply(newest) and _can_draw(app, story_id) else ""
+
+
+def _is_reply(newest: Message | None) -> bool:
+    return newest is not None and newest.role == "assistant"
+
+
+def _can_draw(app: App, story_id: int) -> bool:
+    """The story's illustrator on, a model in use to write what to draw,
+    and the engine it draws by able to draw."""
+    if app._model(ModelRole.WRITING) is None:
         return False
     settings = settings_of(app, story_id)
     return settings.illustrator.enabled and not find_drawing_issue(app, settings)
@@ -199,7 +224,12 @@ def _read_work(app: App, future: AgentJobFuture) -> IllustratorWork:
         caption = str(job.prompt_response.get("caption", ""))
         progress = AgentOrchestrator(app).drawing_progress(job.story_id)
         return IllustratorWork(
-            status, message_id, True, caption, progress if not future.done() else None
+            status,
+            message_id,
+            True,
+            caption,
+            progress if not future.done() else None,
+            job.drawing_request.aspect,
         )
     assert isinstance(job, IllustratorPromptJob)  # the agent's two kinds of job
     caption = ""
@@ -213,7 +243,7 @@ def _read_work(app: App, future: AgentJobFuture) -> IllustratorWork:
                 status = AgentJobStatus(AgentJobState.RUNNING, None)
             else:
                 status = AgentJobStatus(AgentJobState.FAILED, _NOTHING_DRAWN)
-    return IllustratorWork(status, job.message_id, False, caption, None)
+    return IllustratorWork(status, job.message_id, False, caption, None, job.aspect)
 
 
 def _report(result: IllustratorResult) -> str:

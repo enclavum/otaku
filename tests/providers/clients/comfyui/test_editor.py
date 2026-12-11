@@ -204,7 +204,23 @@ class TestNodes:
     def test_a_node_comfyui_has_not_is_a_problem(self) -> None:
         graph, problems = convert_to_api(editor([node(5, "NoSuchNode", [])]), DEFINITIONS)
         assert graph == {}
-        assert problems == ["node 5: ComfyUI has no node 'NoSuchNode'"]
+        assert len(problems) == 1
+        assert "'NoSuchNode'" in problems[0] and "5" in problems[0]
+
+    def test_the_kinds_comfyui_has_not_are_one_problem_first_each_with_its_nodes(self) -> None:
+        saved = editor(
+            [
+                node(4, "Gone", []),
+                node(6, "Webcam", []),
+                node(12, "Gone", []),
+                node(7, "Missing", []),
+            ]
+        )
+        _, problems = convert_to_api(saved, DEFINITIONS)
+        assert len(problems) == 2
+        missing, webcam = problems
+        assert "'Gone' (nodes 4, 12)" in missing and "'Missing' (node 7)" in missing
+        assert "Webcam" in webcam
 
     def test_an_input_only_the_editor_fills_is_a_problem(self) -> None:
         graph, problems = convert_to_api(editor([node(6, "Webcam", [])]), DEFINITIONS)

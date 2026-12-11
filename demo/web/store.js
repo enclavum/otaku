@@ -222,6 +222,7 @@ function storyOf(story) {
     can_attach: MODEL_CAPABILITIES.vision,
     // the demo has no drawing engine: no story of it can be illustrated
     can_illustrate: false,
+    illustrate_issue: "",
     // the demo's models run in the visitor's browser: nothing leaves it
     is_on_cloud: false,
     question: questionOf(story),
@@ -572,12 +573,14 @@ export function supportRequest(body) {
    asks those running on this machine, "cloud" the rest, a name that one
    alone, and a provider outside the scope is not asked. The vocabulary is
    the captured listing's. */
-export function providers(scope = "") {
+export function providers(scope = "", probe = true) {
   const rows = [demoProvider(), ...state.listing.providers.map(unreachable)];
   const isNamed = scope && scope !== "local" && scope !== "cloud";
   if (isNamed && !rows.some((row) => row.id === scope)) throw notFound(`No provider is named ${scope}.`);
+  // `probe` false asks nobody, as the product's listing (`list_providers`)
   const inScope = (row) =>
-    scope === "local" ? row.locality === "local" : scope === "cloud" ? row.locality !== "local" : !scope || row.id === scope;
+    probe &&
+    (scope === "local" ? row.locality === "local" : scope === "cloud" ? row.locality !== "local" : !scope || row.id === scope);
   const notAsked = (row) => ({ ...row, asked: false, answered: false, failure: null, capabilities: null, models: [] });
   return {
     providers: rows.map((row) => (inScope(row) ? row : notAsked(row))),

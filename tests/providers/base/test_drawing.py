@@ -3,7 +3,8 @@ contract.
 
 A picture's shape gives its size in its exact ratio — a landscape 16:9,
 a portrait 3:4, a square 1:1 — each side a multiple of 16, the size of
-those nearest the area asked (`DrawingAspect.size`). A picture sent
+those nearest the area asked (`DrawingAspect.size`); a shape is read
+back from its word, no other word naming one (`from_value`). A picture sent
 along is a data URI, which the request log keeps as a note of its size.
 A picture's bytes are read from base64, a data URI's included, nothing
 else read as one (`decode`); its type from its first bytes, PNG where
@@ -59,6 +60,16 @@ class TestSize:
     def test_a_tiny_area_is_the_smallest_size_of_the_ratio(self) -> None:
         assert DrawingAspect.LANDSCAPE.size(10) == (256, 144)
         assert DrawingAspect.PORTRAIT.size(10) == (48, 64)
+
+
+class TestAspectWord:
+    def test_each_shape_is_read_back_from_its_word(self) -> None:
+        for aspect in DrawingAspect:
+            assert DrawingAspect.from_value(aspect.value) is aspect
+
+    def test_any_other_word_names_none(self) -> None:
+        for value in ("round", "", None, 16, "LANDSCAPE"):
+            assert DrawingAspect.from_value(value) is None
 
 
 class TestReference:

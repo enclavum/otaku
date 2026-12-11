@@ -155,13 +155,14 @@ class ProviderModels:
         self._auth = auth
         self._http = http
         # The last listing, by name, with the model's own facts kept
-        # across listings that could not read them. A listing is never
-        # served from here — `list` reads it only to carry a model's own
-        # facts into the next one; `get` serves the cached entry with
-        # the engine's word merged over it. The lock covers each read
-        # and write, never a call to the engine: the picker's fan-out
-        # and the app's turn share one client.
+        # across listings that could not read them: `list` reads it to
+        # carry a model's own facts into the next one, `get` serves the
+        # cached entry with the engine's word merged over it, and a
+        # picker shows it whole while it asks again (`list_cached`). The
+        # lock covers each read and write, never a call to the engine:
+        # the picker's fan-out and the app's turn share one client.
         self._cached_models: dict[str, ModelInfo] = {}
+        self._is_cached = False
         self._lock = threading.Lock()
 
     # ---------- the protocol ----------
@@ -180,6 +181,7 @@ class ProviderModels:
                 entry = model if cached is None else self._merge(cached, model)
                 fresh[model.name] = self._settle_kinds(entry)
             self._cached_models = fresh
+            self._is_cached = True
         return list(fresh.values())
 
     @final
@@ -226,6 +228,15 @@ class ProviderModels:
             return found
         self.load(found.name, on_idle=on_idle)
         return self.get(found.name, timeout) or found
+
+    @final
+    def list_cached(self) -> Listing | None:
+        """The models as the last listing left them, in its order, nothing
+        asked of the engine — what a picker shows while it asks again.
+        None before anything listed them. In memory alone: a new client,
+        a new launch, starts with none."""
+        with self._lock:
+            return list(self._cached_models.values()) if self._is_cached else None
 
     @final
     def cached(self, name: str) -> ModelInfo | None:

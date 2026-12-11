@@ -8,7 +8,7 @@
    Read once as it opens, from the story's messages along its chain: its
    chapters, the replies' prose, the reader's turns (left out at a press,
    the book flowing again), and the picture each message shows, with its
-   caption. Tool calls, questions and notes, and the lines with the model
+   caption — a /draw line's, its words. Tool calls, questions and notes, and the lines with the model
    out of character and their replies, are not the story and are left
    out. A row the story layouts run on into the one before it runs on
    into that paragraph here too (`join_type`), and a line written in them
@@ -101,7 +101,10 @@ function storyBlocks(messages) {
       blocks.push({
         kind: "fig",
         src: api.pictures.url(shown.picture.file),
-        text: shown.caption,
+        // a /draw line's picture is captioned by the line's own words, the
+        // prompt as typed: the story's addition and the negative prompt are
+        // the drawing's, never the line's
+        text: message.kind === "draw" ? proseOf(message) : shown.caption,
         shape: shown.aspect,
       });
       runOn = null;

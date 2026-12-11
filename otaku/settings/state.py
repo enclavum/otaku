@@ -41,15 +41,16 @@ class ModelRole(enum.Enum):
     writing the story — the model in use, played with and resumed; lore
     extraction, which asks the writing one while none is saved for it;
     dictation, which has none then; decisions, which have none then
-    either; and drawing, which has none then — the one the illustrator
-    draws with where a story names none, the last chosen, and a card's
-    portrait where the card window has picked none."""
+    either; illustration, which has none then — the one the illustrator
+    draws with where a story names none, the last chosen; and portraits, a
+    card's drawn with it, the illustration one where none is saved for it."""
 
     WRITING = "writing"
     EXTRACTION = "extraction"
     DICTATION = "dictation"
     DECISION = "decision"
-    DRAWING = "drawing"
+    ILLUSTRATION = "illustration"
+    PORTRAITS = "portraits"
 
 
 @dataclass(frozen=True)
@@ -121,7 +122,8 @@ def save(path: Path, state: StateConfig) -> None:
             row(f"extraction = {toml_scalar('' if extraction == writing else extraction)}", 'lore extraction uses this model; "" = the writing one'),
             row(f"dictation = {toml_scalar(state.models.get(ModelRole.DICTATION, ''))}", 'dictation uses this model; "" = none'),
             row(f"decision = {toml_scalar(state.models.get(ModelRole.DECISION, ''))}", 'decisions use this model; "" = none'),
-            row(f"drawing = {toml_scalar(state.models.get(ModelRole.DRAWING, ''))}", 'the illustrator draws with this where a story names none; "" = none'),
+            row(f"illustration = {toml_scalar(state.models.get(ModelRole.ILLUSTRATION, ''))}", 'the illustrator draws with this where a story names none; "" = none'),
+            row(f"portraits = {toml_scalar(state.models.get(ModelRole.PORTRAITS, ''))}", 'card portraits are drawn with this; "" = the illustration one'),
         ]
     )
     # fmt: on

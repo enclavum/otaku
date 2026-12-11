@@ -10,6 +10,7 @@ from pathlib import Path
 import pytest
 
 from otaku.backend.api import Conflict, Invalid, NotFound
+from otaku.providers import DrawingAspect
 from scenarios.api.story.test_agents import (
     PATIENCE,
     illustrated,
@@ -124,8 +125,43 @@ class TestIllustrator:
         try:
             story = illustrating(app)
             app.play("I climb the stairs.")
+            assert app.api.stories.get(story).illustrate_issue == ""
             app.play("/chapter The Tower")
-            assert not app.api.stories.get(story).can_illustrate
+            told = app.api.stories.get(story)
+            # able to draw, it says why it waits: the head is no reply
+            assert not told.can_illustrate and told.illustrate_issue
+        finally:
+            app.close()
+
+    def test_a_story_that_cannot_draw_says_no_reply_is_awaited(
+        self, server: scripted.ModelServer, drawing: DrawingServer, tmp_path: Path
+    ) -> None:
+        app = illustrated(server, drawing, tmp_path)
+        try:
+            story = illustrating(app)
+            app.play("I climb the stairs.")
+            app.play("/chapter The Tower")
+            app.api.stories.settings.update(story, "illustrator", enabled=False)
+            told = app.api.stories.get(story)
+            assert not told.can_illustrate and told.illustrate_issue == ""
+        finally:
+            app.close()
+
+    def test_its_work_and_its_picture_say_the_shape_it_is_drawn_in(
+        self, server: scripted.ModelServer, drawing: DrawingServer, tmp_path: Path
+    ) -> None:
+        app = illustrated(server, drawing, tmp_path)
+        try:
+            story = illustrating(app)
+            square = {"aspect": DrawingAspect.SQUARE}
+            app.api.stories.settings.update(story, "illustrator", values=square)
+            app.play("I climb the stairs.")
+            reply = app.messages[-1]
+            asked = app.api.stories.illustrator.create(story, message_id=reply.id)
+            assert asked.value.aspect is DrawingAspect.SQUARE
+            wait_for_picture(app, reply.id)
+            (shown,) = app.api.stories.messages.get(story, reply.id).illustrations
+            assert shown.aspect is DrawingAspect.SQUARE
         finally:
             app.close()
 

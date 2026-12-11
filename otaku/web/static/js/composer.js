@@ -21,6 +21,7 @@ import { api } from "./api/index.js";
 import { midReply, playLine, run } from "./commands.js";
 import { $, $$, element, encodeFile, pickFiles, setValue, span } from "./kit/dom.js";
 import * as held from "./play/held.js";
+import { isIllustrating } from "./play/plates.js";
 import { rows as syntaxRows } from "./play/language.js";
 import { settle, tell } from "./kit/status.js";
 import { draftTail, focusTail, stopPlaying, tailHost, tailText } from "./play/transcript.js";
@@ -152,7 +153,9 @@ export function holdSend(held) {
 /** One submitted line, wherever it came from — with the pictures staged
     beside it, which is what lets a line be nothing but pictures. */
 export async function submit(line) {
-  if (sendHeld) return;
+  // Send is out of reach while a picture is being made (`plates.js`): the
+  // box's Enter, and the canvas's, are held the same
+  if (sendHeld || isIllustrating()) return;
   const said = line.trim();
   // A line typed during a reply is refused the way every other door
   // refuses it — silence here trains the reader to press Enter twice.
@@ -339,7 +342,10 @@ function onKey(event) {
   const verb = { r: "/regen", u: "/undo", y: "/revert" }[event.key];
   if (verb && event.ctrlKey && !event.metaKey) {
     event.preventDefault();
-    run(verb);
+    // a verb out of reach — the last exchange's while a picture of its
+    // reply is being made (`plates.js`) — is not run by its key either
+    const button = $({ "/regen": "[data-turn='regen']", "/undo": "[data-turn='undo']", "/revert": "[data-revert]" }[verb]);
+    if (!button?.inert) run(verb);
     return;
   }
   if ((event.key === "ArrowUp" || event.key === "ArrowDown") && _walkable()) {

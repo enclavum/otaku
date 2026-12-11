@@ -59,9 +59,9 @@ at every call (`clients.comfyui.editor`) — and how that draws, its
 sampler, steps, CFG, the models a workflow loads, is set up in the
 engine, never in otaku. What a picture is drawn with is a model spec,
 `provider/name` (`comfyui/portrait.json`): a story's
-(`StorySettingIllustrator.drawing_model`), else the drawing role's, the
-last chosen (`config.md`) — and a card's portrait with the one its
-window's menu last picked, kept in the browser, else the role's. What
+(`StorySettingIllustrator.drawing_model`), else the illustration
+role's, the last chosen (`config.md`) — and a card's portrait with the
+portraits role's, else the illustration role's. What
 a model takes is the half's to say (`describe`; the page asks it through
 `api.providers.drawing_models`), asked where a drawing runs; why one
 cannot draw is read from the settings alone

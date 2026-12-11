@@ -592,8 +592,12 @@
     <span class="otk-lightbox__title"></span>
     <span class="otk-lightbox__count"></span>
     <span class="otk-lightbox__meta"></span>
-    <!-- the picture alone, in a new tab: `kit/pictures.js` points it at the file -->
-    <a class="otk-lightbox__open" target="_blank" rel="noopener" title="Open the picture in a new tab" aria-label="Open the picture in a new tab"><svg width="17" height="17" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></svg></a>
+    <!-- the picture alone in a new tab, and the file saved: `kit/pictures.js`
+         points both at the file -->
+    <span class="otk-lightbox__files">
+      <a class="otk-lightbox__open" target="_blank" rel="noopener" title="Open in a new tab" aria-label="Open in a new tab"><svg width="17" height="17" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></svg></a>
+      <a class="otk-lightbox__open" download title="Download" aria-label="Download"><svg width="17" height="17" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/></svg></a>
+    </span>
     <button type="button" class="otk-btn" data-close>Close <span class="otk-btn__key">esc</span></button>
   </div>
 </dialog>

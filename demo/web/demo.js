@@ -64,7 +64,7 @@ const ROUTES = {
   "PATCH /api/integrations/web-search": (p, q, b) => changed(store.updateWebSearch(need(b, "api_key"))),
   "POST /api/integrations/support-requests": (p, q, b) => changed(store.supportRequest(need(b, "body"))),
   // providers and models
-  "GET /api/providers": (p, q) => store.providers(q.get("scope") ?? ""),
+  "GET /api/providers": (p, q) => store.providers(q.get("scope") ?? "", q.get("probe") !== "false"),
   "GET /api/providers/{provider}": (p) => store.provider(p.provider),
   "PATCH /api/providers/{provider}": (p) => changed(store.updateProvider(p.provider)),
   "GET /api/providers/{provider}/models": (p) => items(store.models(p.provider)),

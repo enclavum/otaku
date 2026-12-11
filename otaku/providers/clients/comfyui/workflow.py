@@ -10,15 +10,20 @@ handed: the node definitions a conversion reads.
 
 from __future__ import annotations
 
-from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Protocol
 
 from otaku.providers.base.drawing import DrawingModelInfo
 from otaku.providers.clients.comfyui.editor import convert_to_api
 from otaku.providers.clients.comfyui.graph import Graph, Slots, WorkflowError, find_slots
 
 EXTENSION = ".json"  # what a saved workflow's file is named with
+
+
+class _DefinitionsReader(Protocol):
+    """ComfyUI's node definitions as last read — or, `fresh`, asked now."""
+
+    def __call__(self, *, fresh: bool = False) -> dict[str, Any]: ...
 
 
 @dataclass(frozen=True)
@@ -34,16 +39,23 @@ class Workflow:
 
     @classmethod
     def read(
-        cls, path: str, saved: object, read_definitions: Callable[[], dict[str, Any]]
+        cls,
+        path: str,
+        saved: object,
+        read_definitions: _DefinitionsReader,
     ) -> Workflow:
         """The workflow saved at `path` as `saved` — the editor's format,
         turned into the API's over the node definitions `read_definitions`
         answers, or the API's itself; one that cannot be drawn with says
-        why (`issue`). Raises the error family where the definitions
-        cannot be read."""
+        why (`issue`). Where those definitions cannot carry it over, it is
+        tried once more over fresh ones: the ones kept may predate a drive
+        mounted or a node installed. Raises the error family where the
+        definitions cannot be read."""
         try:
             if isinstance(saved, dict) and isinstance(saved.get("nodes"), list):
                 graph, problems = convert_to_api(saved, read_definitions())
+                if problems:
+                    graph, problems = convert_to_api(saved, read_definitions(fresh=True))
                 if problems:
                     raise WorkflowError("; ".join(problems))
             elif isinstance(saved, dict):

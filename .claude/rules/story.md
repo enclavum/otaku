@@ -97,7 +97,7 @@ a choice, what it is one of. A frontend draws the values it has a
 control and words for, and no other. A settings write moves no head, so
 it names none. The terminal's Agents & Tools tab and the page's Tools
 and Agents tabs keep one caption table, `_ABOUT`, in the same order, and
-the agents' own lines (`_INTRO`) — `terminal/screens/dossier/tools.py`
+when each agent runs (`_RUNS`) — `terminal/screens/dossier/tools.py`
 and `web/static/js/screens/tools.js`: change one, change both — but for
 the illustrator's, the page's alone: the terminal has no door to it. The
 page's tabs draw no groups: they are laid out as Scenes and Cast, an

@@ -186,12 +186,17 @@ class DrawingModelInfo:
 
 
 class DrawingAspect(enum.Enum):
-    """The shape of a picture; `value` is the word a prompt answer and a
-    frontend hold."""
+    """The shape of a picture; `value` is the word a stored request, a
+    story's setting and a frontend hold."""
 
     SQUARE = "square"
     PORTRAIT = "portrait"
     LANDSCAPE = "landscape"
+
+    @classmethod
+    def from_value(cls, value: object) -> DrawingAspect | None:
+        """The shape a word names; None for any other."""
+        return next((each for each in cls if each.value == value), None)
 
     @property
     def ratio(self) -> tuple[int, int]:

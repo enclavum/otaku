@@ -86,8 +86,9 @@ updates this file in the same commit.
   provider draws with — a model, or a ComfyUI workflow — listed by its
   provider as a model of the drawing kind and named by its spec, the
   provider and its own name for it (`comfyui/portrait.json`): a
-  story's, else the drawing role's, the one kept for every story that
-  names none; a card portrait's, the one its window picked.
+  story's, else the illustration role's, the one kept for every story
+  that names none; a card portrait's, the portraits role's, else the
+  illustration role's.
 - The illustrator's prompt job returns a structured prompt: the picture
   in words, its caption, and who is in frame.
   The drawing made of it is sent as a drawing request: a positive and a
@@ -100,6 +101,9 @@ updates this file in the same commit.
 - A redraw sends the drawing request again with a new seed, and adds an
   illustration of the same subject. One of a subject's illustrations is
   selected: the one it shows.
+- A picture's shape is wide, square or tall. A message's illustrations
+  share one, the shape its first was drawn in; a message with none yet is
+  drawn in the story's shape, its illustrator setting's.
 - The page sets a message's selected illustration after its reply as a
   plate, as a book sets one; the terminal shows none.
 - A `/draw` line is a picture asked in the reader's own words: a message

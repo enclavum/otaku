@@ -40,7 +40,8 @@ class ListedProvider(Schema):
     name either, so it says unknown); whether a section is written and
     the url it holds, whether it was asked and answered — the package's sentence for why
     where it was asked and could not (a dead server, a rejected key, an
-    error status) — where the key it sends comes from (the key itself
+    error status); answered and not asked, its models as its last listing
+    left them — where the key it sends comes from (the key itself
     never comes back out), the kinds of model it can serve, known without
     asking it (`kinds`, none for a section no supported provider is named
     for), and, where it answered, what it can do and the models it

@@ -48,6 +48,16 @@ WITH_REFERENCE: dict[str, Any] = {
 }
 
 
+# A workflow of one node, and the definitions that carry it over.
+_SAVES_ONLY: dict[str, Any] = {
+    "nodes": [{"id": 1, "type": "SaveImage", "mode": 0, "widgets_values": ["otaku"]}],
+    "links": [],
+}
+_SAVE_IMAGE: dict[str, Any] = {
+    "SaveImage": {"input": {"required": {"filename_prefix": ["STRING"]}}}
+}
+
+
 class TestRead:
     def test_the_api_format_is_read_as_it_is_no_definitions_asked(self) -> None:
         workflow = Workflow.read("folder/cat.json", API, _never_asked)
@@ -64,20 +74,38 @@ class TestRead:
         }
         asked: list[bool] = []
 
-        def definitions() -> dict[str, Any]:
-            asked.append(True)
+        def definitions(*, fresh: bool = False) -> dict[str, Any]:
+            asked.append(fresh)
             return {"SaveImage": {"input": {"required": {"filename_prefix": ["STRING"]}}}}
 
         workflow = Workflow.read("cat.json", saved, definitions)
-        assert asked == [True]
+        # carried over by the kept definitions: none asked afresh
+        assert asked == [False]
         # read and converted, but no sampler: it cannot be drawn with
         assert workflow.slots is None and workflow.issue.startswith("cat cannot be used: ")
 
     def test_a_node_comfyui_has_not_makes_it_unusable_saying_so(self) -> None:
         saved = {"nodes": [{"id": 3, "type": "Gone", "mode": 0}], "links": []}
-        workflow = Workflow.read("cat.json", saved, dict)
+        workflow = Workflow.read("cat.json", saved, _knowing())
         assert workflow.slots is None
-        assert workflow.issue == "cat cannot be used: node 3: ComfyUI has no node 'Gone'"
+        assert workflow.issue.startswith("cat cannot be used: ") and "'Gone'" in workflow.issue
+
+    def test_a_node_the_kept_definitions_lack_is_looked_for_in_fresh_ones(self) -> None:
+        asked: list[bool] = []
+
+        def definitions(*, fresh: bool = False) -> dict[str, Any]:
+            # the node installed, or its drive mounted, since the kept ones were read
+            asked.append(fresh)
+            return _SAVE_IMAGE if fresh else {}
+
+        workflow = Workflow.read("cat.json", _SAVES_ONLY, definitions)
+        assert asked == [False, True]
+        # carried over this time — only the missing sampler stands in its way
+        assert "'SaveImage'" not in workflow.issue
+
+    def test_fresh_definitions_lacking_it_too_leave_it_unusable(self) -> None:
+        workflow = Workflow.read("cat.json", _SAVES_ONLY, _knowing())
+        assert workflow.slots is None and "'SaveImage'" in workflow.issue
 
     def test_what_is_no_workflow_cannot_be_used(self) -> None:
         for saved in ([], "text", None, {}):
@@ -108,5 +136,10 @@ class TestDescribe:
         assert not (info.can_take_negative_prompt or info.can_set_size or info.can_set_seed)
 
 
-def _never_asked() -> dict[str, Any]:
+def _never_asked(*, fresh: bool = False) -> dict[str, Any]:
     raise AssertionError("the definitions are read only for the editor's format")
+
+
+def _knowing(**definitions: Any) -> Any:
+    """A definitions reader answering `definitions`, kept or fresh alike."""
+    return lambda *, fresh=False: dict(definitions)

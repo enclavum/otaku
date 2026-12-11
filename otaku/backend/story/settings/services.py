@@ -52,7 +52,7 @@ from otaku.context.syntax import OOC_FRAME
 from otaku.context.tools import ToolSet
 from otaku.prompts import Prompts
 from otaku.prompts import load as load_prompts
-from otaku.providers import Locality, ModelKind, templates
+from otaku.providers import DrawingAspect, Locality, ModelKind, templates
 from otaku.settings.state import ModelRef, ModelRole
 from otaku.store import Store
 from otaku.store.schema import Message
@@ -674,10 +674,11 @@ class StorySettingIllustrator(StorySetting):
     (`prompt_model`, a spec, "" for the one that wrote the reply) — the story's own has it
     read the story's last messages, as the supervisor's does; what it draws
     with (`drawing_model`, a provider's drawing model as a spec, "" for the
-    one kept for every story that names none, the drawing role's — which a
-    choice here becomes too); the prompt part common to every picture in
-    the story (`prompt_addon`) and what every picture is drawn without
-    (`negative_prompt`)."""
+    one kept for every story that names none, the illustration role's — which a
+    choice here becomes too); the shape a picture is drawn in where its
+    message has none yet (`aspect`, wide until the story says otherwise);
+    the prompt part common to every picture in the story (`prompt_addon`)
+    and what every picture is drawn without (`negative_prompt`)."""
 
     name = "illustrator"
     label = "Illustrator agent"
@@ -685,6 +686,12 @@ class StorySettingIllustrator(StorySetting):
     values = (
         Text("prompt_model", label="Model"),
         Text("drawing_model", label="Drawing model"),
+        Choice(
+            "aspect",
+            label="Shape",
+            choices=tuple(DrawingAspect),
+            default=DrawingAspect.LANDSCAPE,
+        ),
         Text("prompt_addon", label="Prompt add-on"),
         Text("negative_prompt", label="Negative prompt"),
     )
@@ -700,6 +707,12 @@ class StorySettingIllustrator(StorySetting):
         """The spec of what the story's pictures are drawn with; "" for the
         one kept for every story that names none."""
         return str(self.value("drawing_model")).strip()
+
+    @property
+    def aspect(self) -> DrawingAspect:
+        """The shape a picture is drawn in where its message has none yet."""
+        found = self.value("aspect")
+        return found if isinstance(found, DrawingAspect) else DrawingAspect.LANDSCAPE
 
     @property
     def prompt_addon(self) -> str:
@@ -721,11 +734,11 @@ class StorySettingIllustrator(StorySetting):
 
     def on_save(self, app: App, values: Mapping[str, object]) -> None:
         """A drawing model chosen becomes the one kept for every story that
-        names none, the drawing role's: the last chosen — best-effort, never
+        names none, the illustration role's: the last chosen — best-effort, never
         failing the write it rides."""
         chosen = values.get("drawing_model")
         if isinstance(chosen, str) and chosen:
-            models = {**app._state_config().models, ModelRole.DRAWING: chosen}
+            models = {**app._state_config().models, ModelRole.ILLUSTRATION: chosen}
             app._update_state_config(models=models, best_effort=True)
 
 
@@ -879,7 +892,7 @@ def _validate_model(app: App, values: Mapping[str, object], *, name: str) -> Map
 
 def _validate_drawing_model(app: App, values: Mapping[str, object]) -> Mapping[str, object]:
     """A story's drawing model, written as its provider lists it, held to
-    what the drawing role's pin is (`listed_model`): a drawing model of a
+    what the illustration role's pin is (`listed_model`): a drawing model of a
     provider configured; "" for the one kept for every story that names
     none. Raises Invalid for a spec half written, and as the check does."""
     given = values.get("drawing_model")

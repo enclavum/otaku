@@ -513,6 +513,16 @@
      "choices": []
     },
     {
+     "name": "aspect",
+     "label": "Shape",
+     "value": "landscape",
+     "choices": [
+      "square",
+      "portrait",
+      "landscape"
+     ]
+    },
+    {
      "name": "prompt_addon",
      "label": "Prompt add-on",
      "value": "",

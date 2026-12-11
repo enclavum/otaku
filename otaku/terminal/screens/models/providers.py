@@ -210,22 +210,7 @@ class ProviderPanel(ModelPickerBase):
                 remaining = _EDIT_DWELL - (time.monotonic() - started)
                 if remaining > 0:
                     time.sleep(remaining)
-            rows = [
-                ModelEntry(
-                    full_spec=f"{name}/{model.name}",
-                    provider_name=name,
-                    model=model.name,
-                    loaded=model.state is ModelState.LOADED if _manages(row) else True,
-                    can_manage=_manages(row),
-                    size_bytes=model.size,
-                    context_length=model.context_length,
-                    context_loaded=model.context_loaded,
-                    cloud=row.locality is not Locality.LOCAL,
-                    kinds=model.kinds,
-                )
-                for row in fetched
-                for model in row.models
-            ]
+            rows = entries_of(fetched)
             # Concurrent refreshes (both catalogs at open, say) rebuild
             # the same list — the swap happens under the lock, so no
             # worker starts from a list another is replacing.
@@ -269,6 +254,27 @@ def _ordered(entries: list[ModelEntry], order: dict[str, int]) -> list[ModelEntr
         entries,
         key=lambda e: (order.get(e.provider_name, len(order)), e.provider_name),
     )
+
+
+def entries_of(providers: list[ListedProvider]) -> list[ModelEntry]:
+    """The list's rows for providers that answered — asked now, or as
+    their last listing left them — each model of each, in their order."""
+    return [
+        ModelEntry(
+            full_spec=f"{row.id}/{model.name}",
+            provider_name=row.id,
+            model=model.name,
+            loaded=model.state is ModelState.LOADED if _manages(row) else True,
+            can_manage=_manages(row),
+            size_bytes=model.size,
+            context_length=model.context_length,
+            context_loaded=model.context_loaded,
+            cloud=row.locality is not Locality.LOCAL,
+            kinds=model.kinds,
+        )
+        for row in providers
+        for model in row.models
+    ]
 
 
 def _manages(provider: ListedProvider) -> bool:

@@ -571,6 +571,12 @@ export function wireLayout(written) {
           tell(answer.notice, "otk-error");
           return;
         }
+        /* How a line typed now joins the story in the new layout — the
+           backend's — known before the layout is drawn: the canvas opens on
+           its typing place, which would otherwise stand as the old layout
+           had it a moment and move. */
+        const story = await api.stories.get(layoutStory);
+        if (!story.refused) joinNext(story.next_join);
         apply(value);
         // the page redrawn IS the answer: nothing said on the status line
         await written("");

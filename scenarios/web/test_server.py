@@ -1465,6 +1465,23 @@ class TestThePicker:
         listed = page.get("/api/providers?probe=false")["providers"]
         assert not any(p["asked"] for p in listed)
 
+    def test_a_slow_listing_keeps_no_other_answer_waiting(
+        self, page: Page, server: ModelServer
+    ) -> None:
+        # The providers are listed off the app's thread: an engine taking
+        # its time to list holds up nothing behind it.
+        server.list_delay = 3.0
+        listing = threading.Thread(target=page.get, args=("/api/providers",))
+        listing.start()
+        try:
+            time.sleep(0.3)
+            started = time.monotonic()
+            assert page.status("/api/stories") == 200
+            assert time.monotonic() - started < 2.0
+            assert listing.is_alive(), "the listing was over — the story proves nothing"
+        finally:
+            listing.join(timeout=30)
+
 
 class TestOpenToTheNetwork:
     """`[web] host = 0.0.0.0` is the documented way to reach otaku from
@@ -1803,10 +1820,10 @@ class TestDrawingOverTheWire:
     ) -> None:
         with serving(server, tmp_path, prepare=_drawing_by(drawing)) as page:
             _draw_with_klein(page)
-            kept = page.get("/api/app")["models"]["drawing"]
+            kept = page.get("/api/app")["models"]["illustration"]
             assert (kept["provider"], kept["name"]) == ("comfyui", WORKFLOW)
-            assert page.patch("/api/app", {"models": {"drawing": None}})["notice"]
-            assert "drawing" not in page.get("/api/app")["models"]
+            assert page.patch("/api/app", {"models": {"illustration": None}})["notice"]
+            assert "illustration" not in page.get("/api/app")["models"]
 
     def test_the_illustrator_says_where_it_is_polled_and_its_preview_is_never_kept(
         self, server: ModelServer, drawing: DrawingServer, tmp_path: Path
@@ -2083,7 +2100,7 @@ def _draw_with_klein(page: Page) -> None:
     """The scripted ComfyUI's Klein pinned as the drawing model kept for
     every story that names none, as the page's picker pins it."""
     model = {"provider": "comfyui", "name": WORKFLOW}
-    assert page.patch("/api/app", {"models": {"drawing": model}})["notice"]
+    assert page.patch("/api/app", {"models": {"illustration": model}})["notice"]
 
 
 def _answering_the_illustrator(body: dict[str, Any]) -> str:

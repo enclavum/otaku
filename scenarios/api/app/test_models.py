@@ -1053,15 +1053,30 @@ class TestDrawingModels:
     def test_the_one_kept_for_every_story_is_pinned_and_held_to_one_that_draws(
         self, drawn: App
     ) -> None:
-        drawn.api.app.update(models={ModelRole.DRAWING: ModelRef("comfyui", WORKFLOW)})
-        kept = drawn.api.app.get().models[ModelRole.DRAWING]
+        drawn.api.app.update(models={ModelRole.ILLUSTRATION: ModelRef("comfyui", WORKFLOW)})
+        kept = drawn.api.app.get().models[ModelRole.ILLUSTRATION]
         assert (kept.provider, kept.name) == ("comfyui", WORKFLOW)
         state = tomllib.loads(drawn.paths.state_file.read_text(encoding="utf-8"))
-        assert state["models"]["drawing"] == f"comfyui/{WORKFLOW}"
+        assert state["models"]["illustration"] == f"comfyui/{WORKFLOW}"
         drawn.api.providers.list(scope=PROVIDER)  # its rows listed: a model that writes
         with pytest.raises(Refused):
-            drawn.api.app.update(models={ModelRole.DRAWING: ModelRef(PROVIDER, MODEL)})
-        assert drawn.api.app.get().models[ModelRole.DRAWING].name == WORKFLOW
+            drawn.api.app.update(models={ModelRole.ILLUSTRATION: ModelRef(PROVIDER, MODEL)})
+        assert drawn.api.app.get().models[ModelRole.ILLUSTRATION].name == WORKFLOW
+
+    def test_card_portraits_have_a_role_of_their_own_held_to_one_that_draws(
+        self, drawn: App
+    ) -> None:
+        drawn.api.app.update(models={ModelRole.PORTRAITS: ModelRef("comfyui", WORKFLOW)})
+        models = drawn.api.app.get().models
+        assert models[ModelRole.PORTRAITS].name == WORKFLOW
+        assert ModelRole.ILLUSTRATION not in models  # the illustrator's is its own
+        state = tomllib.loads(drawn.paths.state_file.read_text(encoding="utf-8"))
+        assert state["models"]["portraits"] == f"comfyui/{WORKFLOW}"
+        drawn.api.providers.list(scope=PROVIDER)  # its rows listed: a model that writes
+        with pytest.raises(Refused):
+            drawn.api.app.update(models={ModelRole.PORTRAITS: ModelRef(PROVIDER, MODEL)})
+        drawn.api.app.update(models={ModelRole.PORTRAITS: None})
+        assert ModelRole.PORTRAITS not in drawn.api.app.get().models
 
     def test_the_terminals_picker_lists_a_drawing_model_in_neither_view(self, drawn: App) -> None:
         providers = list(drawn.api.providers.list(probe=False).providers)

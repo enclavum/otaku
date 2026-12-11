@@ -28,7 +28,7 @@ import { thumbs } from "../kit/pictures.js";
 import { typesetBody } from "../kit/prose.js";
 import { complain, settle, tell, working } from "../kit/status.js";
 import { isToken } from "./language.js";
-import { followDrawing, makeDrawingPlate, makeReplyPlate, whenPlatesChange } from "./plates.js";
+import { followDrawing, makeDrawingPlate, makeReplyPlate, whenPictureEnds, whenPlatesChange } from "./plates.js";
 
 /* What the backend says with nothing to take again — COPIED, as the page
    has no story to ask (`backend.story.stories.services.NOTHING_TO_REGENERATE`). */
@@ -874,6 +874,13 @@ whenPlatesChange((change, { shrinking = false } = {}) =>
   shrinking ? holdSpace(change) : keepingPlace(change),
 );
 
+/* A picture of the newest message over, in the one text: the caret back
+   in the paragraph the story goes on in, as after a reply. */
+whenPictureEnds((messageId) => {
+  const newest = $$("[data-message]", transcript).at(-1);
+  if (isOneText() && newest?.dataset.message === String(messageId)) focusTail();
+});
+
 /** Run `change` — a reflow of the whole flow, as a layout switched is —
     with the reader's place kept: the turn under the top of the view stays
     where it was, and a reader at the end stays at the end. Anchoring is
@@ -884,13 +891,21 @@ export function keepingPlace(change) {
   const anchor = tail ? null : topmost();
   const view = () => transcript.getBoundingClientRect().top;
   const before = anchor ? anchor.getBoundingClientRect().top - view() : 0;
+  const was = transcript.scrollTop;
   change();
-  if (tail) toBottom();
-  else if (anchor) {
-    transcript.scrollTop += anchor.getBoundingClientRect().top - view() - before;
-    lastTop = transcript.scrollTop; // the move is the page's, not the reader's
+  if (tail) {
+    /* A space held open is measured against where the reader stood, not
+       the end it is taken to: what grew there grows into it — at the
+       end, the end itself would keep it open for good. */
+    reserve(was);
+    toBottom();
+  } else {
+    if (anchor) {
+      transcript.scrollTop += anchor.getBoundingClientRect().top - view() - before;
+      lastTop = transcript.scrollTop; // the move is the page's, not the reader's
+    }
+    reserve(); // a space held open is measured against the new heights
   }
-  reserve(); // a space held open is measured against the new heights
 }
 
 /** The turn under the top edge of the view: the first whose bottom is
@@ -1004,9 +1019,9 @@ function drawnTurn(turn, position, { posed = false } = {}) {
     // The pictures that rode the line, under it: the row's own facts,
     // the tiles asked for by address ([] on a turn without any).
     if (turn.attachments?.length) article.append(thumbs(turn.attachments));
-    // a /draw line's pictures, set under it as a plate — a block, which
-    // the canvas draws none of
-    const plate = isOneText() ? null : makeReplyPlate(turn);
+    // a /draw line's pictures, set under it as a plate — in the one text
+    // too, a block after its words
+    const plate = makeReplyPlate(turn);
     if (plate) article.append(plate);
     return article;
   }
@@ -1028,9 +1043,9 @@ function drawnTurn(turn, position, { posed = false } = {}) {
   }
   const article = joined(element("article", "otk-reply"));
   article.append(replyRubric(position), replyReader(turn, { posed }));
-  // the picture its message shows, set after it as a plate — a block,
-  // which the canvas draws none of
-  const plate = isOneText() ? null : makeReplyPlate(turn);
+  // the picture its message shows, set after it as a plate — in the one
+  // text too, a block after its words
+  const plate = makeReplyPlate(turn);
   if (plate) article.append(plate);
   return article;
 }
@@ -1865,8 +1880,8 @@ const DRAW = {
        a redraw from the store does not carry it, and neither keeps it. */
     if (happened.note) drawn.append(element("p", "otk-turn__note", happened.note));
     /* A /draw line's picture is being made from this moment: its plate
-       goes under it at once, drawing (a block the canvas draws none of). */
-    if (turn.isDrawLine && !canvas()) drawn.append(makeDrawingPlate(happened.message.id));
+       goes under it at once, drawing. */
+    if (turn.isDrawLine) drawn.append(makeDrawingPlate(happened.message.id));
     /* The line takes the place of the row the reply above kept when it
        landed: the flow grows by more than the row, so nothing moves. It
        goes over the block waiting for the reply, or, where none waits,
