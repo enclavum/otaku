@@ -30,6 +30,7 @@ from otaku.backend.story import chain
 from otaku.backend.story.settings.services import settings_of
 from otaku.context.cards import CARD_PROVIDER, CharacterProfile, bind, card_to_wire
 from otaku.context.prompt import estimate_tokens
+from otaku.store.files import FileType
 from otaku.store.pictures import Attachment
 from otaku.store.schema import Card, Message
 from otaku.store.story import StoryMode
@@ -369,7 +370,7 @@ def _incoming_story_only(
     story's, where its row is to carry it — its portrait."""
     portrait = None
     if with_pictures and prepared.main is not None:
-        portrait = save(app._store.files, prepared.main, story_id, Attachment)
+        portrait = save(app._store.files, FileType.STORY, prepared.main, story_id, Attachment)
     return _IncomingCard(profile, None, profile.name, (), portrait)
 
 

@@ -10,11 +10,10 @@ from otaku.providers import (
     DecisionQuestion,
     DecisionQuestionType,
     ProviderConfig,
-    ProviderError,
     SystemOneDecision,
 )
-from otaku.providers.http import Http
 from otaku.providers.systemone.decision import NO, YES, _read_answer, _wire_question
+from otaku.providers.transport.http import Http
 
 CONFIG = ProviderConfig(name="engine", url="http://127.0.0.1:9/v1")
 
@@ -153,25 +152,16 @@ class TestAPickWithoutItsDistribution:
         assert _read_answer(TENSION, {"type": "score", "score": stated}) is None
 
 
-class TestTheBaseHalf:
-    def test_serves_no_decision_models_and_says_so_unasked(self) -> None:
-        # Refused before anything is sent: the port is dead, and a
-        # request would be another failure.
-        assert SystemOneDecision.can_decide is False
-        half = SystemOneDecision(CONFIG, Http("engine", {}))
-        with pytest.raises(ProviderError) as refused:
-            half.decide("m", "A state.", {"asleep": ASLEEP})
-        assert type(refused.value) is ProviderError
-
+class TestTheHalf:
     def test_a_request_needs_a_question(self) -> None:
-        half = _Deciding(CONFIG, Http("engine", {}))
+        half = SystemOneDecision(CONFIG, Http("engine", {}))
         with pytest.raises(ValueError):
             half.decide("m", "A state.", {})
 
 
 class TestHalves:
     @pytest.mark.parametrize(
-        ("client", "can_decide"),
+        ("client", "decides"),
         [
             ("llamacpp", True),
             ("ollama", True),
@@ -181,16 +171,13 @@ class TestHalves:
             ("koboldcpp", False),
             ("lmstudio", False),
             ("generic", False),
+            ("comfyui", False),
+            ("sdwebui", False),
         ],
     )
-    def test_each_client_builds_a_half_that_knows_whether_its_engine_decides(
-        self, client: str, can_decide: bool
+    def test_a_client_has_the_half_where_its_engine_decides_and_none_where_not(
+        self, client: str, decides: bool
     ) -> None:
-        half = ALL_CLIENTS[client].decision_class
-        assert issubclass(half, SystemOneDecision) and half.can_decide is can_decide
-
-
-class _Deciding(SystemOneDecision):
-    """An engine that serves the endpoint."""
-
-    can_decide = True
+        built = ALL_CLIENTS[client](ProviderConfig(name=client, url="http://127.0.0.1:9/v1"))
+        half = getattr(built, "decision", None)
+        assert isinstance(half, SystemOneDecision) if decides else half is None

@@ -220,6 +220,11 @@ function storyOf(story) {
     // a picture rides where the model sees, the chat wire having room for
     // one (`ModelFacts.can_attach`)
     can_attach: MODEL_CAPABILITIES.vision,
+    // the demo has no drawing engine: no story of it can draw, and the
+    // picture button says so in the product's shape
+    can_draw: false,
+    can_illustrate: false,
+    illustrate_issue: NOT_IN_DEMO("Drawing"),
     // the demo's models run in the visitor's browser: nothing leaves it
     is_on_cloud: false,
     question: questionOf(story),
@@ -406,6 +411,8 @@ export function status() {
     agents: {
       extractor: { state: state.status ? "running" : "idle", message: state.status },
       supervisor: { state: "idle", message: "" },
+      "warm-up": { state: "idle", message: "" },
+      illustrator: { state: "idle", message: "" },
     },
     notices: [],
   };
@@ -568,12 +575,14 @@ export function supportRequest(body) {
    asks those running on this machine, "cloud" the rest, a name that one
    alone, and a provider outside the scope is not asked. The vocabulary is
    the captured listing's. */
-export function providers(scope = "") {
+export function providers(scope = "", probe = true) {
   const rows = [demoProvider(), ...state.listing.providers.map(unreachable)];
   const isNamed = scope && scope !== "local" && scope !== "cloud";
   if (isNamed && !rows.some((row) => row.id === scope)) throw notFound(`No provider is named ${scope}.`);
+  // `probe` false asks nobody, as the product's listing (`list_providers`)
   const inScope = (row) =>
-    scope === "local" ? row.locality === "local" : scope === "cloud" ? row.locality !== "local" : !scope || row.id === scope;
+    probe &&
+    (scope === "local" ? row.locality === "local" : scope === "cloud" ? row.locality !== "local" : !scope || row.id === scope);
   const notAsked = (row) => ({ ...row, asked: false, answered: false, failure: null, capabilities: null, models: [] });
   return {
     providers: rows.map((row) => (inScope(row) ? row : notAsked(row))),
@@ -589,6 +598,15 @@ export function provider(name) {
   return { id, label, locality, configured, url, key_source };
 }
 
+/* A provider's drawing model (`get_drawing_model`): one that draws nothing
+   says so, and none that draws can be reached from a browser tab. */
+export function drawingModel(name) {
+  const row = providers().providers.find((each) => each.id === name);
+  if (!row || !row.configured) throw notFound(`Unknown provider '${name}'.`);
+  if (!row.kinds.includes("drawing")) throw notFound(`${row.label} draws nothing.`);
+  throw unavailable(`Could not reach ${name}.`);
+}
+
 export function updateProvider(name) {
   provider(name);
   throw conflict(NOT_IN_DEMO("Saving a provider's settings"));
@@ -599,6 +617,7 @@ function demoProvider() {
     id: PROVIDER,
     label: "Demo",
     locality: "unknown",
+    kinds: ["completion", "dictation"],
     configured: true,
     url: "in this browser tab",
     asked: true,
@@ -1053,6 +1072,8 @@ export function record(id, role, body, extra = {}) {
     provider: role === "assistant" ? PROVIDER : null,
     model: role === "assistant" ? state.model : null,
     attachments: [],
+    // the demo draws no picture: no message of it has an illustration
+    illustrations: [],
     mode: modeOf(layoutOf(story)),
     pinned: false,
     can_pin: true,
@@ -1063,8 +1084,8 @@ export function record(id, role, body, extra = {}) {
     discarded: false,
     ...extra,
   };
-  // every row but a card's and a tool's (`messages.services.can_pin`)
-  row.can_pin = row.kind !== "card" && row.role !== "tool";
+  // every row but a card's, a /draw line and a tool's (`messages.services.can_pin`)
+  row.can_pin = !["card", "draw", "tool"].includes(row.kind);
   row.join_type = joinOf(previous, row);
   row.reply_start_id = row.id;
   story.messages.push(row);
@@ -1515,6 +1536,37 @@ export function review(id) {
 export function stopReview(id) {
   held(id);
   throw conflict("The supervisor is not at work on this story.");
+}
+
+/* The illustrator: the demo has no drawing engine, so a picture is
+   refused as the product refuses one its engine cannot draw — what the
+   demo cannot do saying so — and there is no illustration to reach. */
+export function startIllustrator(id, messageId) {
+  const story = held(id);
+  if (!story.messages.some((row) => row.id === messageId)) throw notFound(NO_SUCH_MESSAGE);
+  throw conflict(`The story's drawing engine cannot draw: ${NOT_IN_DEMO("Drawing")}`);
+}
+
+/* The illustrator's last job asked again (`retry_illustrator`): refused as
+   asking it first is, the story's engine unable to draw. */
+export function retryIllustrator(id) {
+  held(id);
+  throw conflict(`The story's drawing engine cannot draw: ${NOT_IN_DEMO("Drawing")}`);
+}
+
+export function illustrator(id) {
+  held(id);
+  throw notFound("The illustrator has not been asked for a picture of this story.");
+}
+
+export function stopIllustrator(id) {
+  held(id);
+  throw conflict("The illustrator is not at work on this story.");
+}
+
+export function illustration(id) {
+  held(id);
+  throw notFound("No such illustration in this story.");
 }
 
 /* The state schema a state is laid out by: the same for every
@@ -2072,6 +2124,21 @@ export function cancelGeneration(id) {
   throw conflict("No generation is running.");
 }
 
+/** A card's portrait drawn from its text (`draw_portrait`): the demo has
+    no drawing engine, so it is refused as the product refuses an engine
+    that cannot draw — what the demo cannot do saying so. */
+export function drawPortrait(id) {
+  cardRow(id);
+  throw conflict(`The drawing engine cannot draw: ${NOT_IN_DEMO("Drawing")}`);
+}
+
+/** A card's portrait given up (`cancel_portrait`): none is ever drawn in
+    the demo. */
+export function cancelPortrait(id) {
+  cardRow(id);
+  throw conflict("No portrait is being drawn.");
+}
+
 /** A card file into the library (`CardImport`): one the library holds already
     makes nothing, `reuse` names the card the reader says it is; else a
     card is made — its picture, where the file has one, not in the demo. */
@@ -2261,12 +2328,15 @@ export function importDocument(text, fileName) {
 
 // ---------- the pictures ----------
 
-/** The file names a sample's messages carry — what the demo can serve. */
-/** Every stored picture's name: the messages' and the cards'. */
+/** Every stored picture's name — the messages', their illustrations' and
+    the cards' — what the demo can serve. */
 export function pictureNames() {
   const names = new Set();
   for (const story of state.stories.values()) {
-    for (const row of story.messages) for (const picture of row.attachments) names.add(picture.file);
+    for (const row of story.messages) {
+      for (const picture of row.attachments) names.add(picture.file);
+      for (const illustration of row.illustrations ?? []) names.add(illustration.picture.file);
+    }
   }
   for (const card of state.cards.values()) for (const picture of card.pictures) names.add(picture.file);
   return names;

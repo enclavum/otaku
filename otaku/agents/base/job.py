@@ -12,33 +12,34 @@ from abc import ABC, abstractmethod
 from collections.abc import Callable, Hashable
 from concurrent.futures import Future
 from dataclasses import dataclass, field
-from typing import Any, Protocol
+from typing import Any
 
 from otaku.logging import LogLevel
 
 
-class AgentJob(Protocol):
-    """What the runner reads of any agent's job: the story it is about;
-    the engine it asks — the provider and the model — which a user call
-    on the same engine preempts it on; its `key`, which a newer job of
-    the same agent replaces an older one by and which orders an agent's
-    jobs where several are due, the smaller first; and its `label`, what
-    the agents log calls it ("story 3", "story 3, message 41")."""
+@dataclass(frozen=True, kw_only=True)
+class AgentJob(ABC):
+    """The base of every agent's job, what the runner reads of it: the
+    story it is about; the engine it asks — the provider and the model,
+    both "" for a job that asks none — which a user call on the same
+    engine preempts it on; its `key`, which a newer job of the same agent
+    replaces an older one by and which orders an agent's jobs where
+    several are due, the smaller first; and its `label`, what the agents
+    log calls it ("story 3", "story 3, message 41")."""
+
+    story_id: int
+    provider: str
+    model: str
 
     @property
-    def story_id(self) -> int: ...
+    @abstractmethod
+    def key(self) -> tuple[Hashable, ...]:
+        """What a newer job of the same agent replaces an older one by."""
 
     @property
-    def label(self) -> str: ...
-
-    @property
-    def provider(self) -> str: ...
-
-    @property
-    def model(self) -> str: ...
-
-    @property
-    def key(self) -> tuple[Hashable, ...]: ...
+    @abstractmethod
+    def label(self) -> str:
+        """The job as the agents log names it: ids, never story text."""
 
 
 @dataclass(frozen=True)
@@ -80,15 +81,24 @@ class AgentJobFuture(Future[AgentJobResult]):
     submitted, running once its agent has it, finished with the run's
     result — a job dropped before it ran included, with its agent's
     "dropped" result, so `result()` never raises. A job preempted by a
-    user call and put back keeps its future, running still. The runner
+    user call and put back keeps its future, running still. Whether it
+    runs prioritized (`prioritized`) — submitted so, or covering a job
+    that was — the runner orders it by. The runner
     sets it; any thread may read it. One thing differs from Python's:
     `cancel` stops a job that is running too — its run then returns a
     cancelled result. A done callback that raises is ignored: never a
     traceback under the live prompt."""
 
-    def __init__(self, job: AgentJob, cancel: Callable[[AgentJobFuture], bool]) -> None:
+    def __init__(
+        self,
+        job: AgentJob,
+        *,
+        prioritized: bool = False,
+        cancel: Callable[[AgentJobFuture], bool],
+    ) -> None:
         super().__init__()
         self.job = job
+        self.prioritized = prioritized
         self._cancel = cancel
 
     def cancel(self) -> bool:

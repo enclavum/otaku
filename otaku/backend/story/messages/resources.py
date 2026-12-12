@@ -25,6 +25,7 @@ from otaku.backend.app.core.services import App
 from otaku.backend.app.pictures.services import RawFile
 from otaku.backend.base import UNCHANGED, Changed, Resource, Unchanged, streams
 from otaku.backend.errors import Invalid
+from otaku.backend.story.illustrations import services as domain_illustrations
 from otaku.backend.story.messages import services as domain_messages
 from otaku.backend.story.messages.schemas import Message, PlayEvent, _as_message, as_events
 from otaku.backend.story.state.resources import MessageStateResource
@@ -51,20 +52,32 @@ class MessagesResource(Resource):
         listing = (
             domain_messages.list_messages_full if with_discarded else domain_messages.list_messages
         )
+        pictured = domain_illustrations.list_message_illustrations(self._app, story_id)
         drawn = [
             _as_message(
-                listed.row, listed.previous, listed.reply_start_id, discarded=listed.discarded
+                listed.row,
+                listed.previous,
+                listed.reply_start_id,
+                discarded=listed.discarded,
+                illustrations=tuple(pictured.get(listed.row.id, ())),
             )
             for listed in listing(self._app, story_id)
         ]
         return drawn[-last:] if last else drawn
 
     def get(self, story_id: int, message_id: int) -> Message:
-        """One message of a story, on its chain or discarded. Raises
-        NotFound for one that is none of its."""
-        domain_messages.get_message(self._app, story_id, message_id)  # the story's, or NotFound
-        listed = self.list(story_id, with_discarded=True)
-        return next(found for found in listed if found.id == message_id)
+        """One message of a story, on its chain or discarded, as the list
+        would answer it — read off the tree around it, not the whole
+        story. Raises NotFound for one that is none of its."""
+        listed = domain_messages.get_listed_message(self._app, story_id, message_id)
+        pictured = domain_illustrations.list_message_illustrations(self._app, story_id)
+        return _as_message(
+            listed.row,
+            listed.previous,
+            listed.reply_start_id,
+            discarded=listed.discarded,
+            illustrations=tuple(pictured.get(message_id, ())),
+        )
 
     def update(
         self,

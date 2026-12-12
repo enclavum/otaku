@@ -19,7 +19,12 @@ from urllib.parse import SplitResult, unquote, urlsplit
 
 import httpx
 
-from otaku.integrations.base import Integration, IntegrationError
+from otaku.integrations.base import (
+    Integration,
+    IntegrationError,
+    IntegrationSink,
+    RequestRecorder,
+)
 
 # How long a site may stay silent — connecting, or between two parts of
 # an answer; a large CHARX takes as long as it streams.
@@ -89,7 +94,7 @@ class Cards(Integration):
         parts = urlsplit(link)
         if parts.scheme not in ("http", "https") or not parts.hostname:
             raise CardSourceError(_NOT_A_LINK)
-        fetch = _Fetch(link, user_agent, self.max_bytes)
+        fetch = _Fetch(link, user_agent, self.max_bytes, self._integration_sink)
         by_site = _FETCH_BY_HOST.get(parts.hostname.lower().removeprefix("www."))
         return by_site(fetch, parts) if by_site is not None else _fetch_direct(fetch)
 
@@ -108,23 +113,33 @@ class _Reply:
 @dataclass(frozen=True)
 class _Fetch:
     """The one transport the sites share, for one `link`: a GET under
-    otaku's name, its answer cut at `max_bytes`."""
+    otaku's name, its answer cut at `max_bytes`, written to the
+    integrations log (`integration_sink`)."""
 
     link: str
     user_agent: str
     max_bytes: int
+    integration_sink: IntegrationSink | None = None
 
     def get(self, url: str) -> _Reply:
-        """The answer, whatever its status. Raises IntegrationError where
-        the host cannot be reached or sends too much."""
+        """The answer, whatever its status, recorded to the integrations
+        log. Raises IntegrationError where the host cannot be reached or
+        sends too much."""
         try:
-            with httpx.stream(
-                "GET",
-                url,
-                headers={"User-Agent": self.user_agent},
-                timeout=_TIMEOUT,
-                follow_redirects=True,
-            ) as reply:
+            with (
+                RequestRecorder(
+                    Cards.id,
+                    {"method": "GET", "url": url},
+                    integration_sink=self.integration_sink,
+                ) as recorder,
+                httpx.stream(
+                    "GET",
+                    url,
+                    headers={"User-Agent": self.user_agent},
+                    timeout=_TIMEOUT,
+                    follow_redirects=True,
+                ) as reply,
+            ):
                 declared = reply.headers.get("content-length", "")
                 if declared.isdigit() and int(declared) > self.max_bytes:
                     raise IntegrationError(self._too_big())
@@ -135,20 +150,22 @@ class _Fetch:
                     if size > self.max_bytes:
                         raise IntegrationError(self._too_big())
                     chunks.append(chunk)
-                return _Reply(
+                got = _Reply(
                     reply.status_code,
                     b"".join(chunks),
                     reply.headers.get("content-type", ""),
                     str(reply.url),
                 )
+                recorder.record_response(got.status, got.content_type, got.data, url=got.url)
+                return got
         except (httpx.HTTPError, httpx.InvalidURL) as e:
             raise IntegrationError(_NO_ANSWER) from e
 
     def ok(self, url: str) -> _Reply:
-        """The answer, refused where it is no success (`checked`)."""
-        return self.checked(self.get(url))
+        """The answer, refused where it is no success (`check`)."""
+        return self.check(self.get(url))
 
-    def checked(self, reply: _Reply) -> _Reply:
+    def check(self, reply: _Reply) -> _Reply:
         """`reply`, refused where it is no success: CardSourceError where
         nothing is there — whichever address the site keeps the card at,
         it is the link that holds nothing — IntegrationError for any
@@ -186,9 +203,11 @@ def _fetch_chub(fetch: _Fetch, parts: SplitResult) -> FetchedCard:
 
 def _chub_tagline(fetch: _Fetch, creator: str, slug: str) -> str:
     """The line Chub shows a card under; "" where the API cannot say —
-    the card is there, and lacks nothing it needs."""
+    the card is there, and lacks nothing it needs. Asked of its gateway:
+    its API host refuses a request over HTTP/1.1, which is all httpx
+    speaks here."""
     try:
-        reply = fetch.get(f"https://api.chub.ai/api/characters/{creator}/{slug}?full=false")
+        reply = fetch.get(f"https://gateway.chub.ai/api/characters/{creator}/{slug}?full=false")
         node = json.loads(reply.data).get("node") if reply.status == 200 else None
     except (IntegrationError, ValueError, AttributeError):
         return ""
@@ -220,7 +239,7 @@ def _fetch_risu(fetch: _Fetch, parts: SplitResult) -> FetchedCard:
     if reply.status == 403:
         reply = fetch.ok(f"{base}/charx-v3/{card_id}?non_commercial=true")
         return FetchedCard(reply.data, f"{card_id}.charx")
-    return FetchedCard(fetch.checked(reply).data, f"{card_id}.png")
+    return FetchedCard(fetch.check(reply).data, f"{card_id}.png")
 
 
 def _fetch_pygmalion(fetch: _Fetch, parts: SplitResult) -> FetchedCard:

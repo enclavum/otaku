@@ -15,6 +15,7 @@ import time
 import tomllib
 import urllib.error
 import urllib.request
+from collections.abc import Callable
 from http.client import HTTPConnection
 from pathlib import Path
 from typing import Any
@@ -28,10 +29,11 @@ from otaku.backend.app.paths import Paths
 from otaku.backend.library.cards.services import NEW_CARD_NAME
 from otaku.integrations import SupportDesk
 from otaku.settings import models as models_file
-from otaku.store.files import Owner
+from otaku.store.files import FileType
 from otaku.store.schema import Message
 from scenarios.support import server as scripted
-from scenarios.support.harness import MODEL, set_config, set_config_provider
+from scenarios.support.drawing import PREVIEW, WORKFLOW, DrawingServer
+from scenarios.support.harness import MODEL, set_config, set_config_provider, set_drawing_provider
 from scenarios.support.server import ModelServer
 from scenarios.web.conftest import Page, serving
 
@@ -149,7 +151,7 @@ class TestTheHeartbeat:
         # every agent, by its name, as it stands: idle, nothing to say
         assert body["agents"] == {
             name: {"state": "idle", "message": ""}
-            for name in ("extractor", "supervisor", "warm-up")
+            for name in ("extractor", "supervisor", "warm-up", "illustrator")
         }
 
     def test_it_answers_while_a_reply_is_streaming(self, page: Page, server: ModelServer) -> None:
@@ -1208,7 +1210,7 @@ class TestTheStoryState:
         assert page.refused("GET", path)["status"] == 404
         assert page.refused("POST", path, {"message_id": reply})["status"] == 409  # it is off
         page.patch(switch, {"enabled": True})
-        status, headers, started = page.answer("POST", path, {"message_id": reply, "mode": "tail"})
+        status, headers, started = page.answer("POST", path, {"message_id": reply, "mode": "short"})
         assert status == 202 and headers["location"] == path
         assert started["value"]["status"] == "running" and started["notice"]
         deadline = time.monotonic() + 10
@@ -1417,17 +1419,19 @@ class TestThePicker:
         # this machine first, the generic provider between them and the
         # catalogs.
         panel = page.get("/api/providers")
-        assert [p["id"] for p in panel["providers"]][:6] == [
+        assert [p["id"] for p in panel["providers"]][:8] == [
             "llamacpp",
             "koboldcpp",
             "ollama",
             "omlx",
             "lmstudio",
+            "comfyui",
+            "sdwebui",
             "generic",
         ]
         by_name = {p["id"]: p["locality"] for p in panel["providers"]}
         assert by_name["generic"] == "unknown"
-        assert by_name["llamacpp"] == "local"
+        assert by_name["llamacpp"] == by_name["comfyui"] == "local"
         assert by_name["openrouter"] == "remote"
 
     def test_the_two_phases_ask_the_panel_between_them(self, page: Page) -> None:
@@ -1460,6 +1464,23 @@ class TestThePicker:
     def test_a_probe_asks_nobody(self, page: Page) -> None:
         listed = page.get("/api/providers?probe=false")["providers"]
         assert not any(p["asked"] for p in listed)
+
+    def test_a_slow_listing_keeps_no_other_answer_waiting(
+        self, page: Page, server: ModelServer
+    ) -> None:
+        # The providers are listed off the app's thread: an engine taking
+        # its time to list holds up nothing behind it.
+        server.list_delay = 3.0
+        listing = threading.Thread(target=page.get, args=("/api/providers",))
+        listing.start()
+        try:
+            time.sleep(0.3)
+            started = time.monotonic()
+            assert page.status("/api/stories") == 200
+            assert time.monotonic() - started < 2.0
+            assert listing.is_alive(), "the listing was over — the story proves nothing"
+        finally:
+            listing.join(timeout=30)
 
 
 class TestOpenToTheNetwork:
@@ -1545,22 +1566,19 @@ class TestPictures:
         body = json.dumps({"line": "look", "files": [{"name": "x", "data": "@@@"}]}).encode()
         assert page.status(f"/api/stories/{story}/messages", method="POST", data=body) == 400
 
-    def test_a_stored_picture_and_its_thumbnail_are_kept_by_this_browser_alone(
-        self, page: Page
-    ) -> None:
-        # A file never changes once written, so the browser keeps it — but
-        # it sits behind the sign-in, so no cache between may.
+    def test_a_stored_picture_and_its_thumbnail_are_kept_by_no_browser(self, page: Page) -> None:
+        # The reader's content is never cached: a story's picture is never
+        # left in a browser's cache, whatever the store's encryption.
         name = page.store.files.add_picture(
-            Owner.STORY, 1, CAT.read_bytes(), "image/jpeg", thumb=b"thumb"
+            FileType.STORY, 1, CAT.read_bytes(), "image/jpeg", thumb=b"thumb"
         )
         status, headers, body = _fetch(page, f"/api/pictures/{name}")
         assert (status, body) == (200, CAT.read_bytes())
         assert headers["Content-Type"] == "image/jpeg"
-        assert "immutable" in headers["Cache-Control"]
-        assert "private" in headers["Cache-Control"] and "public" not in headers["Cache-Control"]
+        assert "no-store" in headers["Cache-Control"]
         status, headers, body = _fetch(page, f"/api/pictures/{name}/thumbnail")
         assert (status, headers["Content-Type"], body) == (200, "image/jpeg", b"thumb")
-        assert "private" in headers["Cache-Control"]
+        assert "no-store" in headers["Cache-Control"]
 
     def test_a_name_nothing_is_stored_under_is_404(self, page: Page) -> None:
         assert page.status("/api/pictures/pic-0001-20260101-deadbeef.jpg") == 404
@@ -1764,6 +1782,100 @@ class TestCardGenerationOverTheWire:
                 writing.join(timeout=30)
             assert answered["generation"][0] == 409
             assert page.get(f"/api/cards/{card}")["description"] == ""
+
+
+class TestDrawingOverTheWire:
+    """A drawing model described over the wire — its name a path segment,
+    a slash in it encoded — and each provider's kinds listed; the
+    drawing model kept for every story pinned as a role's; the illustrator
+    asked over the wire — answered at once with where it is polled, its
+    picture so far served and never kept — and a card's portrait drawn off
+    the app's thread, so nothing waits behind it, and given up."""
+
+    def test_a_drawing_model_is_described_its_name_one_segment(
+        self, server: ModelServer, drawing: DrawingServer, tmp_path: Path
+    ) -> None:
+        drawing.workflows["portraits/mine.json"] = drawing.workflows[WORKFLOW]
+        with serving(server, tmp_path, prepare=_drawing_by(drawing)) as page:
+            klein = page.get(f"/api/providers/comfyui/drawing-models/{WORKFLOW}")
+            assert klein == {
+                "label": "klein",
+                "title": "",
+                "references": 4,
+                "can_take_negative_prompt": False,
+                "can_set_seed": True,
+                "issue": "",
+            }
+            mine = page.get("/api/providers/comfyui/drawing-models/portraits%2Fmine.json")
+            assert mine["label"] == "portraits/mine"
+            assert page.status("/api/providers/llamacpp/drawing-models/x") == 404
+            listed = {
+                row["id"]: row["kinds"]
+                for row in page.get("/api/providers?probe=false")["providers"]
+            }
+            assert listed["comfyui"] == ["drawing"]
+
+    def test_the_drawing_model_kept_for_every_story_is_pinned_over_the_wire(
+        self, server: ModelServer, drawing: DrawingServer, tmp_path: Path
+    ) -> None:
+        with serving(server, tmp_path, prepare=_drawing_by(drawing)) as page:
+            _draw_with_klein(page)
+            kept = page.get("/api/app")["models"]["illustration"]
+            assert (kept["provider"], kept["name"]) == ("comfyui", WORKFLOW)
+            assert page.patch("/api/app", {"models": {"illustration": None}})["notice"]
+            assert "illustration" not in page.get("/api/app")["models"]
+
+    def test_the_illustrator_says_where_it_is_polled_and_its_preview_is_never_kept(
+        self, server: ModelServer, drawing: DrawingServer, tmp_path: Path
+    ) -> None:
+        server.script = _answering_the_illustrator
+        drawing.pause.set()
+        with serving(server, tmp_path, prepare=_drawing_by(drawing)) as page:
+            _draw_with_klein(page)
+            story = page.made()
+            page.patch(f"/api/stories/{story}/settings/supervisor", {"enabled": False})
+            page.play("I climb the stairs.")
+            reply = page.messages()[-1]["id"]
+            path = f"/api/stories/{story}/illustrator"
+            status, headers, answer = page.answer("POST", path, {"message_id": reply})
+            assert (status, headers["location"]) == (202, path)
+            assert answer["value"]["status"] == "running"
+            _waited(lambda: page.get(path)["can_preview"])
+            status, served, data = _fetch(page, f"{path}/preview")
+            assert (status, data) == (200, PREVIEW)
+            assert "no-store" in served["Cache-Control"]
+            drawing.resume()
+            _waited(lambda: page.get(path)["status"] == "done")
+            (shown,) = page.messages()[-1]["illustrations"]
+            assert shown["selected"] and shown["message_id"] == reply
+
+    def test_a_portrait_holds_up_nothing_and_its_cancel_cuts_it(
+        self, server: ModelServer, drawing: DrawingServer, tmp_path: Path
+    ) -> None:
+        drawing.hold.set()
+        with serving(server, tmp_path, prepare=_drawing_by(drawing)) as page:
+            card = _bare_card(page)
+            page.patch(f"/api/cards/{card}", {"description": "A grey cat on a sill."})
+            path = f"/api/cards/{card}/portrait"
+            assert page.status(path, method="POST") == 400  # no drawing model named
+            answered: dict[str, Any] = {}
+            drawing_it = threading.Thread(
+                target=lambda: answered.update(
+                    portrait=page.answer("POST", path, {"drawing_model": f"comfyui/{WORKFLOW}"})
+                )
+            )
+            drawing_it.start()
+            try:
+                assert drawing.queued.wait(10)
+                started = time.monotonic()
+                assert page.patch("/api/app", {"models": {"extraction": None}})["notice"]
+                assert page.delete(path)["notice"] == "Portrait cancelled."
+                assert time.monotonic() - started < 1.0
+            finally:
+                drawing_it.join(timeout=30)
+                drawing.release()
+            assert answered["portrait"][0] == 409
+            assert len(page.get(f"/api/cards/{card}")["pictures"]) == 1  # its own alone
 
 
 class TestTheNovelOverTheWire:
@@ -1973,6 +2085,39 @@ def _bare_card(page: Page) -> int:
         "name": "New card",
     }
     return int(page.post("/api/cards", body)["value"]["card"]["id"])
+
+
+def _drawing_by(drawing: DrawingServer) -> Callable[[Path], None]:
+    """What a home folder holds to draw by the scripted ComfyUI."""
+
+    def prepare(root: Path) -> None:
+        set_drawing_provider(root, drawing.url)
+
+    return prepare
+
+
+def _draw_with_klein(page: Page) -> None:
+    """The scripted ComfyUI's Klein pinned as the drawing model kept for
+    every story that names none, as the page's picker pins it."""
+    model = {"provider": "comfyui", "name": WORKFLOW}
+    assert page.patch("/api/app", {"models": {"illustration": model}})["notice"]
+
+
+def _answering_the_illustrator(body: dict[str, Any]) -> str:
+    """The illustrator's prompt job — told apart by the role its shipped
+    prompts give the model — answered with what to draw; anything else as
+    the script answers it."""
+    messages = body.get("messages") or []
+    if any("the story's illustrator" in scripted.content_text(each) for each in messages):
+        return json.dumps({"caption": "The stairs", "prompt": "Mara.", "characters": []})
+    return scripted.default_script(body)
+
+
+def _waited(condition: Callable[[], object], timeout: float = 30.0) -> None:
+    deadline = time.monotonic() + timeout
+    while not condition():
+        assert time.monotonic() < deadline, "it never got there"
+        time.sleep(0.1)
 
 
 def _has_pictures(body: dict[str, Any]) -> bool:

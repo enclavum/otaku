@@ -24,30 +24,40 @@ import time
 from collections.abc import Callable, Sequence
 from typing import Any, ClassVar
 
-from otaku.providers.clients import launched_port, local_engines_host
-from otaku.providers.errors import ProviderError, StatusError, UnreachableError
-from otaku.providers.http import ASK_TIMEOUT, PROBE_TIMEOUT, Cut, Http, StreamCut, positive_int
-from otaku.providers.openai import reasoning, templates
-from otaku.providers.openai.auth import OpenAIAuth
-from otaku.providers.openai.client import OpenAIClient
-from otaku.providers.openai.completion import (
-    PROTOCOL_PARAMS,
-    SAMPLER_PARAMS,
-    Bounds,
-    OpenAICompletion,
-)
-from otaku.providers.openai.dictation import OpenAIDictation
-from otaku.providers.openai.models import (
+from otaku.providers.base import templates
+from otaku.providers.base.auth import ProviderAuth
+from otaku.providers.base.client import Bounds
+from otaku.providers.base.completion import ALL_EFFORT_LEVELS, WireMessage
+from otaku.providers.base.models import (
     Listing,
     Locality,
     ModelCapabilities,
     ModelInfo,
     ModelKind,
     ModelState,
-    OpenAIModels,
 )
-from otaku.providers.openai.requests import WireMessage
+from otaku.providers.clients import launched_port, local_engines_host
+from otaku.providers.errors import ProviderError, StatusError, UnreachableError
+from otaku.providers.openai.client import OpenAIClient
+from otaku.providers.openai.completion import (
+    BUDGET_TOKENS_KNOB,
+    EFFORT_TEMPLATE_KNOB,
+    PROTOCOL_PARAMS,
+    SAMPLER_PARAMS,
+    SWITCH_TEMPLATE_KNOB,
+    OpenAICompletion,
+)
+from otaku.providers.openai.dictation import OpenAIDictation
+from otaku.providers.openai.models import OpenAIModels
 from otaku.providers.systemone.decision import SystemOneDecision
+from otaku.providers.transport.http import (
+    ASK_TIMEOUT,
+    PROBE_TIMEOUT,
+    Cut,
+    Http,
+    StreamCut,
+    positive_int,
+)
 from otaku.settings.providers import ProviderConfig
 
 # How a model's thinking is set, as its template told it: (the rungs
@@ -79,7 +89,7 @@ class LlamaCppModels(OpenAIModels):
     # that takes audio takes dictation.
     dictation_models_separated = False
 
-    def __init__(self, config: ProviderConfig, auth: OpenAIAuth, http: Http) -> None:
+    def __init__(self, config: ProviderConfig, auth: ProviderAuth, http: Http) -> None:
         super().__init__(config, auth, http)
         self._templates: dict[str, _Thinking] = {}  # what each model's template told, by name
 
@@ -200,7 +210,7 @@ class LlamaCppModels(OpenAIModels):
             return _UNKNOWN_THINKING
         thinking: _Thinking
         if on_low != on_high:
-            thinking = (reasoning.ALL_EFFORT_LEVELS, False, True)
+            thinking = (ALL_EFFORT_LEVELS, False, True)
         elif on_low != off_low:
             thinking = (frozenset(), True, True)
         else:
@@ -486,12 +496,12 @@ class LlamaCppCompletion(OpenAICompletion):
     # so it holds on the raw wire too, where no template stands.
     chat_reasoning_knobs: ClassVar[frozenset[str]] = frozenset(
         {
-            reasoning.SWITCH_TEMPLATE_KNOB,
-            reasoning.EFFORT_TEMPLATE_KNOB,
-            reasoning.BUDGET_TOKENS_KNOB,
+            SWITCH_TEMPLATE_KNOB,
+            EFFORT_TEMPLATE_KNOB,
+            BUDGET_TOKENS_KNOB,
         }
     )
-    text_reasoning_knobs: ClassVar[frozenset[str]] = frozenset({reasoning.BUDGET_TOKENS_KNOB})
+    text_reasoning_knobs: ClassVar[frozenset[str]] = frozenset({BUDGET_TOKENS_KNOB})
     # The chat count needs a build past b9290 (June 2026); an older one
     # answers None and the caller keeps its estimate.
     can_count_tokens = True
@@ -501,13 +511,13 @@ class LlamaCppCompletion(OpenAICompletion):
         model: str,
         messages: Sequence[WireMessage],
         *,
-        level: str | None = None,
+        thinking_level: str | None = None,
         timeout: float = ASK_TIMEOUT,
     ) -> int | None:
         # The same body a turn would send, knobs included and streaming
         # fields aside, so the count is of what the template renders for
         # it. A router must not load the model for a count.
-        body, knobs = self._chat_request(model, messages, {}, level=level)
+        body, knobs = self._chat_request(model, messages, {}, thinking_level=thinking_level)
         request = {
             k: v for k, v in {**body, **knobs}.items() if k not in ("stream", "stream_options")
         }
@@ -548,10 +558,6 @@ class LlamaCppDictation(OpenAIDictation):
     formats = frozenset({"wav", "mp3", "flac"})
 
 
-class LlamaCppDecision(SystemOneDecision):
-    can_decide = True
-
-
 class LlamaCppClient(OpenAIClient):
     id = "llamacpp"
     label = "llama.cpp"
@@ -560,7 +566,7 @@ class LlamaCppClient(OpenAIClient):
     models_class = LlamaCppSingleModels
     completion_class = LlamaCppCompletion
     dictation_class = LlamaCppDictation
-    decision_class = LlamaCppDecision
+    decision_class = SystemOneDecision
 
     @classmethod
     def autoconfigure(cls) -> ProviderConfig:

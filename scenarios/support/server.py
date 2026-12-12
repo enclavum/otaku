@@ -143,6 +143,13 @@ class ModelServer:
         # A catalog's decision models, each with its context where a test
         # set one: /models?output_modalities=decisions; None → 404.
         self.decision_models: list[str] | None = None
+        # A catalog's drawing models: OpenRouter's /images/models; None → 404.
+        self.drawing_models: list[str] | None = None
+        # Whether /images/generations is served: the generic provider asks
+        # it, empty, to learn whether the server draws — refused for want of
+        # a prompt where it does (400), 404 where it does not. Never
+        # recorded among the requests: no model is asked.
+        self.can_draw = False
         # What /systemone answers, whole — its `answers` by the
         # questions' names and its `usage`; None → 404, a server without
         # the endpoint. A refusal is `refuse`'s, as a chat's is.
@@ -173,6 +180,13 @@ class ModelServer:
                         self.end_headers()
                         return
                     self._json({"data": [{"id": name} for name in outer.dictation_models]})
+                    return
+                if path.endswith("/images/models"):
+                    if outer.drawing_models is None:
+                        self.send_response(404)
+                        self.end_headers()
+                        return
+                    self._json({"data": [{"id": name} for name in outer.drawing_models]})
                     return
                 if "output_modalities=decisions" in self.path:
                     if outer.decision_models is None:
@@ -476,6 +490,12 @@ class ModelServer:
                 length = int(self.headers.get("Content-Length", "0"))
                 if self.path.split("?", 1)[0].rstrip("/").endswith("/audio/transcriptions"):
                     self._transcribe(self.rfile.read(length))
+                    return
+                if self.path.split("?", 1)[0].rstrip("/").endswith("/images/generations"):
+                    self.rfile.read(length)
+                    self.send_response(400 if outer.can_draw else 404)
+                    self.send_header("Content-Length", "0")
+                    self.end_headers()
                     return
                 body = json.loads(self.rfile.read(length) or b"{}")
                 outer.requests.append(body)

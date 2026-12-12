@@ -145,8 +145,8 @@ class Prompts:
     # the state as last tracked, those since, and the rules — the split marks
     # `{{*preceding_messages}}` and `{{*new_messages}}` where those messages
     # go, as turns of their own, the text around them injected.
-    supervisor_tail_prompt: str = template(
-        "supervisor_tail_prompt",
+    supervisor_short_prompt: str = template(
+        "supervisor_short_prompt",
         "current_state",
         "new_messages",
         optional=("premise", "preceding_messages", "cast"),
@@ -165,6 +165,29 @@ class Prompts:
         "response_json",
         optional=("world_trackers", "character_trackers", "tracked", "cast"),
     )
+    # What the illustrator is asked to picture (`agents.illustrator`), after
+    # the whole story as it stands at the message pictured, its last: the
+    # names to call characters by (`cast`), and the rules — what to describe
+    # of the moment, the answer's shape with what each key is for
+    # (`response_json`).
+    illustrator_full_prompt: str = template(
+        "illustrator_full_prompt", "response_json", optional=("cast",)
+    )
+    # What the illustrator is asked in a request of its own, the story's
+    # last messages alone: the premise (`premise`), the names (`cast`), the
+    # last messages, the one pictured last, and the rules, as the full
+    # prompt's (`response_json`) — the split mark `{{*last_messages}}` where
+    # the messages go, as turns of their own, the text around them injected.
+    illustrator_short_prompt: str = template(
+        "illustrator_short_prompt", "last_messages", "response_json", optional=("premise", "cast")
+    )
+    # What a drawing engine is sent for a message's picture: the picture as
+    # the illustrator described it, the story's own addition after it
+    # (`prompt`), and the pictures sent along, in order (`references`, each
+    # its `number` and `label`).
+    drawing_message_prompt: str = template(
+        "drawing_message_prompt", "prompt", optional=("references",)
+    )
     # The state the supervisor tracked, framed for the narrator before the
     # reader's newest line: `{{state}}` what of its record the narrator is told,
     # and the same listed as facts — `{{scene_facts}}` the setting's,
@@ -181,6 +204,14 @@ class Prompts:
     # `{{language}}`, the language the card is written in.
     card_from_picture_prompt: str = template(
         "card_from_picture_prompt", optional=("name", "language")
+    )
+    # What the model in use is asked for a library card's portrait, from the
+    # card's text: how the character looks, which the drawing engine is sent
+    # as the picture in words — `{{name}}` the card's name, and the fields
+    # that tell how they look and carry themselves: `{{tagline}}`,
+    # `{{description}}`, `{{personality}}`.
+    picture_from_card_prompt: str = template(
+        "picture_from_card_prompt", optional=("name", "tagline", "description", "personality")
     )
     # The line over the recap's summaries — the story so far, the scene
     # summaries — that stand in for the middle of the story (`context.assembler`).

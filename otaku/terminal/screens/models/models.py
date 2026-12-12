@@ -98,7 +98,7 @@ class ModelList(ModelPickerBase):
             # and one it would take back a moment later.
             if self.query:
                 msg = "(no matches)"
-            elif self.pending:
+            elif self._is_waiting(frozenset({self.view})):
                 msg = "(loading…)"
             else:
                 msg = "(no models)"

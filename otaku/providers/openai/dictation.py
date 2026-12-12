@@ -8,7 +8,7 @@ engine sets where it takes more than a WAV.
 from typing import ClassVar
 
 from otaku.providers.errors import ProviderError
-from otaku.providers.http import DICTATION_TIMEOUT, Http
+from otaku.providers.transport.http import DICTATION_TIMEOUT, Http
 from otaku.settings.providers import ProviderConfig
 
 

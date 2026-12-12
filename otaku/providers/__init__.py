@@ -1,17 +1,19 @@
-"""Model servers behind the OpenAI wire protocol.
+"""Model servers, as clients: those behind the OpenAI wire protocol, and
+the engines that draw.
 
-One secret per module: `http` is the one transport and the only home
-of httpx, `errors` what can go wrong, named, `openai/` the protocol
-as a client — `models` the half about models (the listing, the one
-model, its facts and state, load and unload), `completion` the half
-that is the wire (the streams, the counts), `dictation` the half that
-writes a recording down, and `client` the identity every engine
-subclasses (the section name, the key and its account, the four
-halves it owns) — `systemone/` the System One protocol the same servers
-speak beside it, its one half `decision` answering typed questions with
-probabilities — `registry` the lookup, the fan-out and the
-probe, `smoothing` the jitter buffer, and `clients/` one engine per
-module.
+One secret per module, in layers, each reading only those before it:
+`errors` what can go wrong, named, and `logging` the seams to the app's
+logs; `transport/` how a server is asked — `http`, the only home of
+httpx, and the `websocket` a drawing is followed over; `base/` what every
+protocol and engine builds on — the client of a provider whatever it
+serves (`client`), the key it is asked with (`auth`), its listing and
+what a model is (`models`), what a completion is asked with and yields
+(`completion`, the thinking level's words among it), the drawing half
+(`drawing`), and the language they speak (`templates`, `smoothing`);
+the protocols, `openai/` — its client, listing, completion and
+dictation, and how its requests are written and its answers read — and
+`systemone/`, its one half `decision`; `clients/` one engine per module;
+and `registry`, the lookup, the fan-out and the probe.
 
 `ProviderConfig` lives in `settings.providers` (provider settings are
 settings) and is re-exported here as part of this package's own
@@ -19,6 +21,41 @@ signatures; the request log arrives as a sink protocol, and no file is
 ever read or written by this package.
 """
 
+from otaku.providers.base import templates
+from otaku.providers.base.auth import KeySource, ProviderAuth
+from otaku.providers.base.client import Bounds, ProviderCapabilities, ProviderClient
+from otaku.providers.base.completion import (
+    ALL_EFFORT_LEVELS,
+    EFFORT_LEVELS,
+    SWITCH_LEVELS,
+    Chunk,
+    Image,
+    PicturesRide,
+    Reasoning,
+    Reply,
+    Text,
+    WireMessage,
+    budget_of,
+    find_thinking_off_level,
+    is_level,
+)
+from otaku.providers.base.drawing import (
+    Drawing,
+    DrawingAspect,
+    DrawingModelInfo,
+    DrawingProgress,
+    DrawingReference,
+    DrawingRequest,
+    DrawingResult,
+    DrawingStoppedError,
+)
+from otaku.providers.base.models import (
+    Locality,
+    ModelCapabilities,
+    ModelInfo,
+    ModelKind,
+    ModelState,
+)
 from otaku.providers.errors import (
     DeclinedError,
     ProviderError,
@@ -26,30 +63,11 @@ from otaku.providers.errors import (
     UnauthorizedError,
     UnreachableError,
 )
-from otaku.providers.openai import reasoning, templates
-from otaku.providers.openai.auth import KeySource, OpenAIAuth
-from otaku.providers.openai.client import OpenAIClient, ProviderCapabilities
-from otaku.providers.openai.completion import (
-    Bounds,
-    Chunk,
-    OpenAICompletion,
-    PicturesRide,
-    Reasoning,
-    Reply,
-    RequestSink,
-    Stats,
-    Text,
-)
+from otaku.providers.logging import RequestSink, Stats
+from otaku.providers.openai.client import OpenAIClient
+from otaku.providers.openai.completion import OpenAICompletion
 from otaku.providers.openai.dictation import OpenAIDictation
-from otaku.providers.openai.models import (
-    Locality,
-    ModelCapabilities,
-    ModelInfo,
-    ModelKind,
-    ModelState,
-    OpenAIModels,
-)
-from otaku.providers.openai.requests import Image, WireMessage
+from otaku.providers.openai.models import OpenAIModels
 from otaku.providers.registry import (
     ALL_CLIENTS,
     Probe,
@@ -71,6 +89,9 @@ from otaku.settings.providers import ProviderConfig
 
 __all__ = [
     "ALL_CLIENTS",
+    "ALL_EFFORT_LEVELS",
+    "EFFORT_LEVELS",
+    "SWITCH_LEVELS",
     "Bounds",
     "Chunk",
     "DecisionAnswer",
@@ -78,6 +99,14 @@ __all__ = [
     "DecisionQuestionType",
     "Decisions",
     "DeclinedError",
+    "Drawing",
+    "DrawingAspect",
+    "DrawingModelInfo",
+    "DrawingProgress",
+    "DrawingReference",
+    "DrawingRequest",
+    "DrawingResult",
+    "DrawingStoppedError",
     "Image",
     "KeySource",
     "Locality",
@@ -85,7 +114,6 @@ __all__ = [
     "ModelInfo",
     "ModelKind",
     "ModelState",
-    "OpenAIAuth",
     "OpenAIClient",
     "OpenAICompletion",
     "OpenAIDictation",
@@ -93,7 +121,9 @@ __all__ = [
     "PicturesRide",
     "Probe",
     "ProbeStatus",
+    "ProviderAuth",
     "ProviderCapabilities",
+    "ProviderClient",
     "ProviderConfig",
     "ProviderError",
     "ProviderFailure",
@@ -110,7 +140,9 @@ __all__ = [
     "UnreachableError",
     "WireMessage",
     "autoconfigure",
+    "budget_of",
+    "find_thinking_off_level",
+    "is_level",
     "probe",
-    "reasoning",
     "templates",
 ]

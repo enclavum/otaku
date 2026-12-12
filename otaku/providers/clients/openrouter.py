@@ -10,21 +10,46 @@ spends either as the model takes it (`_thinking_of`). On Anthropic's
 models a rung is a share of `max_tokens`, and a share under
 Anthropic's floor of 1024 thinking tokens is dropped: a small
 `max_tokens` turns the level off there, not the level. Its decision
-models are a list of their own in the catalog, asked at /v1/systemone.
+models are a list of their own in the catalog, asked at /v1/systemone;
+its drawing models another (`/images/models`), drawn by its own images
+call (`/images`) — a prompt, a shape by its ratio, a seed and the
+pictures sent along where the model takes them; no negative prompt, and
+no progress told.
 """
 
+import threading
+import time
+from collections.abc import Callable
 from dataclasses import replace
 from typing import Any, ClassVar
 
 from otaku.formatting import Money
-from otaku.providers.http import ASK_TIMEOUT, Http, positive_int
-from otaku.providers.openai import reasoning
-from otaku.providers.openai.auth import OpenAIAuth
+from otaku.providers.base.auth import ProviderAuth
+from otaku.providers.base.completion import ALL_EFFORT_LEVELS
+from otaku.providers.base.drawing import (
+    Drawing,
+    DrawingModelInfo,
+    DrawingProgress,
+    DrawingRequest,
+    DrawingResult,
+    decode,
+    sniff_media_type,
+)
+from otaku.providers.base.models import Locality, ModelCapabilities, ModelInfo
+from otaku.providers.errors import ProviderError, UnauthorizedError
 from otaku.providers.openai.client import OpenAIClient
-from otaku.providers.openai.completion import PROTOCOL_PARAMS, SAMPLER_PARAMS, OpenAICompletion
+from otaku.providers.openai.completion import (
+    BUDGET_MAX_TOKENS_KNOB,
+    EFFORT_KNOB,
+    PROTOCOL_PARAMS,
+    SAMPLER_PARAMS,
+    OpenAICompletion,
+    from_wire,
+)
 from otaku.providers.openai.dictation import OpenAIDictation
-from otaku.providers.openai.models import Locality, ModelCapabilities, ModelInfo, OpenAIModels
+from otaku.providers.openai.models import OpenAIModels
 from otaku.providers.systemone.decision import SystemOneDecision
+from otaku.providers.transport.http import ASK_TIMEOUT, Http, positive_int
 from otaku.settings.providers import ProviderConfig
 
 # OpenRouter attributes a request to the app that sent it, by three
@@ -40,9 +65,13 @@ _ATTRIBUTION = {
     "X-OpenRouter-Title": "otaku",
     "X-OpenRouter-Categories": "roleplay,creative-writing",
 }
+_MAX_REFERENCES = 3  # the most pictures sent along, to a model that reads them
+# How long a read of the drawing models' list serves what each takes, in
+# seconds, before it is read again.
+_DRAWING_MODELS_MAX_AGE = 10 * 60.0
 
 
-class OpenRouterAuth(OpenAIAuth):
+class OpenRouterAuth(ProviderAuth):
     @property
     def headers(self) -> dict[str, str]:
         return {**super().headers, **_ATTRIBUTION}
@@ -57,6 +86,7 @@ class OpenRouterModels(OpenAIModels):
     listing_keyed = True
     dictation_query = "/models?output_modalities=transcription"
     decision_query = "/models?output_modalities=decisions"
+    drawing_query = "/images/models"
 
     def _decode(self, listed: dict[str, Any], model: ModelInfo) -> ModelInfo:
         architecture = listed.get("architecture")
@@ -129,8 +159,8 @@ class OpenRouterModels(OpenAIModels):
         if not isinstance(spec, dict):
             return None, None, None
         named = spec.get("supported_efforts")
-        rungs = reasoning.from_wire(named) if isinstance(named, list) else frozenset()
-        rungs = rungs or reasoning.ALL_EFFORT_LEVELS
+        rungs = from_wire(named) if isinstance(named, list) else frozenset()
+        rungs = rungs or ALL_EFFORT_LEVELS
         return (rungs - {"none"} if spec.get("mandatory") else rungs | {"none"}), False, True
 
     def _top_provider_int(self, top: object, key: str) -> int | None:
@@ -153,7 +183,7 @@ class OpenRouterCompletion(OpenAICompletion):
     # The reply cap goes out under both its names: the catalog marks
     # `max_tokens` deprecated, and a few routes take only the newer.
     chat_reasoning_knobs: ClassVar[frozenset[str]] = frozenset(
-        {reasoning.EFFORT_KNOB, reasoning.BUDGET_MAX_TOKENS_KNOB}
+        {EFFORT_KNOB, BUDGET_MAX_TOKENS_KNOB}
     )
 
     def _convert_params(self, params: dict[str, object]) -> dict[str, object]:
@@ -167,8 +197,106 @@ class OpenRouterDictation(OpenAIDictation):
     formats = frozenset({"wav", "mp3", "flac", "m4a", "ogg", "webm", "aac"})
 
 
-class OpenRouterDecision(SystemOneDecision):
-    can_decide = True
+class OpenRouterDrawing(Drawing):
+    """OpenRouter's images call: what a model takes read from the drawing
+    models' list — reference pictures where it takes `input_references`,
+    a seed where it takes `seed` — held a while for the drawings that
+    ask."""
+
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        super().__init__(*args, **kwargs)
+        # the drawing models' list as last read, by name, and when
+        self._drawing_models: tuple[float, dict[str, DrawingModelInfo]] | None = None
+
+    def describe(self, name: str) -> DrawingModelInfo:
+        found = self._list_drawing_models().get(name)
+        if found is None:
+            raise ProviderError(f"{self._config.name} has no drawing model {name}.")
+        return found
+
+    def find_issue(self, name: str) -> str:
+        return "" if self._auth.api_key else f"No api key for {self._config.name}."
+
+    def draw(
+        self,
+        name: str,
+        request: DrawingRequest,
+        *,
+        cancelled: threading.Event,
+        on_progress: Callable[[DrawingProgress], None],
+    ) -> DrawingResult:
+        issue = self.find_issue(name)
+        if issue:
+            raise UnauthorizedError(issue)
+        sent = request.references[: self.describe(name).references]
+        width, height = request.aspect.ratio
+        body: dict[str, Any] = {
+            "model": name,
+            "prompt": request.positive_prompt,
+            "n": 1,
+            "aspect_ratio": f"{width}:{height}",
+            "seed": request.seed,
+        }
+        logged = dict(body)
+        if sent:
+            body["input_references"] = [
+                {"type": "image_url", "image_url": {"url": each.data_uri}} for each in sent
+            ]
+            logged["input_references"] = [
+                {"type": "image_url", "image_url": {"url": each.elided_data_uri}} for each in sent
+            ]
+        data, media_type = self._post_picture(
+            f"{self._config.url}/images",
+            body,
+            logged=logged,
+            cancelled=cancelled,
+            find_picture=self._find_picture,
+        )
+        return DrawingResult(data, media_type, references=len(sent))
+
+    def _list_drawing_models(self) -> dict[str, DrawingModelInfo]:
+        """What each drawing model takes, by name, as read within
+        `_DRAWING_MODELS_MAX_AGE`, else now. Raises the error family where
+        the list cannot be read."""
+        if self._drawing_models is not None:
+            read_at, held = self._drawing_models
+            if time.monotonic() - read_at < _DRAWING_MODELS_MAX_AGE:
+                return held
+        http = self._http.within(ASK_TIMEOUT, "drawing models")
+        data = http.get(f"{self._config.url}/images/models")
+        listed = data.get("data") if isinstance(data, dict) else None
+        found: dict[str, DrawingModelInfo] = {}
+        for entry in listed if isinstance(listed, list) else []:
+            if not isinstance(entry, dict) or not isinstance(entry.get("id"), str):
+                continue
+            takes = entry.get("supported_parameters")
+            takes = takes if isinstance(takes, dict | list) else ()
+            title = entry.get("name")
+            found[entry["id"]] = DrawingModelInfo(
+                name=entry["id"],
+                label=entry["id"],
+                title=title if isinstance(title, str) else "",
+                references=_MAX_REFERENCES if "input_references" in takes else 0,
+                can_take_negative_prompt=False,
+                can_set_size=True,
+                can_set_seed="seed" in takes,
+                issue=self.find_issue(entry["id"]),
+            )
+        self._drawing_models = (time.monotonic(), found)
+        return found
+
+    def _find_picture(self, answer: object) -> tuple[bytes, str] | None:
+        """The first picture OpenRouter's images answer holds, and its media
+        type — the one it states, else its first bytes'; None for none."""
+        pictures = answer.get("data") if isinstance(answer, dict) else None
+        first = pictures[0] if isinstance(pictures, list) and pictures else None
+        data = decode(first.get("b64_json")) if isinstance(first, dict) else None
+        if data is None:
+            return None
+        said = first.get("media_type") if isinstance(first, dict) else None
+        if isinstance(said, str) and said.startswith("image/"):
+            return data, said
+        return data, sniff_media_type(data)
 
 
 class OpenRouterClient(OpenAIClient):
@@ -180,7 +308,8 @@ class OpenRouterClient(OpenAIClient):
     models_class = OpenRouterModels
     completion_class = OpenRouterCompletion
     dictation_class = OpenRouterDictation
-    decision_class = OpenRouterDecision
+    decision_class = SystemOneDecision
+    drawing_class = OpenRouterDrawing
 
     @classmethod
     def autoconfigure(cls) -> ProviderConfig:

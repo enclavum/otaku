@@ -42,6 +42,7 @@ import {
   element,
   pickFile,
   row,
+  showInStrip,
   span,
   svgElement,
   switchButton,
@@ -74,7 +75,7 @@ const _PIN_PATH =
 /** Open the dossier — on the open story by default, or on `story` (a
     row of the browser's). `tab` is where it opens; `allStories` is where
     the back button goes when no story browser waits underneath. */
-export async function openStory({ story = null, tab = "messages", target = null, allStories } = {}) {
+export async function openStory({ story = null, tab = null, target = null, allStories } = {}) {
   const popup = popups.get("/story");
   /* ONE paint, after the read: the dialog appears already whole.
      Painting before the data flashed a half state every time: an
@@ -107,6 +108,9 @@ export async function openStory({ story = null, tab = "messages", target = null,
     built: new Set(),
     select: {},
     footnotes: {},
+    // what this browser keeps of the dossier between openings (`_PICKS`)
+    recall: (name) => recallPick(subject.id, name),
+    keep: (name, value) => keepPick(subject.id, name, value),
   };
   showCount(view);
 
@@ -119,8 +123,50 @@ export async function openStory({ story = null, tab = "messages", target = null,
     popup.close();
     if (!popups.get("/stories")?.open) allStories?.(subject.id);
   };
-  show(view, tab, target);
+  // the tab named, else the one last shown for this story, else the messages
+  const tabs = $$(".otk-tab", popup).map((button) => button.dataset.tab);
+  const kept = view.recall("tab");
+  show(view, tab ?? (tabs.includes(kept) ? kept : "messages"), target);
   if (!popup.open) popup.showModal();
+}
+
+/* What the dossier keeps in this browser between openings, as one record:
+   for every story, the tab last shown and the message, scene and
+   character last picked, by id; and, the same for every story, the
+   setting last picked on the Tools tab and the agent on the Agents tab,
+   by name. A target an opener names wins over it; one gone since falls
+   back to the tab's own first; a browser that keeps nothing opens the
+   dossier as it always did. */
+const _PICKS = "otaku-dossier";
+const _ACROSS_STORIES = new Set(["tools", "agents"]);
+
+function readPicks() {
+  try {
+    const kept = JSON.parse(localStorage.getItem(_PICKS) ?? "{}");
+    return kept && typeof kept === "object" ? kept : {};
+  } catch {
+    return {};
+  }
+}
+
+/** What was last kept under `name` — a tab's name for its pick, or
+    "tab" — for the story `storyId`; null where nothing is. */
+function recallPick(storyId, name) {
+  const picks = readPicks();
+  const kept = _ACROSS_STORIES.has(name) ? picks[name] : picks.stories?.[storyId]?.[name];
+  return kept ?? null;
+}
+
+function keepPick(storyId, name, value) {
+  if (storyId === null || value === null || value === undefined) return;
+  const picks = readPicks();
+  if (_ACROSS_STORIES.has(name)) picks[name] = value;
+  else picks.stories = { ...picks.stories, [storyId]: { ...picks.stories?.[storyId], [name]: value } };
+  try {
+    localStorage.setItem(_PICKS, JSON.stringify(picks));
+  } catch {
+    // a browser that keeps nothing still picks
+  }
 }
 
 /** The fork question, asked the same way from every door that forks —
@@ -226,17 +272,25 @@ function show(view, tab, targetId = null) {
   for (const button of $$(".otk-tab", view.popup)) {
     button.setAttribute("aria-selected", String(button.dataset.tab === tab));
   }
+  // the tab whole where a phone's strip scrolls sideways, a gutter past it
+  // — once the dossier is laid out, on its opening too
+  const selected = $(`.otk-tab[data-tab="${tab}"]`, view.popup);
+  const strip = selected?.closest(".otk-tabs");
+  if (strip) requestAnimationFrame(() => showInStrip(selected, strip, 16));
   for (const pane of $$("[data-pane]", view.popup)) {
     pane.hidden = pane.dataset.pane !== tab;
   }
   const pane = $(`[data-pane="${tab}"]`, view.popup);
+  view.keep("tab", tab);
   if (!view.built.has(tab)) {
     view.built.add(tab);
-    if (tab === "messages") buildMessages(view, pane);
-    else if (tab === "scenes") buildScenes(view, pane);
-    else if (tab === "cast") buildCast(view, pane, targetId);
-    else if (tab === "tools") buildTools(view, pane, tabNote, targetId);
-    else if (tab === "agents") buildAgents(view, pane, tabNote, targetId);
+    // built on the target, else on what was picked there last
+    const picked = targetId ?? view.recall(tab);
+    if (tab === "messages") buildMessages(view, pane, picked);
+    else if (tab === "scenes") buildScenes(view, pane, picked);
+    else if (tab === "cast") buildCast(view, pane, picked);
+    else if (tab === "tools") buildTools(view, pane, tabNote, picked);
+    else if (tab === "agents") buildAgents(view, pane, tabNote, picked);
     else buildPremise(view, pane);
     return;
   }
@@ -262,11 +316,12 @@ function markRail(rail, id) {
 
 // ---------- messages: index rail, one line a turn, a reader ----------
 
-function buildMessages(view, pane) {
-  /* Built once. The index beside the list JUMPS WITHIN it: picking a
-     scene selects its first message — the reader asked where something
-     is, not for another tab. A scene whose span fell off the chain has
-     no first message and the pick does nothing. */
+function buildMessages(view, pane, messageId = null) {
+  /* Built once, on `messageId` where it is given and still there. The
+     index beside the list JUMPS WITHIN it: picking a scene selects its
+     first message — the reader asked where something is, not for another
+     tab. A scene whose span fell off the chain has no first message and
+     the pick does nothing. Every message the cursor stops on is kept. */
   const rail = $("[data-index]", pane);
   sceneIndex(view, rail, null, {
     onPick: (scene) => {
@@ -330,6 +385,7 @@ function buildMessages(view, pane) {
       return drawn;
     },
     drawPreview: (message) => drawReader(view, pane, message, edit),
+    onMove: (message) => view.keep("messages", message.id),
     onOpen: (message) => resumeAt(view, message),
     onEdit: edit,
     empty: (filtered) =>
@@ -338,6 +394,7 @@ function buildMessages(view, pane) {
         : { line: "Nothing played yet.", hint: "continue this story to play into it" },
   });
   view.select.messages = (id) => list.select((message) => message.id === id);
+  if (messageId !== null) view.select.messages(messageId);
   /* The switch beside the filter: the discarded shown among the chain's
      messages, or hidden — the cursor kept on its message, or on the
      nearest one shown above it, as the terminal's `h` keeps it. */
@@ -662,10 +719,11 @@ async function askLanding(view, message) {
 
 // ---------- scenes: index, reading column, apparatus margin ----------
 
-function buildScenes(view, pane) {
-  /* Built once: the rail stands, and a pick is a selection — the rail
-     re-marked, the reading and the margin redrawn for that scene — so
-     the rail keeps its scroll and the tab its pick. */
+function buildScenes(view, pane, sceneId = null) {
+  /* Built once, on `sceneId` where it is given and still there, else the
+     first: the rail stands, and a pick is a selection — the rail
+     re-marked, the reading and the margin redrawn for that scene, the
+     pick kept — so the rail keeps its scroll and the tab its pick. */
   const scenes = view.memory?.scenes ?? [];
   tabNote(view, "scenes", `${scenes.length} ${scenes.length === 1 ? "scene" : "scenes"}`);
   const rail = $("[data-index]", pane);
@@ -673,9 +731,10 @@ function buildScenes(view, pane) {
   view.select.scenes = (id) => {
     const scene = scenes.find((entry) => entry.id === id) ?? scenes[0];
     markRail(rail, scene?.id ?? null);
+    view.keep("scenes", scene?.id ?? null);
     drawScene(view, pane, scene);
   };
-  view.select.scenes(null);
+  view.select.scenes(sceneId);
 }
 
 function drawScene(view, pane, scene) {
@@ -822,7 +881,7 @@ function extractBlock(view, { adding = false } = {}) {
 
 function buildCast(view, pane, characterId = null) {
   /* Built once, like the scenes tab: the rail stands and a pick is a
-     selection. */
+     selection, kept. */
   const cast = view.memory?.characters ?? [];
   tabNote(view, "cast", `${cast.length} ${cast.length === 1 ? "character" : "characters"}`);
   const rail = $("[data-index]", pane);
@@ -846,6 +905,7 @@ function buildCast(view, pane, characterId = null) {
   view.select.cast = (id) => {
     const character = cast.find((entry) => entry.id === id) ?? cast[0];
     markRail(rail, character?.id ?? null);
+    view.keep("cast", character?.id ?? null);
     drawCharacter(view, pane, character);
   };
   view.select.cast(characterId);

@@ -6,16 +6,19 @@ settings are the models twin's."""
 from typing import Any
 
 from otaku.backend.api import UNCHANGED, Api
-from otaku.web.api.request import Ask, Route, changed, plain
+from otaku.web.api.request import Ask, Route, changed, plain, unqueued
 
 
+@unqueued
 def _list(api: Api, ask: Ask) -> Any:
     """Every provider in the panel's order, the slice `scope` names asked
     for its models — "" every one, "local" all but the hosted catalogs,
     "cloud" the catalogs and the generic provider, a provider's name
     that one alone (a Test connection) — and `?probe=false` asking
-    nobody: the vocabulary, and the models in use as last listed. An api
-    key's VALUE never crosses; only where it comes from does."""
+    nobody: the vocabulary, and each provider's models as its last
+    listing left them, in memory. An api key's VALUE never crosses; only
+    where it comes from does. Off the app's thread: a catalog answering
+    in seconds holds up neither a reply nor the quick listing."""
     return plain(
         api.providers.list(scope=ask.query.get("scope", ""), probe=ask.query_flag("probe", True))
     )

@@ -65,7 +65,14 @@ _ALLOWED = {
     # What a frontend draws in the terminal it was LAUNCHED from — a leaf,
     # handed what it draws.
     "console": {"envvars", "formatting"},
-    "agents": {"context", "providers", "store", "logging", "formatting", "templating"},
+    "agents": {
+        "context",
+        "providers",
+        "store",
+        "logging",
+        "formatting",
+        "templating",
+    },
     "backend": {
         "agents",
         "context",
@@ -227,6 +234,10 @@ class TestTerminal:
 # folders and, beside them, the machinery they share — a module, its place
 # its mark.
 _TWINS = ("app", "library", "story")
+# A group's machinery of several modules: a package beside its folders
+# (`story.agents`: the orchestrator, and each agent's jobs built beside
+# it) — declared, since a package is otherwise a resource folder.
+_MACHINERY_PACKAGES = {("story", "agents")}
 # The layer each group's machinery is, the domain's alone to import.
 _GROUP_LAYERS = {f"{PACKAGE}.backend.{twin}" for twin in _TWINS}
 _RESOURCE_FILES = {"__init__.py", "resources.py", "schemas.py", "services.py"}
@@ -275,10 +286,11 @@ class TestMirror:
             # marked by its place and never by an underscore
             group = _SRC / "backend" / twin
             folders = {folder.name for folder in _resource_folders(twin)}
+            packages = {name for group_of, name in _MACHINERY_PACKAGES if group_of == twin}
             strays = sorted(
                 name
                 for name in _listing(group)
-                if name not in folders | _PACKAGE_ROOTS | {"__pycache__"}
+                if name not in folders | packages | _PACKAGE_ROOTS | {"__pycache__"}
                 and not (name.endswith(".py") and not name.startswith("_"))
             )
             assert strays == [], f"backend.{twin}: {strays}"
@@ -556,8 +568,11 @@ class TestInterface:
             "ExtractionResource.get",
             "ReviewResource.get",
             "DictationResource.create",
+            "DrawingModelsResource.get",
             "CardGenerationResource.create",
             "CardGenerationResource.delete",
+            "CardPortraitResource.create",
+            "CardPortraitResource.delete",
             "CardsResource.create",
             "CardFetchesResource.create",
             "StoryCardsResource.create",
@@ -816,17 +831,25 @@ _PAGE = {
     # The story this page plays: read by every screen that acts on one,
     # drawn by none.
     "held": {"api"},
+    # A reply's illustrations as a plate set after it, and the illustrator
+    # followed while it draws: `browser` for the delete's confirm,
+    # `pictures` for the lightbox a plate opens in.
+    "plates": {"api", "browser", "dom", "held", "pictures", "status"},
+    # The page's guide, drawn where a reply's `[[guide]]` paragraph stands.
+    "guide": {"dom"},
     # `browser` for the kit's editor: a stored turn is corrected where it
     # is read, as the dossier corrects one; `format` for how long a reply's
-    # thinking took.
+    # thinking took; `guide` for the page's guide in a reply.
     "transcript": {
         "api",
         "browser",
         "dom",
         "format",
+        "guide",
         "held",
         "language",
         "pictures",
+        "plates",
         "prose",
         "status",
     },
@@ -836,8 +859,19 @@ _PAGE = {
     "state": {"api", "dom", "faces", "format", "held", "status"},
     # The frame around the transcript — the layout switch, the facts, the
     # watch — `format` for the runhead's story name, `browser` for `guard`,
-    # `state` told what the agents' heartbeat says of the supervisor.
-    "shell": {"api", "browser", "dom", "format", "held", "state", "status", "transcript"},
+    # `state` told what the agents' heartbeat says of the supervisor, and
+    # `plates` what it says of the illustrator.
+    "shell": {
+        "api",
+        "browser",
+        "dom",
+        "format",
+        "held",
+        "plates",
+        "state",
+        "status",
+        "transcript",
+    },
     # ---- screens: what opens over the page
     # Help and the support docket its footer opens.
     "help": {"api", "browser", "dom", "language"},
@@ -860,7 +894,8 @@ _PAGE = {
         "transfer",
     },
     # All characters, and the card picker every "which card" goes through;
-    # `transfer` for the card dialog an invite and an import open.
+    # `transfer` for the card dialog an invite and an import open; `models`
+    # for the portrait's drawing model, changed in Models.
     "characters": {
         "api",
         "browser",
@@ -868,6 +903,7 @@ _PAGE = {
         "format",
         "held",
         "markdown",
+        "models",
         "pictures",
         "shell",
         "transfer",
@@ -886,6 +922,10 @@ _PAGE = {
     "settings": {"api", "browser", "dom", "shell"},
     "reports": {"api", "browser", "dom", "format", "held"},
     "transfer": {"api", "browser", "dom", "held", "shell", "status"},
+    # The story read as a book: `prose` sets its paragraphs as the
+    # transcript does, `language` leaves a line's command words out,
+    # `guide` the page's guide.
+    "book": {"api", "dom", "guide", "held", "language", "prose"},
     # The sign-in dialog and the rail's way out: `app` hands it to
     # `whenUnauthorized`, so a refused request can wait on it without the
     # client importing anything.
@@ -908,11 +948,13 @@ _PAGE = {
         "transcript",
         "transfer",
     },
-    "composer": {"api", "commands", "dom", "held", "language", "status", "transcript"},
+    # `plates` for whether a picture is being made, which holds Send back.
+    "composer": {"api", "commands", "dom", "held", "language", "plates", "status", "transcript"},
     # What is said, written down into the composer.
     "dictation": {"api", "browser", "composer", "dom", "microphone", "status"},
     "app": {
         "api",
+        "book",
         "browser",
         "commands",
         "composer",
@@ -921,6 +963,7 @@ _PAGE = {
         "held",
         "language",
         "login",
+        "plates",
         "shell",
         "state",
         "transcript",
@@ -944,9 +987,9 @@ class TestPageCaptions:
         bare = {row.token.removeprefix("… ") for row in language.OPENERS + language.INLINERS}
         assert bare - _js_keys("composer.js", "_MENU") == set()
 
-    def test_every_word_of_the_language_has_a_help_meaning(self) -> None:
+    def test_every_word_of_the_language_has_a_help_meaning_or_is_left_out(self) -> None:
         words = {row.token for row in language.OPENERS + language.INLINERS}
-        assert words - _js_keys("help.js", "_MEANS") == set()
+        assert words - _js_keys("help.js", "_MEANS") == _NOT_IN_HELP
 
     def test_every_setting_a_reader_sets_is_drawn_and_captioned_on_the_slip(self) -> None:
         # by the name the slip gives it: the context limit is `max_context` there
@@ -959,6 +1002,9 @@ class TestPageCaptions:
 
 # The installation's settings the slip names otherwise than the interface.
 _SLIP_NAMES = {"context_limit": "max_context"}
+# The words of the language the help sheet leaves out: a decision, as a
+# caption is.
+_NOT_IN_HELP = {"/me", "/you"}
 
 
 class TestWebTheme:
@@ -1156,16 +1202,18 @@ def _resource_folders(twin: str) -> list[Path]:
     return sorted(
         group / name
         for name in _listing(group)
-        if not name.startswith("_") and "__init__.py" in _listing(group / name)
+        if not name.startswith("_")
+        and "__init__.py" in _listing(group / name)
+        and (twin, name) not in _MACHINERY_PACKAGES
     )
 
 
 def _is_machinery(twin: str, name: str) -> bool:
     """Whether a group's member is its machinery: a module beside its
-    folders."""
-    return (
-        twin in _TWINS and name != "__init__" and f"{name}.py" in _listing(_SRC / "backend" / twin)
-    )
+    folders, or a package declared one (`_MACHINERY_PACKAGES`)."""
+    if twin not in _TWINS or name == "__init__":
+        return False
+    return (twin, name) in _MACHINERY_PACKAGES or f"{name}.py" in _listing(_SRC / "backend" / twin)
 
 
 def _backend_twins() -> set[tuple[str, str]]:
@@ -1218,7 +1266,7 @@ def _is_domain(module: str) -> bool:
     parts = module.split(".")
     if parts[:2] != [PACKAGE, "backend"] or len(parts) < 4 or parts[2] not in _TWINS:
         return False
-    return parts[-1] == "services" or (len(parts) == 4 and _is_machinery(parts[2], parts[3]))
+    return parts[-1] == "services" or _is_machinery(parts[2], parts[3])
 
 
 def _door_twins(frontend: str, module: str) -> set[str]:

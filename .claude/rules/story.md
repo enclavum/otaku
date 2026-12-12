@@ -10,7 +10,7 @@ paths:
   - "otaku/backend/app/models/*.py"
   - "otaku/backend/story/stories/*.py"
   - "otaku/context/assembler.py"
-  - "otaku/providers/openai/templates.py"
+  - "otaku/providers/base/templates.py"
   - "otaku/store/schema.py"
   - "otaku/store/story.py"
   - "otaku/prompts/**/*"
@@ -86,7 +86,7 @@ THE TEXT WIRE (`CompletionType.TEXT`) is the novel's alone: the same
 assembly as the chat wire's — the recap, the injected rows, a tool's
 rows — rendered as one text in the model's own turn markers
 (`AssembledPrompt.as_text`). The templates, and which one a model gets,
-are `providers.openai.templates`'.
+are `providers.base.templates`'.
 
 ## A setting as a frontend sees it
 
@@ -97,8 +97,9 @@ a choice, what it is one of. A frontend draws the values it has a
 control and words for, and no other. A settings write moves no head, so
 it names none. The terminal's Agents & Tools tab and the page's Tools
 and Agents tabs keep one caption table, `_ABOUT`, in the same order, and
-the agents' own lines (`_INTRO`) — `terminal/screens/dossier/tools.py`
-and `web/static/js/screens/tools.js`: change one, change both. The
+when each agent runs (`_RUNS`) — `terminal/screens/dossier/tools.py`
+and `web/static/js/screens/tools.js`: change one, change both — but for
+the illustrator's, the page's alone: the terminal has no door to it. The
 page's tabs draw no groups: they are laid out as Scenes and Cast, an
 index and the setting picked read in full, where the setting's ruler
 moves its text — the Tools tab's margin drawing the request as a

@@ -1,6 +1,7 @@
 """A story's messages: its chain listed (`list_messages`), or every
 message it holds in the order its list reads them (`list_messages_full`),
-one read (`get_message`) and corrected (`update_message`); a line played
+one read (`get_message`) — as its list would read it too
+(`get_listed_message`) — and corrected (`update_message`); a line played
 on it (`submit_line`, the play engine's, `play`, with the events it
 tells); and a stored message's rules, as a client is answered them — its
 body split for a client that parses nothing (`segments`), how it joins
@@ -12,7 +13,7 @@ from dataclasses import dataclass, replace
 
 from otaku.backend.app.core.services import App
 from otaku.backend.errors import NO_SUCH_MESSAGE, NO_SUCH_STORY, Invalid, NotFound
-from otaku.backend.story.agents import AgentOrchestrator
+from otaku.backend.story.agents.orchestrator import AgentOrchestrator
 from otaku.backend.story.chain import forget_search_index, reply_start_index
 from otaku.backend.story.play import CallPiece as CallPiece
 from otaku.backend.story.play import Declined as Declined
@@ -126,6 +127,31 @@ def get_message(app: App, story_id: int, message_id: int) -> Message:
     return found
 
 
+def get_listed_message(app: App, story_id: int, message_id: int) -> ListedMessage:
+    """One message of a story as its list reads it, on its chain or
+    discarded — read off the tree around it alone, never the whole story:
+    its chapter counted along its branch, the row before it there, where
+    its reply starts (`chain.reply_start_index`'s rule, walked back), and
+    whether it is off the current chain. Raises NotFound for a story that
+    is not there, and a message that is none of its."""
+    store = app._store
+    row = replace(
+        get_message(app, story_id, message_id), chapter=store.messages.get_chapter(message_id)
+    )
+    previous = _parent_of(app, row)
+    start, before = row, previous
+    while before is not None and (start.role == "tool" or before.role == "tool"):
+        start, before = before, _parent_of(app, before)
+    discarded = message_id not in store.stories.get_messages_ids(story_id)
+    return ListedMessage(row, previous, start.id, discarded)
+
+
+def _parent_of(app: App, row: Message) -> Message | None:
+    """The row before `row` in the tree; None for a first."""
+    parent_id = app._store.messages.get_parent(row.id)
+    return None if parent_id is None else app._store.messages.get(parent_id)
+
+
 def update_message(app: App, story_id: int, message_id: int, *, body: str) -> str:
     """The author's correction of one message of a story, and the
     sentence. The message must be that story's, on its chain or discarded
@@ -163,8 +189,9 @@ def set_pinned(app: App, story_id: int, message_id: int, pinned: bool) -> str:
 
 def can_pin(row: Message) -> bool:
     """Whether a row may be pinned: any but a card's, which is always
-    sent whole, and a tool's result, which is the model's alone."""
-    return row.kind != "card" and row.role != "tool"
+    sent whole, a tool's result, which is the model's alone, and a /draw
+    line, which is never sent."""
+    return row.kind not in ("card", "draw", "tool")
 
 
 def tool_label(row: Message) -> str | None:

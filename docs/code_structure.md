@@ -15,7 +15,7 @@ dependencies, and the two leaves every package may import, which the table leave
     console      → -
     backend      → agents, context, providers, integrations, store, settings, prompts,
                    encryption, logging, update
-    agents       → context, providers, store, logging
+    agents       → context, providers, integrations, store, logging
     context      → store (reads only), providers
     providers    → settings
     integrations → settings
@@ -65,17 +65,17 @@ and the page's api client (`web/static/js/api/`) — in three groups, `app` for 
 holds:
 
     app/                                    story/
-      core           the app itself           stories    the stories, the actions on one
-      machine        the memory a model fills settings   a story's settings
-      settings       the installation's       messages   its messages, a line played
-      providers      the providers            lore       its memory
-      models         a provider's models,     cards      a character card brought in
-                     a model's settings       context    its next request
-      integrations   web search, support      transfer   the story in and out as a document
-      history        the lines submitted      prompts    what its settings send
-      pictures       a picture in, and back   language   the story's language
-      reports        the tokens, the run,
-                     the accounts
+      core           the app itself           stories        the stories, the actions on one
+      machine        the memory a model fills settings       a story's settings
+      settings       the installation's       messages       its messages, a line played
+      providers      the providers            lore           its memory
+      models         a provider's models,     cards          a character card brought in
+                     a model's settings       context        its next request
+      integrations   web search, support      state          its state, and the review
+      history        the lines submitted      illustrations  its pictures, the illustrator
+      pictures       a picture in, and back   transfer       the story in and out as a document
+      reports        the tokens, the run,     prompts        what its settings send
+                     the accounts             language       the story's language
 
     library/
       cards          a character card, kept across stories
@@ -100,8 +100,10 @@ facade's attributes (`api.stories.regens.create`) wherever its class lives
 ## Machinery
 
 A module that serves more than one place, and no frontend, is its layer's machinery. In the backend
-its place says so — a module in a group beside the resource folders; in the web's door and the
-page's client, where every other module is named after a resource, the underscore in its name does:
+its place says so — a module in a group beside the resource folders, or a package there where the
+machinery is several modules, declared one in `tests/test_architecture.py` since a package is
+otherwise a resource folder; in the web's door and the page's client, where every other module is
+named after a resource, the underscore in its name does:
 
     backend.app.paths               what one home folder holds
     backend.app.passwords           the web password's hash
@@ -111,6 +113,8 @@ page's client, where every other module is named after a resource, the underscor
     backend.story.request           a story's next request, and the worker's job over it
     backend.story.play              the play: a line recorded, its reply streamed
     backend.story.tools             the tools a reply may call
+    backend.story.agents            the story's agents: the orchestrator, and each agent's jobs built
+                                    beside it
     web.api.request                 what a route is handed and hands back
     web/static/js/api/http.js       the page's HTTP: the head a write names, a refusal, a stream
 
@@ -367,9 +371,10 @@ typed argument means and makes the `api.stories.update` call itself.
 The store is laid out by table, not by resource: one `*Ops` class per table, held by `Store` under
 the table's name (`store.stories`, `store.messages`, …), the tables of a kind in one module —
 `ops.library` (cards), `ops.stories` (stories, messages), `ops.lore` (scenes, characters, journals),
-`ops.records` (usage, history, settings) — and on `Store` itself the operations that span the
-tables and the files folder: `sweep_files`, and `cleanup`, the launch's sweep and vacuum. Only the
-domain touches it, through `app._store`.
+`ops.states` (states), `ops.illustrations` (illustrations), `ops.records` (usage, history,
+settings) — and on `Store` itself the operations that span the tables and the files folder:
+`sweep_files`, and `cleanup`, the launch's sweep and vacuum. Only the domain touches it, through
+`app._store`.
 
 ## The HTTP surface
 

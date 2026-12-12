@@ -280,10 +280,11 @@ export function browser(popup, options) {
 
   let asked = 0;
 
-  async function refilter(raw) {
+  async function refilter(raw, keeps = null) {
     /* One request per keystroke, and they can answer out of order. Each
        carries its turn: only the newest paints, and none paints after
-       this browser has been replaced. */
+       this browser has been replaced. The cursor stays where it was, or
+       on the first row `keeps` matches where it is given one. */
     const mine = ++asked;
     const needle = raw.trim().toLowerCase();
     filtering = needle;
@@ -300,7 +301,8 @@ export function browser(popup, options) {
     }
     if (mine !== asked || signal.aborted) return;
     shown = matched;
-    cursor = Math.min(cursor, Math.max(0, shown.length - 1));
+    const kept = keeps ? shown.findIndex(keeps) : -1;
+    cursor = kept >= 0 ? kept : Math.min(cursor, Math.max(0, shown.length - 1));
     paint();
   }
 
@@ -386,12 +388,7 @@ export function browser(popup, options) {
         cursor on the first row `keeps` matches where there is one. */
     async replace(next, keeps) {
       rows = next;
-      await refilter(filtering);
-      const found = shown.findIndex(keeps);
-      if (found >= 0) {
-        cursor = found;
-        mark();
-      }
+      await refilter(filtering, keeps);
     },
   };
 }

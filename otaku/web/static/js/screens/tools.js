@@ -14,10 +14,9 @@
    is titled are the page's own words, in the tables below. */
 
 import { api } from "../api/index.js";
-import { askWriting, edited, editable, footnote, guard } from "../kit/browser.js";
-import { $, $$, element, span, switchButton } from "../kit/dom.js";
-import { ago } from "../kit/format.js";
-import { KEY_MASK } from "./models.js";
+import { askWriting, edited, editable, footnote, guard, popups } from "../kit/browser.js";
+import { $, $$, element, span, svgElement, switchButton } from "../kit/dom.js";
+import { KEY_MASK, openModels } from "./models.js";
 import { landed } from "../play/shell.js";
 import { refresh as refreshState } from "../play/state.js";
 
@@ -25,24 +24,22 @@ import { refresh as refreshState } from "../play/state.js";
    tab draws them. A caption is the page's own, as the settings slip's
    are (`settings._ABOUT`): the backend names the setting and says
    where it stands, and this says what switching it does — the terminal
-   keeps the same table (`terminal/screens/dossier/tools.py`). A setting
-   without a caption is not drawn — nothing on the page could say what
-   it is for. */
+   keeps the same table (`terminal/screens/dossier/tools.py`), but for
+   the illustrator, the page's alone: the terminal has no door to it. A
+   setting without a caption is not drawn — nothing on the page could say
+   what it is for. */
 const _ABOUT = {
-  extractor:
-    "Reads the story and creates two-level summaries — per scene and rollup. Finds " +
-    "story characters and writes their first-view journals per scene.",
   supervisor:
-    "Follows the story's state after each reply and tracks, by default, {sections}. " +
-    "In addition, you can track your own things:",
+    "Creates short-term memory by keeping track of the current story state — " +
+    "place, time, characters leaving, joining, etc. The state is then injected back at the end " +
+    "of the story so that the LLM doesn't mess up story facts.",
+  illustrator: "Adds illustrations for the current scene in the story.",
+  extractor:
+    "Creates long-term memory — story summaries — and also extracts characters " +
+    "that have been introduced without a card.",
   warm_up:
-    "Speeds up the model's next reply by refreshing its cache when it goes stale. " +
-    "Local models only.\n" +
-    "\n" +
-    "It runs:\n" +
-    "- after the extractor agent finishes;\n" +
-    "- after a reply, when the next request is going to replace older messages with more " +
-    "scene summaries.",
+    "Prefills the KV cache for the next user turn: sends the currently available context to the LLM, " +
+    "so that it gets cached. Local models only.",
   story_reminder: "Injected into this story with every reply.",
   shared_reminder: "Injected into the story with every reply, common across stories.",
   questions:
@@ -56,15 +53,8 @@ const _ABOUT = {
     "as a text completion would, instead of answering it.",
 };
 
-/* What an agent does, over its caption: the first line of its own
-   docstring, as the terminal's tab has it (`_INTRO` there). The settings
-   it names are the Agents tab's; every other is the Tools tab's. */
-const _INTRO = {
-  extractor: "The agent distils lore into memory.",
-  supervisor: "The agent tracks the story's state.",
-  warm_up: "The agent prefills the KV cache for the next user turn.",
-};
-const _AGENTS = new Set(Object.keys(_INTRO));
+// The settings the Agents tab draws; every other is the Tools tab's.
+const _AGENTS = new Set(["supervisor", "illustrator", "extractor", "warm_up"]);
 
 /* An agent's name where the status line spells it otherwise
    (`api.app.status`). */
@@ -74,17 +64,19 @@ const _STATUS_NAME = { warm_up: "warm-up" };
    injects: an agent by its own name, and the canvas's instruction by
    what it makes of the wire. */
 const _SHORT = {
-  extractor: "Extractor",
   supervisor: "Supervisor",
+  illustrator: "Illustrator",
+  extractor: "Extractor",
   warm_up: "Warm-up",
   emulate_text_completion: "Text completion",
 };
 
-/* A caption's words drawn strong, where it has some, wherever they
-   stand in it. */
+/* A caption's words drawn strong, where it has some — a phrase, or
+   several in the order they stand in it. */
 const _BOLD = {
+  supervisor: ["short-term memory", "injected back"],
+  extractor: "long-term memory",
   emulate_text_completion: "Only in the story mode.",
-  supervisor: "In addition",
   warm_up: "Local models only.",
 };
 
@@ -98,13 +90,88 @@ const _LAST = 0;
    (`StorySettingSupervisor.injection`), copied. */
 const _STATE_PLACE = 1;
 
-/* The texts the tab draws beside a reminder's: lists of items parted by
-   commas — the supervisor's two trackers — each under the page's own
-   words for it, its example standing in for it while it is empty. */
+/* The illustrator's texts, sent with every picture of the story: what is
+   added to each, and what each is drawn without. Under the backend's
+   labels for them. */
+const _PICTURE_TEXTS = ["prompt_addon", "negative_prompt"];
+
+/* The lists of items the Agents tab draws — the supervisor's two
+   trackers, parted by commas — each under the page's own words for it, a
+   box an item, and its examples under it, each added by a click. */
 const _LISTS = {
-  world_trackers: { title: "What to track in the world", example: "e.g. the weather, who holds the key" },
-  character_trackers: { title: "What to track per character", example: "e.g. health, mood" },
+  world_trackers: {
+    title: "The world",
+    examples: ["the weather", "who holds the key", "the season", "money"],
+  },
+  character_trackers: {
+    title: "Each character",
+    examples: ["health", "mood", "what they carry", "what they want"],
+  },
 };
+// What stands before a list's examples.
+const _EXAMPLES = "e.g.";
+// Where an item ends in a list as the backend reads it (`_ITEM_BREAK`).
+const _ITEM_BREAK = /[,\n]/;
+
+/* What the index says each agent is for, under its name; and when it
+   runs as its page lists it, under `_RUNS_HEAD` — after a sentence of its
+   own where `_RUNS_LEAD` gives one; the terminal keeps the same lists
+   (`terminal/screens/dossier/tools.py`). */
+const _FOR = {
+  supervisor: "short-term memory",
+  illustrator: "pictures of the scene",
+  extractor: "long-term memory",
+  warm_up: "faster replies",
+};
+const _RUNS_HEAD = "When it runs";
+const _RUNS = {
+  supervisor: ["after each turn"],
+  illustrator: ["when you click the illustration button next to the prompt"],
+  extractor: ["after you've been idle for some time", "when you click the Extract now button"],
+  warm_up: [
+    "a new summary kicks in",
+    "you've edited one of the messages deep in the story, e.g. the system message",
+    "after the extractor agent finishes",
+  ],
+};
+const _RUNS_LEAD = {
+  warm_up: "When your next turn won't use the LLM cache, and therefore will be slow, for example:",
+};
+// What the supervisor always tracks, over its lists of what else.
+const _TRACKS_HEAD = "What it tracks";
+const _TRACKS_NOTE = "The supervisor always tracks place, day and time. You can add your own trackers here.";
+// What the extractor writes: each a way to the dossier's tab that shows it.
+const _WRITES_HEAD = "What it writes";
+const _WRITES = [
+  { what: "Scene summaries", tab: "scenes", where: "Scenes" },
+  { what: "Characters and their journals", tab: "cast", where: "Cast" },
+];
+// What each of the illustrator's texts does, under its field.
+const _PICTURE_NOTES = {
+  prompt_addon: "Added to every prompt the prompt model writes.",
+  negative_prompt: "What the drawing engine should keep out of every picture.",
+};
+// A tracker's box: the blank one's words, and the verb that takes one away.
+const _ADD_TRACKER = "add a tracker";
+const _REMOVE = "remove";
+// The verb on a model's slot that opens Models: a model of the agent's own
+// chosen over the writing model, or the one it has changed; and its tooltip.
+const _OVERRIDE = "override";
+const _CHANGE = "change";
+const _OVERRIDE_TITLE = (agent) => `Use a model of its own for the ${agent}, in Models`;
+const _CHANGE_DRAWING_TITLE = "Change the drawing engine in Models";
+// What a model's slot says while the agent asks the writing model, as the warm-up always does.
+const _WRITING = "the writing model";
+const _ALWAYS_WRITING = "always the writing model";
+// How many messages the extractor has still to read, after how far it has.
+const _TO_GO = (count) => `${count} to go`;
+
+/* The role an agent's model is picked under in Models — each slot in the
+   margin a way there — where it has one: the illustrator's prompt model
+   is picked nowhere, the warm-up's is always the writing model. */
+const _MODEL_ROLES = { supervisor: "supervisor", extractor: "extraction" };
+// The lamp an agent's state is drawn with (`api.app.status`).
+const _STATE_LAMPS = { idle: "idle", running: "running", error: "failed" };
 
 /* The one setting whose text is not the story's: every story is sent
    the same reminder, read and written at its own endpoint. */
@@ -203,7 +270,7 @@ function redraw(shown) {
     if (setting.name === shown.chosen) item.setAttribute("aria-selected", "true");
     const title = span("otk-index__title");
     title.append(span("otk-toolrow__lamp"), shortName(setting));
-    item.append(title, span("otk-index__sub", standing(setting)));
+    item.append(title, span("otk-index__sub", _FOR[setting.name] ?? standing(setting)));
     item.onclick = () => pick(shown, setting.name);
     list.append(item);
   }
@@ -215,6 +282,7 @@ function redraw(shown) {
 
 function pick(shown, name) {
   shown.chosen = name;
+  shown.view.keep(shown.tab, name); // the dossier opens on it next time
   for (const [each, page] of shown.pages) page.hidden = each !== name;
   redraw(shown);
 }
@@ -240,17 +308,18 @@ function showStanding(page, setting) {
 }
 
 function settingPage(shown, setting, sharedText) {
-  /* One setting in full: what kind it is and where it is sent, its name
-     and its switch, what it does — then, each in a section of its own,
-     what it governs: the notes' display, its text, the supervisor's
-     lists, the prompt it sends, the web search key, and where it goes in
-     the request. Off, the sections step back. */
+  /* One setting in full — an agent as its own page has it (`agentPage`):
+     what kind it is and where it is sent, its name and its switch, what it
+     does — then, each in a section of its own, what it governs: the notes'
+     display, its text, the prompt it sends, the web search key, and where
+     it goes in the request. Off, the sections step back. */
+  if (_AGENTS.has(setting.name)) return agentPage(shown, setting);
   const { view } = shown;
   const page = element("div", "otk-feature otk-toolpage");
   page.dataset.setting = setting.name;
   page.hidden = setting.name !== shown.chosen;
   const isReminder = setting.reminder_text !== null || setting.name === _SHARED_REMINDER;
-  const label = span("otk-label otk-label--accent", _AGENTS.has(setting.name) ? "Agent" : isReminder ? "Injection" : "Tool");
+  const label = span("otk-label otk-label--accent", isReminder ? "Injection" : "Tool");
   if (setting.position !== null) {
     const where = span("");
     where.dataset.toolWhere = "";
@@ -291,8 +360,6 @@ function settingPage(shown, setting, sharedText) {
       ),
     );
   }
-  // the supervisor's lists of items
-  for (const held of setting.lists) page.append(section(_LISTS[held.name].title, listField(view, setting, held)));
   if (setting.prompt_name) {
     page.append(
       section(
@@ -313,6 +380,172 @@ function settingPage(shown, setting, sharedText) {
     );
   }
   return page;
+}
+
+function agentPage(shown, setting) {
+  /* One agent in full: what it is, its name and its switch, what it does,
+     when it runs — then, each in a section of its own, what it governs:
+     the supervisor's trackers, a box each, and the illustrator's texts,
+     sent with every picture. Off, the page steps back. */
+  const { view } = shown;
+  const page = element("div", "otk-feature otk-toolpage otk-ag-page");
+  page.dataset.setting = setting.name;
+  page.hidden = setting.name !== shown.chosen;
+  const toggle = switchButton(setting.label, setting.enabled);
+  toggle.dataset.featureSwitch = "";
+  toggle.onclick = guard(async () => {
+    const answer = await saveSetting(view, setting, { enabled: !setting.enabled });
+    if (!answer.refused) redraw(shown);
+  });
+  const control = span("otk-toolpage__switch");
+  control.append(toggle, span("otk-toolpage__state"));
+  const title = element("div", "otk-toolpage__title");
+  // titled by its own name, the label above saying it is an agent
+  title.append(element("h3", "otk-reading__title", shortName(setting)), control);
+  page.append(span("otk-label otk-label--accent", "Agent"), title, agentCaption(setting));
+  if (_RUNS[setting.name]) {
+    const lead = _RUNS_LEAD[setting.name];
+    page.append(agentSection(_RUNS_HEAD, ...(lead ? [plain(lead)] : []), whenList(_RUNS[setting.name])));
+  }
+  if (setting.lists.length) {
+    const tracks = agentSection(_TRACKS_HEAD, plain(_TRACKS_NOTE));
+    for (const held of setting.lists) tracks.append(...trackerList(view, setting, held));
+    page.append(tracks);
+  }
+  if (setting.name === "illustrator") {
+    const texts = element("div", "otk-ag-sec");
+    for (const name of _PICTURE_TEXTS) {
+      const held = setting.values.find((value) => value.name === name);
+      if (!held) continue;
+      const box = element("textarea", "otk-field");
+      box.rows = 2;
+      box.value = held.value ?? "";
+      // written once left changed; a refusal keeps what was typed, its sentence the footnote
+      box.onchange = guard(async () => {
+        const answer = await saveSetting(view, setting, { [name]: box.value });
+        if (!answer.refused) held.value = box.value;
+      });
+      const field = element("label", "otk-ag-field");
+      field.append(span("otk-label", setting.labels[name]), box, span("otk-note", _PICTURE_NOTES[name]));
+      texts.append(field);
+    }
+    page.append(texts);
+  }
+  if (setting.name === "extractor") page.append(agentSection(_WRITES_HEAD, writesLinks(shown)));
+  return page;
+}
+
+/** When an agent runs, as a list. */
+function whenList(lines) {
+  const list = element("ul", "otk-ag-when");
+  for (const line of lines) list.append(element("li", "", line));
+  return list;
+}
+
+function writesLinks(shown) {
+  /* Where the extractor writes, each a way to the dossier's tab that
+     shows it — its own tab button pressed. */
+  const box = element("div", "otk-ag-links");
+  for (const each of _WRITES) {
+    const link = element("button", "otk-ag-link");
+    link.type = "button";
+    const where = span("otk-ag-link__where", each.where);
+    where.append(arrowGlyph());
+    link.append(span("otk-ag-link__what", each.what), where);
+    link.onclick = () => $(`.otk-tab[data-tab="${each.tab}"]`, shown.view.popup)?.click();
+    box.append(link);
+  }
+  return box;
+}
+
+function agentCaption(setting) {
+  // What the agent does, as the caption table says it, words in bold where `_BOLD` gives them.
+  const what = element("p", "otk-ag-what");
+  appendStrong(what, _ABOUT[setting.name], _BOLD[setting.name]);
+  return what;
+}
+
+/** A section of an agent's page: its head over what it holds. */
+function agentSection(head, ...parts) {
+  const box = element("div", "otk-ag-sec");
+  box.append(span("otk-label", head), ...parts);
+  return box;
+}
+
+function trackerList(view, setting, held) {
+  /* A list of items the setting holds, under its head and how many: a box
+     each — one edited saves the list, emptied or removed takes its item
+     away; the blank box at the end adds one, and the examples under it add
+     themselves on a click, each hidden while the list holds it. A refusal
+     says why and draws the list as it stood. */
+  const head = element("div", "otk-section", _LISTS[held.name].title);
+  const count = span("otk-section__count");
+  head.append(count);
+  const box = element("div", "otk-svdefs");
+  let items = splitItems(held.value);
+  let isAdding = false;
+  const save = async (next) => {
+    const answer = await saveSetting(view, setting, { [held.name]: next.join(", ") });
+    if (!answer.refused) items = splitItems(next.join(", "));
+    paint();
+  };
+  const paint = () => {
+    const rows = items.map((item, at) => {
+      const row = element("div", "otk-svdef");
+      const field = element("input", "otk-field otk-field--mono");
+      field.value = item;
+      field.setAttribute("aria-label", _LISTS[held.name].title);
+      field.onchange = guard(() => save(items.map((each, i) => (i === at ? field.value : each))));
+      const remove = element("button", "otk-svdef__remove", _REMOVE);
+      remove.type = "button";
+      remove.onclick = guard(() => save(items.filter((_, i) => i !== at)));
+      row.append(field, remove);
+      return row;
+    });
+    const adding = element("div", "otk-svdef otk-svdef--new");
+    const blank = element("input", "otk-field otk-field--mono");
+    blank.placeholder = _ADD_TRACKER;
+    blank.setAttribute("aria-label", _ADD_TRACKER);
+    blank.onchange = guard(() => {
+      if (!blank.value.trim()) return;
+      isAdding = true;
+      return save([...items, blank.value]);
+    });
+    adding.append(blank);
+    const examples = element("div", "otk-svdef__eg");
+    examples.append(span("otk-svdef__eglbl", _EXAMPLES));
+    const present = new Set(items.map((each) => each.toLowerCase()));
+    for (const example of _LISTS[held.name].examples) {
+      const chip = element("button", "otk-svdef__egbtn", example);
+      chip.type = "button";
+      chip.hidden = present.has(example.toLowerCase());
+      chip.onclick = guard(() => save([...items, example]));
+      examples.append(chip);
+    }
+    examples.hidden = _LISTS[held.name].examples.every((example) => present.has(example.toLowerCase()));
+    box.replaceChildren(...rows, adding, examples);
+    count.textContent = String(items.length);
+    // an item added from the blank box: the next one is typed there
+    if (isAdding) {
+      isAdding = false;
+      blank.focus();
+    }
+  };
+  paint();
+  return [head, box];
+}
+
+// a list's text as its items: parted by commas or lines, blanks dropped
+const splitItems = (text) =>
+  (text ?? "")
+    .split(_ITEM_BREAK)
+    .map((each) => each.trim())
+    .filter(Boolean);
+
+function arrowGlyph() {
+  const glyph = svgElement("svg", { viewBox: "0 0 24 24", "aria-hidden": "true" });
+  glyph.append(svgElement("path", { d: "M5 12h14M13 6l6 6-6 6" }));
+  return glyph;
 }
 
 /** A section of a setting's page: its head, where it has one, over
@@ -456,101 +689,163 @@ function drawLadder(shown) {
 }
 
 /** What the Agents tab's margin says of the agent picked, read as it is
-    picked: the model it asks, where it stands, and what it last did —
-    the extractor how far it has read and its last pass, the supervisor
-    its newest state and its last review this launch. */
+    picked: each model it asks, a slot each — solid where it is its own,
+    dashed while it asks the writing model, a way to that role in Models
+    where it has one there — where it stands, a lamp and its word, and what
+    it last did: the extractor how far it has read, once it has read any,
+    and its last pass; the supervisor its last review this launch;
+    the illustrator its last picture this launch. */
 async function drawFacts(shown) {
   const { view, facts } = shown;
   const story = view.subject.id;
   const name = shown.chosen;
   const asked = (shown.factsAsked = (shown.factsAsked ?? 0) + 1);
-  const [app, status, own] = await Promise.all([
+  const [app, status, setting, own] = await Promise.all([
     api.app.get(),
     api.app.status.get(),
+    // read again: a model picked in Models since the tab was built
+    api.stories.settings.get(story, name),
     name === "extractor"
       ? Promise.all([api.stories.lore.get(story), api.stories.extraction.get(story)])
       : name === "supervisor"
-        ? Promise.all([api.stories.state.get(story), api.stories.review.get(story)])
-        : [],
+        ? Promise.all([api.stories.review.get(story)])
+        : name === "illustrator"
+          ? Promise.all([api.stories.illustrator.get(story)])
+          : [],
   ]);
-  if (asked !== shown.factsAsked) return;
+  if (asked !== shown.factsAsked || setting.refused) return;
   const spec = (model) => (model ? `${model.provider}/${model.listed_name}` : "");
   const writing = spec(app.model);
-  const setting = shown.drawn.find((each) => each.name === name);
-  const storyModel = setting.values.find((value) => value.name === "model")?.value ?? "";
+  const valueOf = (key) => setting.values.find((value) => value.name === key)?.value ?? "";
+  // the story's own model of the agent's: the supervisor's `model`, the illustrator's `prompt_model`
+  const storyModel = valueOf(name === "illustrator" ? "prompt_model" : "model");
   // the agent's own model, where it asks one other than the writing model —
   // the terminal's twin is `dossier/tools.py`'s `_agent_models`
-  const ownModel = name === "extractor" ? spec(app.models.extraction) : name === "supervisor" ? storyModel : "";
+  const ownModel =
+    name === "extractor" ? spec(app.models.extraction) : ["supervisor", "illustrator"].includes(name) ? storyModel : "";
   const model = ownModel !== writing ? ownModel : "";
-  const standing = status.agents?.[_STATUS_NAME[name] ?? name];
-  const lines = [
-    marginFact("model", model || "uses the writing model", { isMono: Boolean(model) }),
-    standing && marginFact("status", [standing.state, standing.message].filter(Boolean).join(" · ")),
+  const sections = [
+    // the illustrator's model writes what to draw, not the picture
+    marginSection(
+      name === "illustrator" ? "prompt model" : "model",
+      modelSlot(shown, model || (name === "warm_up" ? _ALWAYS_WRITING : _WRITING), Boolean(model), _MODEL_ROLES[name], {
+        title: model ? model : _OVERRIDE_TITLE(_SHORT[name].toLowerCase()),
+      }),
+    ),
   ];
+  if (name === "illustrator") {
+    // what its pictures are drawn with: the story's own, else the one kept
+    // for the stories that name none
+    const drawingModel = valueOf("drawing_model") || spec(app.models.illustration);
+    sections.push(
+      marginSection(
+        "drawing model",
+        modelSlot(shown, drawingModel || "not set", Boolean(drawingModel), "illustrator", {
+          title: _CHANGE_DRAWING_TITLE,
+          verb: _CHANGE,
+        }),
+      ),
+    );
+  }
+  const standing = status.agents?.[_STATUS_NAME[name] ?? name];
+  const now = standing && agentStatus(standing);
+  if (now) sections.push(marginSection("status", now));
   if (name === "extractor") {
     const [lore, pass] = own;
     if (!lore.refused) {
-      const read = lore.extracted_up_to ? `message ${lore.extracted_up_to} of ${lore.message_count}` : "nothing yet";
-      lines.push(marginFact("read up to", read));
+      // under its status where it has one, once it has read any
+      const read = lore.extracted_up_to ? readingLine(lore) : null;
+      if (read && now) now.append(read);
+      else sections.push(marginSection("read up to", read ?? plain("nothing yet")));
     }
-    if (!pass.refused) lines.push(marginFact("last pass", pass.report ?? pass.status));
+    if (!pass.refused) sections.push(marginSection("last pass", plain(pass.report ?? pass.status)));
   }
   if (name === "supervisor") {
-    const [state, review] = own;
-    if (!state.refused) lines.push(marginFact("newest state", ago(state.updated_at)));
-    if (!review.refused) lines.push(marginFact("last review", review.report ?? review.status));
+    const [review] = own;
+    if (!review.refused) sections.push(marginSection("last review", plain(review.report ?? review.status)));
   }
-  facts.replaceChildren(...lines.filter(Boolean));
+  if (name === "illustrator") {
+    const [work] = own;
+    if (!work.refused) sections.push(marginSection("last picture", plain(work.report ?? work.status)));
+  }
+  const pane = element("div", "otk-ag-pane");
+  pane.append(...sections);
+  facts.dataset.on = String(setting.enabled);
+  facts.replaceChildren(pane);
 }
 
-function marginFact(key, value, { isMono = false } = {}) {
-  const box = element("div", "otk-margin__fact");
-  box.append(
-    span("otk-margin__key", key),
-    element("p", isMono ? "otk-margin__value otk-margin__value--mono" : "otk-margin__value", value),
-  );
+/** A section of the Agents tab's margin: its head over what it holds. */
+function marginSection(head, ...parts) {
+  const box = element("div", "otk-ag-msec");
+  box.append(span("otk-label", head), ...parts);
+  return box;
+}
+
+const plain = (text) => element("p", "otk-ag-plain", text);
+
+function modelSlot(shown, text, isOwn, role, { title = text, verb = isOwn ? _CHANGE : _OVERRIDE } = {}) {
+  /* One model the agent asks, as a slot: its spec, solid, where it is the
+     agent's own; dashed, in words, while it asks the writing model or none
+     is chosen. Where the agent's model is picked under a role in Models —
+     and the story shown is the one held, whose models those are — the slot
+     opens Models there, its verb and arrow at its right and `title` its
+     tooltip, and its facts are read again once Models closes. */
+  const isOpening = Boolean(role) && shown.view.inside;
+  const slot = element(isOpening ? "button" : "div", isOwn ? "otk-ag-model" : "otk-ag-model otk-ag-model--inherit");
+  const words = span("otk-ag-model__text");
+  words.append(span("otk-ag-model__name", text));
+  slot.append(words);
+  if (!isOpening) return slot;
+  slot.type = "button";
+  slot.title = title;
+  const go = span("otk-ag-model__go", verb);
+  go.append(arrowGlyph());
+  slot.append(go);
+  slot.onclick = guard(async () => {
+    popups.get("/model").addEventListener("close", () => guard(drawFacts)(shown), { once: true });
+    await openModels("", role);
+  });
+  return slot;
+}
+
+function agentStatus(standing) {
+  /* Where the agent stands: a lamp and its word — idle, running, or in
+     error — and under them what it says, where it says anything. */
+  const box = element("div", standing.state === "error" ? "otk-ag-status otk-ag-status--failed" : "otk-ag-status");
+  const now = span("otk-ag-status__now");
+  now.append(span(`otk-ag-st otk-ag-st--${_STATE_LAMPS[standing.state] ?? "idle"}`), span("", standing.state));
+  box.append(now);
+  if (standing.message) box.append(span("otk-ag-status__detail", standing.message));
+  return box;
+}
+
+function readingLine(lore) {
+  /* How far the extractor has read: the message it has read up to of how
+     many — once it has read any. */
+  const box = element("div", "otk-ag-prog");
+  const left = lore.message_count - lore.extracted_up_to;
+  const read = `read up to message ${lore.extracted_up_to} of ${lore.message_count}`;
+  box.append(span("otk-ag-prog__txt", left > 0 ? `${read} · ${_TO_GO(left)}` : read));
   return box;
 }
 
 function caption(setting) {
-  /* What the setting does, under its name — an agent's own line first,
-     words in bold where the table gives them, and, for flags it holds
-     together, the ones on, named where it says `{sections}`: the sections
-     the supervisor follows, not offered here to change. */
+  // What the setting does, under its name, words in bold where the table gives them.
   const note = element("p", "otk-feature__note");
-  if (_INTRO[setting.name]) note.append(`${_INTRO[setting.name]}\n\n`);
-  const on = setting.flags.flatMap((group) =>
-    group.choices.filter((flag) => group.value[flag.name]).map((flag) => lowered(flag.label)),
-  );
-  const about = _ABOUT[setting.name].replace("{sections}", listed(on));
-  const bold = _BOLD[setting.name];
-  const at = bold ? about.indexOf(bold) : -1;
-  if (at >= 0) note.append(about.slice(0, at), element("strong", "", bold), about.slice(at + bold.length));
-  else note.append(about);
+  appendStrong(note, _ABOUT[setting.name], _BOLD[setting.name]);
   return note;
 }
 
-// a label inside a sentence, as the sentence reads it
-const lowered = (label) => label.charAt(0).toLowerCase() + label.slice(1);
-
-// items as a sentence lists them: "a", "a and b", "a, b and c"
-const listed = (items) =>
-  items.length < 2 ? items.join("") : `${items.slice(0, -1).join(", ")} and ${items.at(-1)}`;
-
-function listField(view, setting, held) {
-  /* A list of items a setting holds, parted by commas (or lines), its
-     example standing in for it while it is empty. The field's editor says
-     a refusal itself. */
-  const field = editable("otk-prose otk-prose--read", {
-    text: held.value,
-    save: async (typed) => {
-      const answer = await writeSetting(view, setting, { [held.name]: typed });
-      if (!answer.refused) footnote(view.popup, answer.notice);
-      return answer;
-    },
-  });
-  field.placeholder = _LISTS[held.name].example;
-  return edited(field, "comma-separated");
+// a text appended to `box`, the phrases of `bold` drawn strong where it holds them, in order
+function appendStrong(box, text, bold) {
+  let rest = text;
+  for (const words of [bold ?? []].flat()) {
+    const at = rest.indexOf(words);
+    if (at < 0) continue;
+    box.append(rest.slice(0, at), element("strong", "", words));
+    rest = rest.slice(at + words.length);
+  }
+  box.append(rest);
 }
 
 function shownSwitch(view, setting) {
@@ -652,7 +947,9 @@ function rulerName(position) {
   return position === _LAST ? "last" : nth(position);
 }
 
-function reminderField(view, text, write) {
+function reminderField(view, text, write, name = "reminder") {
+  /* A text the setting holds, edited in place under its verbs — named
+     `name` beside them, "" for none. */
   const field = editable("otk-prose otk-prose--read", {
     text,
     save: async (typed) => {
@@ -664,7 +961,7 @@ function reminderField(view, text, write) {
     },
   });
   field.placeholder = "(nothing yet)";
-  return edited(field, "reminder");
+  return edited(field, name);
 }
 
 function keyButton(view) {

@@ -28,7 +28,7 @@ from otaku.context.prompt import (
     estimate_tokens,
     join,
 )
-from otaku.providers.openai.templates import PLAIN, TEXT_TEMPLATES
+from otaku.providers.base.templates import PLAIN, TEXT_TEMPLATES
 
 CAT = WirePicture(b"cat", "image/jpeg")
 DOG = WirePicture(b"dog", "image/png")

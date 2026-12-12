@@ -5,7 +5,14 @@ from __future__ import annotations
 from otaku.backend.app.core.services import App
 from otaku.backend.app.models import services as domain_models
 from otaku.backend.base import Schema
-from otaku.providers import Locality, ModelCapabilities, ModelInfo, ModelKind, ModelState
+from otaku.providers import (
+    DrawingModelInfo,
+    Locality,
+    ModelCapabilities,
+    ModelInfo,
+    ModelKind,
+    ModelState,
+)
 
 
 def as_model(app: App, row: ModelInfo) -> Model:
@@ -51,6 +58,21 @@ class Model(Schema):
     reasoning_words: str
     capability_words: str
     kinds: frozenset[ModelKind]
+
+
+class DrawingModel(Schema):
+    """A drawing model, as its provider's drawing half describes it:
+    what to call it (`label`) and what the service calls it beside, ""
+    where it says no more (`title`); how many reference pictures
+    (`references`, 0 for none), whether a negative prompt and a seed; and
+    why it cannot draw, "" where it can (`issue`)."""
+
+    label: str
+    title: str
+    references: int
+    can_take_negative_prompt: bool
+    can_set_seed: bool
+    issue: str
 
 
 class ModelSettings(Schema):
@@ -101,3 +123,15 @@ class ParameterSetting(Schema):
     supported: bool
     low: float | None
     high: float | None
+
+
+def as_drawing_model(info: DrawingModelInfo) -> DrawingModel:
+    """A drawing model as a frontend shows it."""
+    return DrawingModel(
+        label=info.label,
+        title=info.title,
+        references=info.references,
+        can_take_negative_prompt=info.can_take_negative_prompt,
+        can_set_seed=info.can_set_seed,
+        issue=info.issue,
+    )

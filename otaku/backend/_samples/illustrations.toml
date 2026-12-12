@@ -1,0 +1,29 @@
+# The sample stories' illustrations, laid on their messages at a first
+# launch (`backend._samples`): each its story, the message it pictures by
+# its number in the document, its picture in `images/`, the prompt it was
+# drawn from, what it shows in a few words and its shape. A message's
+# first is the one it shows; the rest are a step away.
+
+[[illustration]]
+story = "river"
+message = 21
+picture = "red-hood.jpg"
+caption = "A red hood in the dark wood"
+prompt = "Little Red Riding Hood heads into the dark forest"
+aspect = "landscape"
+
+[[illustration]]
+story = "river"
+message = 21
+picture = "knight-dragon.jpg"
+caption = "A knight and a dragon"
+prompt = "A knight stands before the dragon in the ruined castle"
+aspect = "landscape"
+
+[[illustration]]
+story = "river"
+message = 21
+picture = "old-tavern.jpg"
+caption = "The old tavern"
+prompt = "In an old tavern"
+aspect = "landscape"

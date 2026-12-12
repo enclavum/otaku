@@ -8,7 +8,8 @@ asked (and vetted first, to count them), each going last; corrected,
 moved in the order, its pictures ordered and removed; deleted. A card
 fetched from a link (`CardFetchesResource`), a picture added to a
 card (`CardPicturesResource`), a card written by the model in use from
-its pictures (`CardGenerationResource`), a card as a file
+its pictures (`CardGenerationResource`), a portrait drawn for a card
+from its text (`CardPortraitResource`), a card as a file
 (`CardExportResource`), a card folded into another
 (`CardMergesResource`), and every story's character no card claims
 (`UnlinkedResource`). The work is the domain's
@@ -48,6 +49,7 @@ class CardsResource(Resource):
         self.fetches = CardFetchesResource(app)
         self.pictures = CardPicturesResource(app)
         self.generation = CardGenerationResource(app)
+        self.portrait = CardPortraitResource(app)
         self.export = CardExportResource(app)
         self.merges = CardMergesResource(app)
         self.unlinked = UnlinkedResource(app)
@@ -403,6 +405,37 @@ class CardGenerationResource(Resource):
         reply holding the app's thread never holds it. Raises Conflict
         where none is running."""
         return Changed(None, domain_cards.cancel_generation(self._app, card_id))
+
+
+class CardPortraitResource(Resource):
+    """/cards/{card}/portrait — a portrait drawn for a card from its text,
+    and that drawing given up."""
+
+    @any_thread
+    def create(self, card_id: int, *, drawing_model: str) -> Changed[Card]:
+        """A portrait drawn from the card's text — the model in use asked
+        how the character looks, then drawn with `drawing_model`, a
+        `provider/name` spec — added to the card's portraits, after its
+        others.
+        Safe from any thread, and slow on purpose: the model and the engine
+        are asked off the app's thread, the card read and written on it.
+        Raises NotFound for a card the library does not hold; Invalid for a
+        spec that names no model; Conflict while no model is in use, the
+        card has none of the text a portrait is drawn from, the engine
+        cannot draw or the portrait is being drawn already, and for one
+        given up; Unavailable for what the model or the engine refuses."""
+        app = self._app
+        said = domain_cards.draw_portrait(app, card_id, drawing_model=drawing_model)
+        return Changed(
+            app.run(lambda: _card(app, domain_cards.get_card(app, card_id)), reading=True), said
+        )
+
+    @any_thread
+    def delete(self, card_id: int) -> Changed[None]:
+        """The card's portrait given up — the model's ask or the drawing
+        cut, nothing added. Safe from any thread: it sets the run's flag
+        alone. Raises Conflict where none is being drawn."""
+        return Changed(None, domain_cards.cancel_portrait(self._app, card_id))
 
 
 class CardExportResource(Resource):

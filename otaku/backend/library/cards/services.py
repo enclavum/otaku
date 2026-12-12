@@ -47,7 +47,11 @@ from PIL import Image
 
 from otaku import __version__
 from otaku.backend.app.core.services import App
-from otaku.backend.app.models.services import LastPlayRequests
+from otaku.backend.app.models.services import (
+    LastPlayRequests,
+    find_drawing_client,
+    generate_seed,
+)
 from otaku.backend.app.pictures.services import IntakePicture, RawFile, read_picture, save
 from otaku.backend.errors import (
     NO_MODEL_HINT,
@@ -74,9 +78,20 @@ from otaku.context.cards import CharacterProfile
 from otaku.context.prompt import WirePicture, WireTurn
 from otaku.formatting import parse_json_object
 from otaku.integrations import Cards, CardSourceError, IntegrationError
-from otaku.providers import OpenAIClient, PicturesRide, ProviderError, Stats, Text
+from otaku.providers import (
+    DrawingAspect,
+    DrawingRequest,
+    DrawingResult,
+    DrawingStoppedError,
+    OpenAIClient,
+    PicturesRide,
+    ProviderClient,
+    ProviderError,
+    Stats,
+    Text,
+)
 from otaku.settings.state import ModelRef, ModelRole
-from otaku.store.files import Owner, digest, digest_of
+from otaku.store.files import FileType, digest, digest_of
 from otaku.store.ops.lore import CastListing
 from otaku.store.pictures import CardPicture, CardPictureKind
 from otaku.store.schema import Card, Character
@@ -143,6 +158,11 @@ DEFAULT_LANGUAGE = "English"
 _MAX_LANGUAGE = 40
 _NO_PICTURE = "The card has no picture."
 _NO_GENERATION = "No generation is running."
+_PORTRAIT_CANCELLED = "Portrait cancelled."
+# The profile's fields a portrait is drawn from, the tagline beside them:
+# what tells how the character looks and carries themselves — never the
+# greetings, the example dialogue or what instructs the model.
+_PORTRAIT_FIELDS = ("description", "personality")
 
 
 @dataclass(frozen=True)
@@ -384,7 +404,7 @@ def create_card_picture(app: App, card_id: int, file: RawFile) -> str:
     Refused for a picture the intake refuses, and one the card already
     has."""
     card = get_card(app, card_id)
-    saved = save(app._store.files, read_picture(file), card_id, CardPicture)
+    saved = save(app._store.files, FileType.CARD, read_picture(file), card_id, CardPicture)
     if any(picture.file == saved.file for picture in card.pictures):
         raise Conflict(f"{card.name} has this picture already.")
     portraits, others = _split(card.pictures)
@@ -596,7 +616,8 @@ def store_card_file(
             digests=(known,),
         )
         app._store.cards.set_pictures(
-            card_id, [save(app._store.files, prepared.bare, card_id, CardPicture)]
+            card_id,
+            [save(app._store.files, FileType.CARD, prepared.bare, card_id, CardPicture)],
         )
         return card_id, True, f"Added {named} to Characters, the picture its portrait."
     profile = prepared.profile
@@ -615,15 +636,15 @@ def store_card_file(
     )
     said = [f"Added {named} to Characters.", *prepared.notes]
     app._store.cards.set_original_file(
-        card_id, app._store.files.add_file(Owner.CARD, card_id, data, _original_extension(data))
+        card_id, app._store.files.add_file(FileType.CARD, card_id, data, _original_extension(data))
     )
     pictures: list[CardPicture] = []
     if prepared.main is not None:
-        pictures.append(save(app._store.files, prepared.main, card_id, CardPicture))
+        pictures.append(save(app._store.files, FileType.CARD, prepared.main, card_id, CardPicture))
     elif prepared.main_refused:
         said.append(f"The picture isn't kept. {prepared.main_refused}")
     for asset, picture in prepared.others:
-        saved = save(app._store.files, picture, card_id, CardPicture)
+        saved = save(app._store.files, FileType.CARD, picture, card_id, CardPicture)
         if all(kept.file != saved.file for kept in pictures):
             kind = _KINDS.get(asset.type, CardPictureKind.OTHER)
             pictures.append(replace(saved, kind=kind, name=asset.name))
@@ -930,7 +951,7 @@ def _generated(asked: _Generation) -> tuple[str, Stats | None]:
             asked.model.name,
             [asked.request],
             dict(_GENERATION_PARAMS),
-            level="none",
+            thinking_level="none",
             purpose="card",
             watched=False,
             on_idle=lambda: not asked.cancel.is_set(),
@@ -998,6 +1019,134 @@ def _write_generated_card(
 
 
 # ---------- a story's characters ----------
+
+
+# ---------- a card's portrait drawn from its text ----------
+
+
+@dataclass(frozen=True)
+class _Portrait:
+    """What a card's portrait asks with, read on the app's thread: the
+    model in use and its client, the prompt it is asked, the drawing model
+    it draws with and its provider's client, and what a cancel sets."""
+
+    model: ModelRef
+    client: OpenAIClient
+    request: WireTurn
+    drawing_client: ProviderClient
+    drawing_model: ModelRef
+    cancel: threading.Event
+
+
+class _Portraits:
+    """The cards whose portrait is being drawn, by card: what a cancel
+    sets — remembered this launch (`App._slot`)."""
+
+    def __init__(self) -> None:
+        self.by_card: dict[int, threading.Event] = {}
+
+
+def draw_portrait(app: App, card_id: int, *, drawing_model: str) -> str:
+    """A portrait drawn for a card from its text: the model in use asked
+    how the character looks (`picture_from_card_prompt`, over the card's name,
+    its tagline and `_PORTRAIT_FIELDS`), then drawn with `drawing_model`, a
+    `provider/name` spec, upright, with a seed of otaku's own; the picture
+    added to the card's portraits, after its others; the sentence. Safe from any
+    thread, and slow on purpose: the card is read and written on the
+    app's thread (`App.run`), the model and the engine asked off it — until
+    `cancel_portrait`, which cuts either and adds nothing. Raises NotFound
+    for a card the library does not hold; Invalid for a spec that names no
+    model; Conflict while no model is in
+    use, the card has none of that text, the engine cannot draw or the
+    card's portrait is being drawn already, and for one cancelled;
+    Unavailable for what the model or the engine refuses."""
+    asked = app.run(lambda: _portrait(app, card_id, drawing_model))
+    try:
+        # A user call: the agents give way on its engine while it lasts.
+        with app._agents_runner.give_way(
+            asked.model.provider, on_idle=lambda: not asked.cancel.is_set()
+        ):
+            text, _ = _generated(
+                _Generation(asked.model, asked.client, asked.request, 0, asked.cancel)
+            )
+        if asked.cancel.is_set():
+            raise Conflict(_PORTRAIT_CANCELLED)
+        if not text.strip():
+            raise Unavailable("The model wrote no description to draw.")
+        drawn = _draw(app, asked, text.strip())
+    finally:
+        app._slot(LastPlayRequests).forget(asked.model.provider)
+        app.run(lambda: app._slot(_Portraits).by_card.pop(card_id, None))
+    return app.run(lambda: _add_portrait(app, card_id, drawn))
+
+
+def cancel_portrait(app: App, card_id: int) -> str:
+    """A card's portrait given up — the model's ask or the drawing cut,
+    nothing added — and the sentence. Safe from any thread: it sets the
+    run's flag alone. Raises Conflict where none is being drawn: one can
+    finish between the asking and this."""
+    cancel = app._slot(_Portraits).by_card.get(card_id)
+    if cancel is None:
+        raise Conflict("No portrait is being drawn.")
+    cancel.set()
+    return _PORTRAIT_CANCELLED
+
+
+def _portrait(app: App, card_id: int, spec: str) -> _Portrait:
+    """The portrait's ask, read off the card, the model in use and the
+    drawing model `spec` names."""
+    card = get_card(app, card_id)
+    drawing_model = ModelRef.parse(spec.strip())
+    if drawing_model is None:
+        raise Invalid(f"{spec.strip()} is not a model: name it as provider/model.")
+    model = app._model(ModelRole.WRITING)
+    client = app._client(model)
+    if model is None or client is None:
+        raise Conflict(NO_MODEL_HINT)
+    profile = card_profile(card)
+    read = {name: getattr(profile, name).strip() for name in _PORTRAIT_FIELDS}
+    read["tagline"] = card.tagline.strip()
+    if not any(read.values()):
+        raise Conflict(f"{card.name}'s card has nothing to draw from.")
+    drawing_client, issue = find_drawing_client(app, drawing_model)
+    if drawing_client is None:
+        raise Conflict(f"The drawing engine cannot draw: {issue}")
+    portraits = app._slot(_Portraits).by_card
+    if card_id in portraits:
+        raise Conflict(f"{card.name}'s portrait is being drawn already.")
+    prompt = render(app._prompts().picture_from_card_prompt, name=card.name, **read)
+    cancel = portraits[card_id] = threading.Event()
+    return _Portrait(
+        model, client, WireTurn(role="user", body=prompt), drawing_client, drawing_model, cancel
+    )
+
+
+def _draw(app: App, asked: _Portrait, text: str) -> DrawingResult:
+    """The portrait drawn from `text`, upright, cut where the run is
+    cancelled."""
+    request = DrawingRequest(
+        positive_prompt=text,
+        aspect=DrawingAspect.PORTRAIT,
+        seed=generate_seed(),
+    )
+    drawing = asked.drawing_client.drawing
+    assert drawing is not None  # find_drawing_client gated the client
+    try:
+        return drawing.draw(
+            asked.drawing_model.name, request, cancelled=asked.cancel, on_progress=lambda _: None
+        )
+    except DrawingStoppedError as e:
+        raise Conflict(_PORTRAIT_CANCELLED) from e
+    except ProviderError as e:
+        raise Unavailable(str(e)) from e
+
+
+def _add_portrait(app: App, card_id: int, drawn: DrawingResult) -> str:
+    """The drawing added to the card's portraits, after its others — the
+    card as it stands now — and the sentence."""
+    get_card(app, card_id)
+    create_card_picture(app, card_id, RawFile(drawn.data))
+    return "Portrait drawn."
 
 
 def promote_character(

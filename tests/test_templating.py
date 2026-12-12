@@ -16,7 +16,9 @@ then from the values, `{{this}}` the item, `{{@key}}` an entry's key, and
 never among the names a template reads. Comments are left out; `~` takes the
 whitespace on its side out; a block's tag alone on its line takes the
 line; a line of whole blocks that renders nothing takes its line and its
-line end — the last line the line end before it. Single braces, a `}}`
+line end; a template's text ends where its last line does, whichever
+lines render — a line end it renders at its end from its last line left
+out. Single braces, a `}}`
 closing nothing and a `{{` behind a backslash are text. One pass: a value
 is never read for tags. A malformed template is told by `check` and
 renders as its own text. `{{> name}}` includes a partial: `include`
@@ -229,6 +231,10 @@ class TestWhitespace:
     def test_a_name_alone_on_its_line_keeps_it(self) -> None:
         assert render("a\n{{x}}\nb") == "a\n\nb"
 
+    def test_a_blocks_tag_on_the_last_line_takes_that_line_alone(self) -> None:
+        template = "top\n{{#if a}}\nkept\n{{/if}}"
+        assert (render(template, a=1), render(template)) == ("top\nkept\n", "top\n")
+
 
 class TestLinesOfBlocks:
     def test_one_that_renders_nothing_takes_its_line_and_its_line_end(self) -> None:
@@ -242,6 +248,13 @@ class TestLinesOfBlocks:
     def test_the_last_line_takes_the_line_end_before_it(self) -> None:
         template = "A\n{{#if b}}B{{/if}}"
         assert (render(template), render(template, b=1)) == ("A", "A\nB")
+
+    def test_the_last_two_lines_each_keep_their_own_line(self) -> None:
+        template = "A\n{{#if b}}B{{/if}}\n{{#if c}}C{{/if}}"
+        rendered = [
+            render(template, **values) for values in ({}, {"b": 1}, {"c": 1}, {"b": 1, "c": 1})
+        ]
+        assert rendered == ["A", "A\nB", "A\nC", "A\nB\nC"]
 
     def test_the_first_line_and_a_template_of_one_line(self) -> None:
         assert render("{{#if b}}B{{/if}}\nC") == "C"
@@ -285,6 +298,12 @@ class TestText:
 
     def test_a_value_is_never_read_for_tags(self) -> None:
         assert render("{{a}} {{b}}", a="{{b}}", b="two") == "{{b}} two"
+
+    def test_the_text_ends_where_the_template_does(self) -> None:
+        assert (render("plain"), render("x\n"), render("")) == ("plain", "x\n", "")
+
+    def test_a_values_own_line_end_at_the_end_stays(self) -> None:
+        assert render("a {{v}}", v="x\n") == "a x\n"
 
 
 class TestMalformed:
@@ -393,6 +412,10 @@ class TestSplitMarks:
 
     def test_a_template_with_no_mark_is_one_text(self) -> None:
         assert split("Only {{x}}.", x="this") == ["Only this."]
+
+    def test_the_last_text_ends_where_render_ends_it(self) -> None:
+        template = "{{*m}}\n{{#if b}}B{{/if}}\n{{#if c}}C{{/if}}"
+        assert split(template, b=1, c=1) == ["", SplitMark("m"), "B\nC"]
 
     def test_render_renders_a_mark_as_nothing(self) -> None:
         assert render("A {{*m}} B") == "A  B"

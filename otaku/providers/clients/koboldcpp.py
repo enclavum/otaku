@@ -15,27 +15,29 @@ masks its answer for a key it does not accept.
 from collections.abc import Sequence
 from typing import ClassVar
 
-from otaku.providers.clients import launched_port, local_engines_host
-from otaku.providers.errors import UnauthorizedError
-from otaku.providers.http import ASK_TIMEOUT, PROBE_TIMEOUT, Http, positive_int
-from otaku.providers.openai import reasoning
-from otaku.providers.openai.client import OpenAIClient
-from otaku.providers.openai.completion import (
-    PROTOCOL_PARAMS,
-    SAMPLER_PARAMS,
-    Bounds,
-    OpenAICompletion,
-)
-from otaku.providers.openai.models import (
+from otaku.providers.base.client import Bounds
+from otaku.providers.base.completion import WireMessage
+from otaku.providers.base.models import (
     Listing,
     Locality,
     ModelCapabilities,
     ModelInfo,
     ModelKind,
     ModelState,
-    OpenAIModels,
 )
-from otaku.providers.openai.requests import WireMessage
+from otaku.providers.clients import launched_port, local_engines_host
+from otaku.providers.errors import UnauthorizedError
+from otaku.providers.openai.client import OpenAIClient
+from otaku.providers.openai.completion import (
+    BUDGET_TOKENS_KNOB,
+    EFFORT_KNOB,
+    PROTOCOL_PARAMS,
+    SAMPLER_PARAMS,
+    SWITCH_TEMPLATE_KNOB,
+    OpenAICompletion,
+)
+from otaku.providers.openai.models import OpenAIModels
+from otaku.providers.transport.http import ASK_TIMEOUT, PROBE_TIMEOUT, Http, positive_int
 from otaku.settings.providers import ProviderConfig
 
 # The listing's names that are no model, as the server spells them —
@@ -179,12 +181,10 @@ class KoboldCppCompletion(OpenAICompletion):
         "repetition_penalty": (1, None),
     }
     chat_reasoning_knobs: ClassVar[frozenset[str]] = frozenset(
-        {reasoning.EFFORT_KNOB, reasoning.SWITCH_TEMPLATE_KNOB, reasoning.BUDGET_TOKENS_KNOB}
+        {EFFORT_KNOB, SWITCH_TEMPLATE_KNOB, BUDGET_TOKENS_KNOB}
     )
     # The budget is applied on every path, the raw one included.
-    text_reasoning_knobs: ClassVar[frozenset[str]] = frozenset(
-        {reasoning.EFFORT_KNOB, reasoning.BUDGET_TOKENS_KNOB}
-    )
+    text_reasoning_knobs: ClassVar[frozenset[str]] = frozenset({EFFORT_KNOB, BUDGET_TOKENS_KNOB})
     can_count_tokens = True
 
     def count_chat_tokens(
@@ -192,14 +192,14 @@ class KoboldCppCompletion(OpenAICompletion):
         model: str,
         messages: Sequence[WireMessage],
         *,
-        level: str | None = None,
+        thinking_level: str | None = None,
         timeout: float = ASK_TIMEOUT,
     ) -> int | None:
         # Given messages, the count renders them through the same
         # transform a chat turn gets, jinja template included — the
         # template's default, though: the endpoint reads no template
         # kwargs, and it renders an image as a placeholder line.
-        body, _ = self._chat_request(model, messages, {}, level=level)
+        body, _ = self._chat_request(model, messages, {}, thinking_level=thinking_level)
         return self._count({"messages": body["messages"]}, timeout)
 
     def count_text_tokens(

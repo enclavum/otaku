@@ -70,6 +70,31 @@ export const review = {
   delete: (story) => remove(`/api/stories/${story}/review`),
 };
 
+// ---------- illustrations ----------
+
+/* A story's illustrations: the illustrator asked for a picture of a
+   message (202: polled, not streamed), read until done — its picture so
+   far at `preview.url` — and stopped; an illustration read, selected,
+   deleted, and drawn again (`redraws`, 202 as well). A message's
+   illustrations ride the message. */
+export const illustrator = {
+  create: (story, fields) => post(`/api/stories/${story}/illustrator`, fields),
+  get: (story) => get(`/api/stories/${story}/illustrator`),
+  delete: (story) => remove(`/api/stories/${story}/illustrator`),
+  preview: { url: (story) => `/api/stories/${story}/illustrator/preview` },
+  retries: { create: (story) => post(`/api/stories/${story}/illustrator/retries`) },
+};
+
+export const illustrations = {
+  get: (story, illustration) => get(`/api/stories/${story}/illustrations/${illustration}`),
+  update: (story, illustration, fields) => patch(`/api/stories/${story}/illustrations/${illustration}`, fields),
+  delete: (story, illustration) => remove(`/api/stories/${story}/illustrations/${illustration}`),
+  redraws: {
+    create: (story, illustration, fields = {}) =>
+      post(`/api/stories/${story}/illustrations/${illustration}/redraws`, fields),
+  },
+};
+
 // ---------- messages ----------
 
 /* A story's messages: the chain — its `last` messages alone where a count

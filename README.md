@@ -28,54 +28,58 @@ actually send prompts.
 
 Main page:
 
-![Web: story with state](https://raw.githubusercontent.com/enclavum/otaku/main/images/capture-web-light.png?v=0.11.0)
+![Web: story with state](https://raw.githubusercontent.com/enclavum/otaku/main/images/capture-web-light.png?v=0.12.0)
 
 <details>
 <summary>More screenshots</summary>
 
+Book view:
+
+![Web: book view](https://raw.githubusercontent.com/enclavum/otaku/main/images/capture-web-book-view-light.png?v=0.12.0)
+
 Expanded story state (updated by the supervisor agent and injected in the context tail):
 
-![Web: story state](https://raw.githubusercontent.com/enclavum/otaku/main/images/capture-web-state-light.png?v=0.11.0)
+![Web: story state](https://raw.githubusercontent.com/enclavum/otaku/main/images/capture-web-state-light.png?v=0.12.0)
 
 Model selection:
 
-![Web: model picker](https://raw.githubusercontent.com/enclavum/otaku/main/images/capture-web-models-light.png?v=0.11.0)
+![Web: model picker](https://raw.githubusercontent.com/enclavum/otaku/main/images/capture-web-models-light.png?v=0.12.0)
 
 Story list:
 
-![Web: stories](https://raw.githubusercontent.com/enclavum/otaku/main/images/capture-web-stories-light.png?v=0.11.0)
+![Web: stories](https://raw.githubusercontent.com/enclavum/otaku/main/images/capture-web-stories-light.png?v=0.12.0)
 
 Story premise (goes to the system message):
 
-![Web: premise](https://raw.githubusercontent.com/enclavum/otaku/main/images/capture-web-dossier-premise-light.png?v=0.11.0)
+![Web: premise](https://raw.githubusercontent.com/enclavum/otaku/main/images/capture-web-dossier-premise-light.png?v=0.12.0)
 
 Story messages:
 
-![Web: messages](https://raw.githubusercontent.com/enclavum/otaku/main/images/capture-web-dossier-messages-light.png?v=0.11.0)
+![Web: messages](https://raw.githubusercontent.com/enclavum/otaku/main/images/capture-web-dossier-messages-light.png?v=0.12.0)
 
 Story scenes (summaries and long-term memory):
 
-![Web: scenes](https://raw.githubusercontent.com/enclavum/otaku/main/images/capture-web-dossier-scenes-light.png?v=0.11.0)
+![Web: scenes](https://raw.githubusercontent.com/enclavum/otaku/main/images/capture-web-dossier-scenes-light.png?v=0.12.0)
 
 Story cast (some characters are linked to cards in the character gallery):
 
-![Web: cast](https://raw.githubusercontent.com/enclavum/otaku/main/images/capture-web-dossier-cast-light.png?v=0.11.0)
+![Web: cast](https://raw.githubusercontent.com/enclavum/otaku/main/images/capture-web-dossier-cast-light.png?v=0.12.0)
 
 Tools and injections:
 
-![Web: tools](https://raw.githubusercontent.com/enclavum/otaku/main/images/capture-web-dossier-tools-light.png?v=0.11.0)
+![Web: tools](https://raw.githubusercontent.com/enclavum/otaku/main/images/capture-web-dossier-tools-light.png?v=0.12.0)
 
 Supervisor agent configuration:
 
-![Web: supervisor settings](https://raw.githubusercontent.com/enclavum/otaku/main/images/capture-web-dossier-agents-supervisor-light.png?v=0.11.0)
+![Web: supervisor settings](https://raw.githubusercontent.com/enclavum/otaku/main/images/capture-web-dossier-agents-supervisor-light.png?v=0.12.0)
 
 Character gallery:
 
-![Web: character gallery](https://raw.githubusercontent.com/enclavum/otaku/main/images/capture-web-cards-light.png?v=0.11.0)
+![Web: character gallery](https://raw.githubusercontent.com/enclavum/otaku/main/images/capture-web-cards-light.png?v=0.12.0)
 
 Context explorer:
 
-![Web: context explorer](https://raw.githubusercontent.com/enclavum/otaku/main/images/capture-web-context-light.png?v=0.11.0)
+![Web: context explorer](https://raw.githubusercontent.com/enclavum/otaku/main/images/capture-web-context-light.png?v=0.12.0)
 
 </details>
 
@@ -83,30 +87,30 @@ Context explorer:
 
 Main view:
 
-![Terminal: story](https://raw.githubusercontent.com/enclavum/otaku/main/images/capture-terminal-light.png?v=0.11.0)
+![Terminal: story](https://raw.githubusercontent.com/enclavum/otaku/main/images/capture-terminal-light.png?v=0.12.0)
 
 <details>
 <summary>More screenshots</summary>
 
 Model selection:
 
-![Terminal: model picker](https://raw.githubusercontent.com/enclavum/otaku/main/images/capture-terminal-models-light.png?v=0.11.0)
+![Terminal: model picker](https://raw.githubusercontent.com/enclavum/otaku/main/images/capture-terminal-models-light.png?v=0.12.0)
 
 Story messages:
 
-![Terminal: messages](https://raw.githubusercontent.com/enclavum/otaku/main/images/capture-terminal-dossier-messages-light.png?v=0.11.0)
+![Terminal: messages](https://raw.githubusercontent.com/enclavum/otaku/main/images/capture-terminal-dossier-messages-light.png?v=0.12.0)
 
 Story scenes (summaries and long-term memory):
 
-![Terminal: scenes](https://raw.githubusercontent.com/enclavum/otaku/main/images/capture-terminal-dossier-scenes-light.png?v=0.11.0)
+![Terminal: scenes](https://raw.githubusercontent.com/enclavum/otaku/main/images/capture-terminal-dossier-scenes-light.png?v=0.12.0)
 
 Story cast:
 
-![Terminal: cast](https://raw.githubusercontent.com/enclavum/otaku/main/images/capture-terminal-dossier-cast-light.png?v=0.11.0)
+![Terminal: cast](https://raw.githubusercontent.com/enclavum/otaku/main/images/capture-terminal-dossier-cast-light.png?v=0.12.0)
 
 Agents, tools and injections:
 
-![Terminal: agents and tools](https://raw.githubusercontent.com/enclavum/otaku/main/images/capture-terminal-dossier-tools-light.png?v=0.11.0)
+![Terminal: agents and tools](https://raw.githubusercontent.com/enclavum/otaku/main/images/capture-terminal-dossier-tools-light.png?v=0.12.0)
 
 </details>
 
@@ -134,6 +138,15 @@ they are, and as the context grows, the middle messages are replaced by summarie
 and pinned messages are always sent as is. You can see the final context to be sent to the LLM in
 the "Context" menu section, showing how many tokens will be spent on each context section (system,
 injections, summaries, etc.). You can also set a custom limit on the overall context size.
+
+**Illustrations** — you can add an illustration for the current scene by clicking the illustration
+button next to the prompt. Click "Redraw" under an illustration to draw more versions of it to
+choose from. To draw a picture from your own prompt rather than from the scene, use the "/draw"
+command.
+
+**Book view** — after you've played enough, you can reread your story as a book, with page turns,
+in the special book view (see the
+[screenshot](https://raw.githubusercontent.com/enclavum/otaku/main/images/capture-web-book-view-light.png?v=0.12.0)).
 
 **Character cards** are optional — you can chat and play without them, or import cards in the
 middle of a story, directly into it or into the library, from online resources and SillyTavern.
@@ -171,23 +184,29 @@ Agents run in the background; you can disable any agent in the story settings.
     <td>1. The state is injected at the end of the story so that the LLM doesn't mess up story facts.<br>2. See the state at the top of the transcript and in the expandable state panel.</td>
   </tr>
   <tr>
+    <td>Illustrator</td>
+    <td>When you click the illustration button  next to the prompt</td>
+    <td>Adds illustrations for the current scene in the story.</td>
+    <td>1. Prompt addon that will be added to each prompt generated by the illustrator — you can use it for specifying e.g. illustration style for the story.<br>2. Negative prompt.</td>
+    <td>In the transcript, under the latest reply</td>
+  </tr>
+  <tr>
     <td>Extractor</td>
-    <td>After you've been idle for 5 minutes</td>
+    <td>1. After you've been idle for some time.<br>2. When you click the Extract now button.</td>
     <td>Creates <strong>long-term memory</strong> — story summaries — and also extracts characters that have been introduced without a card</td>
     <td>(Optional) Choose a model different from the one you use for writing.</td>
     <td>Browse the extracted summaries and characters in the story dossier; summaries are editable</td>
   </tr>
   <tr>
     <td>Warm-up <em>(only local backends)</em></td>
-    <td>Your next turn won't use the LLM cache, and therefore will be slow (*)</td>
-    <td>Sends the currently available context to the LLM, so that it's cached</td>
+    <td>When your next turn won't use the LLM cache, and therefore will be slow (*)</td>
+    <td>Prefills the KV cache for the next user turn: sends the currently available context to the LLM, so that it gets cached</td>
     <td>None; always sends the context to the writing model</td>
     <td>Your next turn will be answered fast</td>
   </tr>
 </table>
 
-(*) Warm-up trigger examples: a new summary kicks in, or you've edited one of the messages at the
-beginning of the story, e.g. the system message.
+(*) Warm-up trigger examples: a new summary kicks in, or you've edited one of the messages deep in the story, e.g. the system message.
 
 Agents are designed not to disturb your roleplay:
 

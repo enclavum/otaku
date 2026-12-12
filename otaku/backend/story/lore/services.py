@@ -16,7 +16,7 @@ from otaku.agents.runner import EXTRACTOR
 from otaku.backend.app.core.services import App
 from otaku.backend.errors import NO_MODEL_HINT, NO_SUCH_STORY, Conflict, Invalid, NotFound
 from otaku.backend.library.cards import services as library_cards
-from otaku.backend.story.agents import AgentOrchestrator
+from otaku.backend.story.agents.orchestrator import AgentOrchestrator
 from otaku.context.cards import read_toml
 from otaku.settings.state import ModelRole
 from otaku.store.pictures import Attachment

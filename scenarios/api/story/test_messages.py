@@ -1,10 +1,12 @@
 """Playing a story: turns, the wire promise, the roleplay commands /me,
-/you, /ooc, the inline pair typed inside a line, the tools a reply
-calls and the answers to a question, the novel and the canvas — and a
-message corrected, and the discarded ones listed with the chain.
+/you, /ooc, a chapter and a /draw line, the inline pair typed inside a
+line, the tools a reply calls and the answers to a question, the novel
+and the canvas — and a message corrected, and the discarded ones listed
+with the chain.
 """
 
 import contextlib
+import json
 import re
 import threading
 import time
@@ -44,13 +46,16 @@ from otaku.backend.story.messages.schemas import (
 from otaku.backend.story.play import NO_PICTURE_ON_TEXT, NOTHING_TO_SEND
 from otaku.backend.story.stories.schemas import Story
 from otaku.context.assembler import JoinType, estimate_tokens
+from otaku.providers import DrawingAspect
 from otaku.settings import models as models_file
 from otaku.store.schema import Message
 from otaku.terminal.commands import FULL_SCREEN, SHORTCUTS
 from otaku.terminal.prompt.lines import Carry, LineAssembler
 from otaku.terminal.prompt.session import build_prompt
 from otaku.terminal.tty import render
+from scenarios.api.story.test_agents import illustrated, illustrating, wait_for_picture
 from scenarios.support import server as scripted
+from scenarios.support.drawing import DrawingServer
 from scenarios.support.harness import App, launch, set_config, set_config_provider
 from scenarios.support.screens import (
     BACKSPACE,
@@ -641,6 +646,96 @@ class TestChapter:
         assert [m.body for m in chain] == ["I enter the hall.", scripted.CHAT_REPLY]
 
 
+class TestDraw:
+    """`/draw PROMPT`: a row of its own kind no model reads, played without
+    an answer, its picture drawn from PROMPT at once and attached to it —
+    refused before it is recorded where the story cannot be illustrated."""
+
+    def test_its_picture_is_drawn_from_its_words_and_attached_to_it(
+        self, server: scripted.ModelServer, drawing: DrawingServer, tmp_path: Path
+    ) -> None:
+        app = illustrated(server, drawing, tmp_path)
+        try:
+            illustrating(app)
+            app.play("I climb the stairs.")
+            app.play("/draw a lantern on wet stairs")
+            line = app.messages[-1]
+            assert (line.role, line.kind) == ("user", "draw")
+            picture = wait_for_picture(app, line.id)
+            assert picture.drawing_request["positive_prompt"] == "PICTURE a lantern on wet stairs"
+            (shown,) = app.api.stories.messages.get(app.story_id, line.id).illustrations
+            assert shown.selected and shown.prompt == "PICTURE a lantern on wet stairs"
+            # no prompt job and no reply: no model was asked about it
+            assert not any("lantern" in json.dumps(body) for body in server.requests)
+        finally:
+            app.close()
+
+    def test_its_picture_is_drawn_in_the_storys_shape(
+        self, server: scripted.ModelServer, drawing: DrawingServer, tmp_path: Path
+    ) -> None:
+        app = illustrated(server, drawing, tmp_path)
+        try:
+            story = illustrating(app)
+            square = {"aspect": DrawingAspect.SQUARE}
+            app.api.stories.settings.update(story, "illustrator", values=square)
+            app.play("I climb the stairs.")
+            app.play("/draw a lantern on wet stairs")
+            picture = wait_for_picture(app, app.messages[-1].id)
+            assert picture.drawing_request["aspect"] == "square"
+        finally:
+            app.close()
+
+    def test_no_model_reads_it_nor_does_it_count_or_pin(
+        self, server: scripted.ModelServer, drawing: DrawingServer, tmp_path: Path
+    ) -> None:
+        app = illustrated(server, drawing, tmp_path)
+        try:
+            story = illustrating(app)
+            app.play("I climb the stairs.")
+            words = app.api.stories.get(story).word_count
+            app.play("/draw a lantern on wet stairs")
+            line = app.messages[-1]
+            wait_for_picture(app, line.id)
+            assert app.api.stories.get(story).word_count == words
+            assert not line.can_pin
+            app.play("I go on.")
+            turn = scripted.chat_request(server, "I go on.")
+            assert "lantern" not in json.dumps(turn["messages"])
+            assert "/draw" not in app.api.stories.export.get(story).text
+        finally:
+            app.close()
+
+    def test_a_regenerate_at_it_is_refused(
+        self, server: scripted.ModelServer, drawing: DrawingServer, tmp_path: Path
+    ) -> None:
+        app = illustrated(server, drawing, tmp_path)
+        try:
+            story = illustrating(app)
+            app.play("I climb the stairs.")
+            app.play("/draw a lantern")
+            head = app.head(story)
+            with pytest.raises(Refused, match="Nothing to regenerate"):
+                list(app.api.stories.regens.create(story, expected_head=head))
+            assert app.head(story) == head
+        finally:
+            app.close()
+
+    def test_refused_before_it_is_recorded_where_the_illustrator_is_off(
+        self, server: scripted.ModelServer, drawing: DrawingServer, tmp_path: Path
+    ) -> None:
+        app = illustrated(server, drawing, tmp_path)
+        try:
+            story = illustrating(app)
+            app.play("I climb the stairs.")
+            app.api.stories.settings.update(story, "illustrator", enabled=False)
+            head = app.head(story)
+            with pytest.raises(Refused, match="The illustrator is off for this story"):
+                list(app.api.stories.messages.create(story, line="/draw a cat", expected_head=head))
+            assert app.head(story) == head
+        finally:
+            app.close()
+
+
 class TestPin:
     """A message pinned or unpinned on the story's chain: the store keeps
     the mark, the message says it and whether it may be pinned, a fork and
@@ -734,6 +829,28 @@ class TestDiscarded:
             ("It came up two.", True),
             ("It came up six.", False),
         ]
+
+    def test_one_message_read_alone_is_the_message_the_list_holds(self, app: App) -> None:
+        # Read off the tree around it, never the whole story: its join, its
+        # reply's start through a tool's turn, its chapter and whether it is
+        # discarded are the list's, on the chain and on every branch.
+        story = app.ensure_story()
+        app.api.stories.settings.update(story, "system_info", enabled=True)
+        app.play("/chapter The Gate")
+        app.server.script = _after_the_tool("It is late.", first=TestToolsOtakuRuns.CALL)
+        app.play("What time is it?")
+        app.server.script = scripted.default_script
+        app.play("/chapter The Flood")
+        app.play("I wade in.")
+        app.play("/undo")  # the exchange, discarded
+        app.play("/undo")  # the second chapter too
+        app.play("I turn back.")
+        app.play("/regen")  # a take discarded
+        full = app.api.stories.messages.list(story, with_discarded=True)
+        assert any(m.discarded for m in full) and any(m.role == "tool" for m in full)
+        assert any(m.reply_start_id != m.id for m in full)  # a reply through a tool's turn
+        for listed in full:
+            assert app.api.stories.messages.get(story, listed.id) == listed, listed.id
 
     def test_a_discarded_chapter_is_numbered_along_its_own_branch(self, app: App) -> None:
         app.play("/chapter The Gate")

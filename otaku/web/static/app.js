@@ -15,8 +15,9 @@
    - Bodies arrive verbatim. Nothing on this side rewrites the text. */
 
 import { api, login, whenUnauthorized } from "./js/api/index.js";
-import { closeAll, putDown, topmost } from "./js/kit/browser.js";
+import { closeAll, guard, putDown, topmost } from "./js/kit/browser.js";
 import { editTurn, keepsScreen, openLibrary, openTab, run as runCommand } from "./js/commands.js";
+import { openBook } from "./js/screens/book.js";
 import { showSignOut, signIn, signOut } from "./js/screens/login.js";
 import { draft, focusComposer, primeHistory, submit, wire as wireComposer } from "./js/composer.js";
 import { wire as wireDictation } from "./js/dictation.js";
@@ -32,10 +33,12 @@ import {
   watchForChanges,
   watchServer,
   wireFullscreen,
+  wireGutter,
   wireLayout,
   wireTheme,
 } from "./js/play/shell.js";
 import { load as loadLanguage } from "./js/play/language.js";
+import { wire as wirePlates } from "./js/play/plates.js";
 import { wire as wireState } from "./js/play/state.js";
 import { whenEdited } from "./js/play/transcript.js";
 
@@ -87,8 +90,11 @@ function start() {
   // the mode among them
   wireLayout(landed);
   wireFullscreen();
+  wireGutter();
   // the story's state over the transcript, following the reader's place
   wireState();
+  // the picture button, and the plates the illustrator sets in the story
+  wirePlates();
   watchTextareas();
   /* The page opens with the caret where the story is written, so the
      first keystroke is the first word. Not on a phone: a focused box
@@ -110,6 +116,7 @@ function start() {
   document.addEventListener("click", (event) => {
     const command = event.target.closest("[data-command]");
     if (command) {
+      event.preventDefault(); // the guide's link to a window goes nowhere else
       /* A command carried by a panel's own chrome — the dossier's
          "Extract now", its "← All stories" — answers into the flow,
          which is behind the modal. Close first, so the reader sees what
@@ -118,7 +125,8 @@ function start() {
          screen exactly as it was (`commands.confirmed` closes them once
          it is answered). */
       if (command.closest("dialog[open]") && !keepsScreen(command.dataset.command)) closeAll();
-      runCommand(command.dataset.command);
+      // at the place a guide's link names, where it names one (`play/guide.js`)
+      runCommand(command.dataset.command, command.dataset.place);
       foldRail();
       return;
     }
@@ -133,6 +141,12 @@ function start() {
     if (event.target.closest("[data-characters]")) {
       openLibrary();
       foldRail();
+      return;
+    }
+    // The story read as a book: no command, the terminal reads no book.
+    if (event.target.closest("[data-book]")) {
+      foldRail();
+      guard(openBook)();
       return;
     }
     // The contents rows that are no command: a tab of the open story's

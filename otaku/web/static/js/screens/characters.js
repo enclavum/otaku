@@ -34,7 +34,6 @@ import {
 import {
   $,
   $$,
-  LINE_STROKE,
   actionButton,
   element,
   encodeFile,
@@ -45,9 +44,10 @@ import {
 } from "../kit/dom.js";
 import { label } from "../kit/format.js";
 import { markdown } from "../kit/markdown.js";
-import { openPicture } from "../kit/pictures.js";
+import { drawPips, openPicture } from "../kit/pictures.js";
 import * as held from "../play/held.js";
 import { landed } from "../play/shell.js";
+import { openModels } from "./models.js";
 import { saveFile, wireSupportedSites } from "./transfer.js";
 
 /* Where the view is kept — the list, or the gallery at a tile size —
@@ -82,7 +82,8 @@ const _THUMB = "text/x-otaku-picture";
 const _SCROLLERS = ".otk-sheet__body, .otk-pics, .otk-sheet__fields, .otk-sheet__entries, .otk-sheet__storylist";
 // The picture viewer's chevrons (`.otk-lightbox__arrow` in `index.html`),
 // by way, drawn on a picture's flip buttons.
-const _CHEVRONS = { prev: "M10 2.5 4.5 8 10 13.5", next: "M6 2.5 11.5 8 6 13.5" };
+// A picture's arrows, an illustration's (`plates.stepButton`).
+const _CHEVRONS = { prev: "m15 6-6 6 6 6", next: "m9 6 6 6-6 6" };
 
 /* A card's fields as the sheet edits them, in the card's own order: the
    texts, the two lists — edited as one text, their items between lines
@@ -179,6 +180,18 @@ const state = {
   generating: null,
   generatingSince: 0,
   cancelled: false,
+  /* the portrait being drawn from a card's text, while one is: the card,
+     since when (`performance.now()`), and whether the reader gave it up */
+  portrait: null,
+  // the picture a card's window opens its pane on, {cardId, file}, once:
+  // a portrait just drawn; else its first
+  opensOn: null,
+  // the model cards' portraits are drawn with, as the card window last
+  // read it (`portraitsModel`)
+  drawingModel: "",
+  // the providers that draw, {id, label} each, as the card window last
+  // read them: a portrait is drawn where one draws
+  drawers: [],
   // whether the window is asking whether to keep generated text
   asking: false,
   // whether the model in use sees pictures, as the card window last read it
@@ -749,10 +762,10 @@ function drawPicked(popup) {
 }
 
 function tile(popup, card) {
-  /* A card in the gallery: its picture — flipped through where it has
-     several, its tick for a story in one corner and its cross in another
-     — its name, tagline and the stories it is in. A card with no picture
-     takes one from its frame. */
+  /* A card in the gallery: its picture — stepped through where it has
+     several, its pips under it, its delete in one corner and its tick
+     for a story in another — its name, tagline and the stories it is in.
+     A card with no picture takes one from its frame. */
   const box = element("div", "otk-tile");
   box.tabIndex = 0;
   box.setAttribute("role", "button");
@@ -768,7 +781,7 @@ function tile(popup, card) {
     pic.append(image);
     pic._shown = image;
     if (card.pictures.length > 1) {
-      const arrows = flipButtons(card.pictures.length, (to, by) => {
+      const steps = pictureSteps(card.pictures.length, (to, by) => {
         state.frames.set(card.id, to);
         const next = element("img");
         next.alt = "";
@@ -776,8 +789,8 @@ function tile(popup, card) {
         framed(next, card.pictures[to]);
         guard(() => slideIn(pic, next, by))();
       });
-      arrows.mark(at);
-      pic.append(...arrows.buttons);
+      steps.mark(at);
+      pic.append(...steps.buttons, steps.pips);
     }
   } else {
     // the short of it on a small tile, clear of the tick in the corner
@@ -790,17 +803,10 @@ function tile(popup, card) {
     });
     pic.append(add);
   }
-  // the card's cross, shown over the picture as the pointer rests on it
-  const remove = element("button", "otk-tile__remove", "\u2715");
-  remove.type = "button";
-  remove.setAttribute("aria-label", `Delete ${card.name}`);
-  remove.onclick = guard(async (event) => {
-    event.stopPropagation();
-    await deleteCard(popup, card);
-  });
+  // the card's delete, shown over the picture as the pointer rests on it
+  pic.append(deleteDisc(`Delete ${card.name}`, () => deleteCard(popup, card)));
   const ticked = tick(popup, card);
   if (ticked) pic.append(ticked);
-  pic.append(remove);
   box.append(
     pic,
     span("otk-tile__name", card.name),
@@ -1207,6 +1213,22 @@ async function importDialog(popup) {
     );
     // a paste is read once it lands, an edit once the typing stops
     links.addEventListener("paste", () => setTimeout(readLinks), { signal });
+    // A picture on the clipboard, pasted anywhere in the dialog, is added as
+    // if dropped (the composer's rule, `composer.js`); a paste with none
+    // stays the links box's text paste.
+    dialog.addEventListener(
+      "paste",
+      (event) => {
+        const pictures = [...(event.clipboardData?.items ?? [])]
+          .filter((item) => item.kind === "file" && item.type.startsWith("image/"))
+          .map((item) => item.getAsFile())
+          .filter(Boolean);
+        if (!pictures.length) return;
+        event.preventDefault();
+        addFiles(pictures);
+      },
+      { signal },
+    );
     const veto = (event) => {
       event.preventDefault();
       event.stopImmediatePropagation();
@@ -1535,7 +1557,11 @@ async function openCard(popup, cardId, { tab = "card", storyId = null, naming = 
      tab — pictures, fields, the stories it is in — and its Journals tab,
      a story's entries at a time. `naming`, its name open in its editor,
      selected whole: a card just made, to be named. */
-  const [card, app] = await Promise.all([api.cards.get(cardId), api.app.get()]);
+  const [card, app, providers] = await Promise.all([
+    api.cards.get(cardId),
+    api.app.get(),
+    api.providers.list({ probe: false }),
+  ]);
   if (card.refused) {
     if (popup.open) report(card.notice);
     return card;
@@ -1555,6 +1581,10 @@ async function openCard(popup, cardId, { tab = "card", storyId = null, naming = 
   if (state.generations?.cardId !== card.id) state.generations = null;
   state.shown = card.id;
   state.canSee = app.model?.capabilities?.vision === true;
+  state.drawingModel = portraitsModel(app);
+  state.drawers = (providers.providers ?? [])
+    .filter((provider) => provider.configured && provider.kinds.includes("drawing"))
+    .map(({ id, label }) => ({ id, label }));
   if (opening) {
     asksBeforeClosing(sheet, () => mayCloseCard(popup));
     sheet.addEventListener(
@@ -1562,6 +1592,8 @@ async function openCard(popup, cardId, { tab = "card", storyId = null, naming = 
       () => {
         // a generation still running is given up with its window
         if (state.generating !== null) api.cards.generation.delete(state.generating).catch(() => {});
+        // and so is a portrait being drawn
+        if (state.portrait !== null) api.cards.portrait.delete(state.portrait.cardId).catch(() => {});
         state.shown = null;
         state.generations = null;
       },
@@ -1589,6 +1621,8 @@ async function openCard(popup, cardId, { tab = "card", storyId = null, naming = 
 
   const body = element("div", "otk-sheet__body");
   body.dataset.pane = "card";
+  // a pane kept as it stands has its actions drawn again: they say how the card stands
+  $(".otk-cardacts", keptPictures ?? document.createElement("div"))?.replaceWith(cardActions(popup, card));
   body.append(keptPictures ?? pictures(popup, card), fields(popup, card));
 
   const journals = element("div", "otk-sheet__journals");
@@ -1596,8 +1630,7 @@ async function openCard(popup, cardId, { tab = "card", storyId = null, naming = 
 
   /* What the card's actions answer is said in its own foot, the panel's
      being under the scrim; a card drawn again where it stands keeps the
-     foot it had, and the sentence or the error standing in it. Start a
-     story, in the middle, starts one with the card alone. */
+     foot it had, and the sentence or the error standing in it. */
   const foot = (sheet.open && $(".otk-sheet__foot", sheet)) || element("div", "otk-sheet__foot");
   foot.classList.add("otk-sheet__foot--card");
   const note = $("[data-note]", foot) ?? span("otk-sheet__note");
@@ -1609,8 +1642,7 @@ async function openCard(popup, cardId, { tab = "card", storyId = null, naming = 
     actionButton("Merge into…", { onclick: guard(() => mergeCard(popup, card)) }),
     actionButton("Delete", { kind: "otk-btn--danger", onclick: guard(() => deleteCard(popup, card)) }),
   );
-  const begin = actionButton("Start a story", { off: isEmpty(card), onclick: guard(() => startStory(popup, card)) });
-  foot.replaceChildren(start, begin, end);
+  foot.replaceChildren(start, end);
 
   const select = (which, story = null) => {
     cardTab.setAttribute("aria-selected", String(which === "card"));
@@ -1710,77 +1742,6 @@ async function saveCard(popup, card, fields) {
 
 // ---------- a card written from its pictures ----------
 
-function generationBar(popup, card) {
-  /* The fields' bar, under them: once there is a first generation, the
-     versions — the original and each run, a hand edit changing the one it
-     is made on — the arrows stepping through them and a label naming
-     which the fields now show; and Generate card from picture,
-     off while the model in use cannot see or the card has no picture —
-     why, over the bar, since an off button takes no pointer. While the
-     model writes the button is Cancel, its size kept — both captions in
-     it, the stylesheet showing one — and the time runs where the versions
-     stand. */
-  const bar = element("div", "otk-gen");
-  const busy = state.generating === card.id;
-  if (busy) bar.dataset.busy = "";
-  const reason = !state.canSee ? _CANNOT_SEE : card.pictures.length ? "" : _NO_PICTURE;
-  bar.title = reason;
-  const steps = element("span", "otk-gen__steps");
-  const versions = state.generations?.cardId === card.id ? state.generations : null;
-  steps.hidden = !versions || busy;
-  if (versions) {
-    steps.append(
-      versionStep("Previous version", _PREVIOUS, busy || versions.at === 0, () =>
-        stepGeneration(popup, card, -1),
-      ),
-      versionLabel(versions),
-      versionStep("Next version", _NEXT, busy || versions.at === versions.states.length - 1, () =>
-        stepGeneration(popup, card, 1),
-      ),
-    );
-  }
-  bar.append(steps);
-  if (busy) bar.append(span("otk-gen__elapsed", elapsed(state.generatingSince)));
-  bar.append(generateButton(popup, card, { busy, off: !busy && Boolean(reason) }));
-  return bar;
-}
-
-function generateButton(popup, card, { busy, off }) {
-  /* Generate card from picture, split — "pictures" where the card has
-     several, all of them sent: its main part generates in the language
-     in force, its code beside the caption; its arrow opens the menu of
-     languages — the browser's own at the top where it is none of the
-     menu's — and a pick generates at once and is the language from then
-     on. While the model writes, the main part is Cancel and the arrow
-     takes nothing. */
-  const language = languageOf(readLanguage());
-  const go = actionButton("", {
-    kind: "otk-swap",
-    off,
-    onclick: guard(() => (busy ? cancelGeneration(card) : generate(popup, card, language))),
-  });
-  const idle = span(
-    "otk-swap__idle",
-    card.pictures.length > 1 ? "Generate card from pictures" : "Generate card from picture",
-  );
-  idle.append(span("otk-split__code", language.code.toUpperCase()));
-  go.replaceChildren(idle, span("otk-swap__busy", "Cancel"));
-  const menu = choiceMenu("Generate in", (picked) => {
-    keep(_LANGUAGE_KEY, picked);
-    split._closeMenu();
-    guard(() => generate(popup, card, languageOf(picked)))();
-  });
-  const browser = browserLanguage();
-  if (browser && !_LANGUAGES.some(([code]) => code === browser.code)) {
-    menu._add(browser.code, browser.own, browser.code === language.code, "browser");
-    menu.append(span("otk-langs__sep"));
-  }
-  for (const each of menuLanguages()) menu._add(each.code, each.own, each.code === language.code);
-  const split = splitButton(go, menu, { label: "Language", off });
-  split.dataset.lang = language.code;
-  return split;
-}
-
 function exportButton(card) {
   /* Export, split: the main part exports the card as it is unless asked
      otherwise (`default_export_format`) — the kind of file it came as,
@@ -1833,12 +1794,12 @@ async function exportCard(card, format) {
   footnote(sheet, `Exported ${answer.name}.`);
 }
 
-function splitButton(go, menu, { label, off = false }) {
+function splitButton(go, menu, { label, off = false, onOpen = null }) {
   /* A split button: `go` acts with the choice in force, the arrow beside
      it — named `label` — opens `menu` under the button, or over it where
-     there is no room below (`openMenu`); a click elsewhere or Esc puts
-     the menu down, and only the menu, the window staying. A pick puts it
-     down through the split's `_closeMenu`. */
+     there is no room below (`openMenu`), and calls `onOpen`; a click
+     elsewhere or Esc puts the menu down, and only the menu, the window
+     staying. A pick puts it down through the split's `_closeMenu`. */
   const split = span("otk-split");
   go.classList.add("otk-split__go");
   const arrow = element("button", "otk-btn otk-split__menu");
@@ -1853,10 +1814,17 @@ function splitButton(go, menu, { label, off = false }) {
   const outside = (event) => {
     if (!split.contains(event.target)) closeMenu();
   };
+  // the menu stands where the button stood: a scroll or a resize puts it down
+  const moved = (event) => {
+    if (!menu.contains(event.target)) closeMenu();
+  };
   const closeMenu = () => {
     menu.hidden = true;
+    if (menu.matches(":popover-open")) menu.hidePopover();
     arrow.setAttribute("aria-expanded", "false");
     document.removeEventListener("pointerdown", outside, true);
+    removeEventListener("scroll", moved, true);
+    removeEventListener("resize", moved);
   };
   split._closeMenu = closeMenu;
   arrow.onclick = () => {
@@ -1867,7 +1835,10 @@ function splitButton(go, menu, { label, off = false }) {
     openMenu(split, menu);
     arrow.setAttribute("aria-expanded", "true");
     document.addEventListener("pointerdown", outside, true);
+    addEventListener("scroll", moved, true);
+    addEventListener("resize", moved);
     $('[aria-checked="true"]', menu)?.focus();
+    onOpen?.();
   };
   menu.addEventListener("keydown", (event) => {
     if (event.key !== "Escape") return;
@@ -1886,6 +1857,8 @@ function choiceMenu(head, onpick) {
      row taken hands its code to `onpick`. */
   const menu = span("otk-langs");
   menu.hidden = true;
+  // in the top layer, over the window, never inside the column it opens from
+  menu.popover = "manual";
   menu.setAttribute("role", "menu");
   menu.setAttribute("aria-label", head);
   menu.append(span("otk-langs__head", head));
@@ -1908,20 +1881,19 @@ function choiceMenu(head, onpick) {
 }
 
 function openMenu(split, menu) {
-  /* The menu shown under the button — or over it, where the column it
-     scrolls in has no room below and has some above (`data-up`). */
-  delete menu.dataset.up;
+  /* The menu shown over the window, under the button — or over it, where
+     the window has no room below and has some above (`data-up`) — its
+     right edge at the button's, a wide one's left edge at its left; held
+     inside the window across. */
   menu.hidden = false;
-  let clip = split.parentElement;
-  while (clip && clip !== document.body && !/(auto|scroll|hidden)/.test(getComputedStyle(clip).overflowY)) {
-    clip = clip.parentElement;
-  }
-  const box = clip && clip !== document.body ? clip.getBoundingClientRect() : null;
-  const bottom = box ? Math.min(box.bottom, innerHeight) : innerHeight;
-  const top = box ? Math.max(box.top, 0) : 0;
+  menu.showPopover();
   const at = split.getBoundingClientRect();
-  const room = menu.offsetHeight + 6;
-  if (at.bottom + room > bottom && at.top - room >= top) menu.dataset.up = "";
+  const { offsetWidth: width, offsetHeight: height } = menu;
+  const isUp = at.bottom + 6 + height > innerHeight && at.top - 6 - height >= 0;
+  menu.toggleAttribute("data-up", isUp);
+  const left = menu.classList.contains("otk-langs--wide") ? at.left : at.right - width;
+  menu.style.left = `${Math.max(8, Math.min(left, innerWidth - width - 8))}px`;
+  menu.style.top = `${isUp ? at.top - 6 - height : at.bottom + 6}px`;
 }
 
 function menuLanguages() {
@@ -1986,14 +1958,14 @@ function versionStep(label, paths, off, onclick) {
 }
 
 function drawGenerationBar(popup, card) {
-  // The bar alone drawn again where it stands: the rest of the window, its
+  // The row alone drawn again where it stands: the rest of the window, its
   // scroll and an editor open in it, as they were.
-  $(".otk-gen", sheetOf("card"))?.replaceWith(generationBar(popup, card));
+  $('[data-cardact="write"]', sheetOf("card"))?.replaceWith(writeRow(popup, card));
 }
 
 async function generate(popup, card, language) {
   /* The card written by the model in use from its pictures, in
-     `language`, the bar busy meanwhile, its time running: noted as a
+     `language`, its row busy meanwhile, its time running: noted as a
      version — after the card as it stood before, the first time — and the
      card drawn again, where the window still shows it. */
   const before = generatedFields(card);
@@ -2002,7 +1974,7 @@ async function generate(popup, card, language) {
   state.cancelled = false;
   drawGenerationBar(popup, card);
   const clock = setInterval(() => {
-    const time = $(".otk-gen__elapsed", sheetOf("card"));
+    const time = $('[data-cardact="write"] .otk-cardact__time', sheetOf("card"));
     if (time) time.textContent = elapsed(state.generatingSince);
   }, _CLOCK_MS);
   let answer;
@@ -2046,26 +2018,8 @@ async function stepGeneration(popup, card, by) {
   steps.at += by;
   await openCard(popup, card.id);
   if (answer) showFace(popup, card);
-  // the bar names the version the card now stands at: the foot says nothing
+  // the row says the version the card now stands at: the foot says nothing
   footnote(sheetOf("card"), "");
-}
-
-function versionLabel(versions) {
-  /* The name of the version the fields show, as wide as the longest name
-     among the card's versions — fixed while the reader steps through
-     them, so the arrows on either side never move, and no wider, so they
-     stand close to it. */
-  const label = span("otk-gen__count", versionName(versions));
-  const names = versions.states.map((_, at) => versionName({ ...versions, at }));
-  label.style.minWidth = `${Math.max(...names.map((name) => name.length))}ch`;
-  return label;
-}
-
-function versionName(versions) {
-  // Which version the fields show: the original, or a generation —
-  // numbered where there are several.
-  if (versions.at === 0) return "original";
-  return versions.states.length > 2 ? `generated ${versions.at}` : "generated";
 }
 
 async function mayCloseCard(popup) {
@@ -2132,12 +2086,14 @@ function generatedFields(card) {
 function pictures(popup, card) {
   /* The card's pictures: the one shown large, the strip under it — a
      thumb picks, a thumb dragged reorders, the first is the main one —
-     and the two ways in: + to upload, images dropped. Built once for the
-     pictures the card holds — a write that changes them draws the card
-     again — the one shown slid across for the next (`slideIn`). */
+     and the two ways in: + to upload, images dropped — and the card's
+     actions under them (`cardActions`). Built once for the pictures the
+     card holds — a write that changes them draws the card again — the
+     one shown slid across for the next (`slideIn`). */
   const box = element("div", "otk-pics");
   // what it was built for, so a redraw of the same card can keep it
   box._card = card;
+  if (state.portrait?.cardId === card.id) box.dataset.busy = "";
   const count = card.pictures.length;
   let at = 0;
   const main = element("div", "otk-pics__main");
@@ -2148,14 +2104,22 @@ function pictures(popup, card) {
     image.onclick = () => openPicture(card.pictures, at);
     return image;
   };
-  const shown = span("otk-tile__count");
-  // the shown picture's cross, in its corner
-  const remove = element("button", "otk-pics__remove", "\u2715");
-  remove.type = "button";
-  remove.setAttribute("aria-label", "Remove this picture");
-  remove.onclick = guard(() => removePicture(popup, card, at));
-  // flipped through as a large tile is
-  const arrows = flipButtons(count, (to) => show(to));
+  // the shown picture's delete, in its corner
+  const remove = deleteDisc("Remove this picture", () => removePicture(popup, card, at));
+  /* The new portrait's place while it is drawn: shown large over the
+     picture as soon as it is asked for, as an illustration being drawn
+     is, and its thumbnail in the strip (the box's `data-busy`), which
+     shows it again once another is picked. */
+  const drawing = element("div", "otk-pics__drawing");
+  // what an illustration being drawn says, and its time (`plates._DRAWING`)
+  const label = span("otk-plate__label");
+  const isDrawing = state.portrait?.cardId === card.id;
+  label.append("drawing \u00b7 ", span("otk-plate__time otk-pics__time", isDrawing ? elapsed(state.portrait.since) : "0:00"));
+  drawing.append(label);
+  const pending = span("otk-pics__thumb otk-pics__pending");
+  pending.setAttribute("aria-label", "Drawing a picture");
+  // stepped through as a tile is, the thumbnails saying which shows
+  const steps = pictureSteps(count, (to) => show(to));
   const thumbs = card.pictures.map((picture, i) => {
     const thumb = element("button", "otk-pics__thumb");
     thumb.type = "button";
@@ -2173,22 +2137,36 @@ function pictures(popup, card) {
     const by = to - at;
     at = to;
     if (by) guard(() => slideIn(main, large(at), by))();
-    shown.textContent = `${at + 1} / ${count}`;
-    arrows.mark(at);
-    thumbs.forEach((thumb, i) => thumb.setAttribute("aria-current", String(i === at)));
+    steps.mark(at);
+    showDrawing(false);
   };
+  // the place of the portrait being drawn shown, or the picture at `at`
+  const showDrawing = (isShown) => {
+    main.toggleAttribute("data-drawing", isShown);
+    pending.setAttribute("aria-current", String(isShown));
+    thumbs.forEach((thumb, i) => thumb.setAttribute("aria-current", String(!isShown && i === at)));
+  };
+  pending.onclick = () => showDrawing(true);
+  box._showDrawing = showDrawing;
   const add = element("button", "otk-pics__add", "+");
   add.type = "button";
   add.setAttribute("aria-label", "Upload pictures");
   add.onclick = guard(() => addPictures(popup, card.id));
   if (count) {
-    main._shown = large(0);
-    // the count and the arrows only where there is more than one
-    main.append(main._shown, ...(count > 1 ? [shown, ...arrows.buttons] : []), remove);
-    show(0);
+    // a portrait just drawn shown first, else the main one
+    const opensOn = state.opensOn?.cardId === card.id ? state.opensOn.file : null;
+    state.opensOn = null;
+    at = Math.max(0, card.pictures.findIndex((picture) => picture.file === opensOn));
+    main._shown = large(at);
+    // the steps only where there is more than one
+    main.append(main._shown, ...(count > 1 ? steps.buttons : []), remove);
+    show(at);
   }
+  main.append(drawing);
+  // a portrait being drawn for the card is what it opens on
+  if (state.portrait?.cardId === card.id) showDrawing(true);
   const strip = element("div", "otk-pics__thumbs");
-  strip.append(...thumbs, add);
+  strip.append(...thumbs, pending, add);
   reorderable(strip, thumbs, _THUMB, (order) =>
     reopenAfter(
       popup,
@@ -2202,7 +2180,218 @@ function pictures(popup, card) {
     strip,
     span("otk-pics__hint", "drop images here, or + to upload · drag to reorder"),
   );
+  box.append(cardActions(popup, card));
   return box;
+}
+
+// ---------- the card's actions ----------
+
+function cardActions(popup, card) {
+  /* The card's actions under its picture: Start a story at their head,
+     the one primary button, starting a story with the card alone; then
+     typed verbs on dotted rows, each a generation — a portrait drawn from
+     the card, where a provider draws, and the card written from its
+     pictures. */
+  const box = element("div", "otk-cardacts");
+  box.append(
+    actionButton("Start a story", {
+      kind: "otk-btn--primary otk-cardact__start",
+      off: isEmpty(card),
+      onclick: guard(() => startStory(popup, card)),
+    }),
+  );
+  if (state.drawers.length) box.append(drawRow(popup, card));
+  box.append(writeRow(popup, card));
+  return box;
+}
+
+function actionRow(name, verb, { busy, off, since, run, about, why = "" }) {
+  /* One action's row: its verb, led by the sparkle that marks a
+     generation — cancel in its place while it runs (the
+     row's `data-busy`), its size kept — its tooltip what it does (`about`),
+     or why it is off (`why`); the time it has run at its right and its
+     rule, a segment running along it meanwhile. */
+  const row = element("div", "otk-cardact");
+  row.dataset.cardact = name;
+  if (busy) row.dataset.busy = "";
+  const go = element("button", "otk-cardact__verb otk-swap");
+  go.type = "button";
+  go.disabled = off;
+  go.title = off && why ? why : about;
+  const idle = span("otk-swap__idle");
+  idle.append(sparkleGlyph(), verb);
+  go.append(idle, span("otk-swap__busy", "cancel"));
+  go.onclick = guard(run);
+  const time = span("otk-cardact__time", busy ? elapsed(since) : "0:00");
+  time.setAttribute("aria-live", "polite");
+  row.append(go, time, span("otk-cardact__rule"));
+  return row;
+}
+
+function drawRow(popup, card) {
+  /* A portrait drawn from the card's text with the model cards'
+     portraits are drawn with (`portraitsModel`) — chosen in Models under
+     Illustrator, which its name opens — off while there is none; the
+     pictures' strip holds its place while it draws. */
+  const busy = state.portrait?.cardId === card.id;
+  const row = actionRow("draw", "portrait from card", {
+    about: "Generate a new portrait from the card text",
+    busy,
+    off: !busy && !state.drawingModel,
+    since: state.portrait?.since,
+    run: () =>
+      state.portrait?.cardId === card.id ? cancelPortrait(card) : drawPortrait(popup, card, state.drawingModel),
+  });
+  const engine = element("button", "otk-cardact__engine");
+  engine.type = "button";
+  engine.title = "Change the drawing engine in Models";
+  const change = span("otk-ag-model__go", "change");
+  change.append(arrowGlyph());
+  // the name cut short where the row is narrow, the whole of it in its tooltip
+  const name = span("otk-cardact__engname", state.drawingModel || "not set");
+  if (state.drawingModel) name.title = state.drawingModel;
+  engine.append(name, change);
+  engine.onclick = guard(async () => {
+    // read again once Models closes: the model may be another
+    popups.get("/model").addEventListener("close", guard(() => refreshDrawingModel(popup, card)), { once: true });
+    await openModels("", "portraits");
+  });
+  row.insertBefore(engine, $(".otk-cardact__rule", row));
+  return row;
+}
+
+function writeRow(popup, card) {
+  /* The card written by the model in use from its pictures, in the
+     language in force — its code beside the verb opens the languages, and
+     a pick writes at once and is the language from then on — off while
+     the model cannot see or the card has no picture, why in the row's
+     tooltip; once there is a first generation, the versions — the
+     original and each run, a hand edit changing the one it is made on —
+     stepped through between them. */
+  const busy = state.generating === card.id;
+  const reason = !state.canSee ? _CANNOT_SEE : card.pictures.length ? "" : _NO_PICTURE;
+  const language = languageOf(readLanguage());
+  const row = actionRow("write", "card from portrait", {
+    // every portrait is sent (`cards.generate_card`)
+    about: `Generate card text based on the ${card.pictures.length > 1 ? "portraits" : "portrait"}`,
+    why: reason,
+    busy,
+    off: !busy && Boolean(reason),
+    since: state.generatingSince,
+    run: () => (state.generating === card.id ? cancelGeneration(card) : generate(popup, card, language)),
+  });
+  const rule = $(".otk-cardact__rule", row);
+  const versions = state.generations?.cardId === card.id ? state.generations : null;
+  if (versions) {
+    const steps = span("otk-gen__steps otk-cardact__steps");
+    steps.append(
+      versionStep("Previous version", _PREVIOUS, versions.at === 0, () => stepGeneration(popup, card, -1)),
+      span("otk-gen__count", `${versions.at + 1} / ${versions.states.length}`),
+      versionStep("Next version", _NEXT, versions.at === versions.states.length - 1, () =>
+        stepGeneration(popup, card, 1),
+      ),
+    );
+    row.insertBefore(steps, rule);
+  }
+  const menu = choiceMenu("Generate in", (picked) => {
+    keep(_LANGUAGE_KEY, picked);
+    split._closeMenu();
+    guard(() => generate(popup, card, languageOf(picked)))();
+  });
+  const browser = browserLanguage();
+  if (browser && !_LANGUAGES.some(([code]) => code === browser.code)) {
+    menu._add(browser.code, browser.own, browser.code === language.code, "browser");
+    menu.append(span("otk-langs__sep"));
+  }
+  for (const each of menuLanguages()) menu._add(each.code, each.own, each.code === language.code);
+  // the split's own button unseen: the code itself opens the menu
+  const unseen = element("button");
+  unseen.type = "button";
+  unseen.hidden = true;
+  const split = splitButton(unseen, menu, { label: "Language", off: Boolean(reason) });
+  split.classList.add("otk-cardact__langs");
+  split.dataset.lang = language.code;
+  const opener = $(".otk-split__menu", split);
+  opener.classList.replace("otk-btn", "otk-cardact__lang");
+  opener.replaceChildren(span("otk-split__code", language.code.toUpperCase()), span("otk-cardact__caret", "\u25BE"));
+  row.insertBefore(split, rule);
+  return row;
+}
+
+async function refreshDrawingModel(popup, card) {
+  /* The portraits' model read again, as Models left it, and the
+     portrait's row drawn with it where the window still shows the card. */
+  state.drawingModel = portraitsModel(await api.app.get());
+  if (state.shown === card.id) drawPortraitRow(popup, card);
+}
+
+function portraitsModel(app) {
+  /* The model cards' portraits are drawn with, as `provider/name`: the
+     one kept for them (Models' Use for portraits), else the illustrator's kept
+     for every story — never a story's own; "" for none. */
+  const spec = (model) => (model ? `${model.provider}/${model.listed_name}` : "");
+  return spec(app.models.portraits) || spec(app.models.illustration);
+}
+
+function drawPortraitRow(popup, card) {
+  // The row alone drawn again where it stands, the box busy while a
+  // portrait is being drawn for the card: the rest of the window as it was.
+  const box = $(".otk-pics", sheetOf("card"));
+  if (!box) return;
+  if (state.portrait?.cardId === card.id) box.dataset.busy = "";
+  else delete box.dataset.busy;
+  $('[data-cardact="draw"]', box)?.replaceWith(drawRow(popup, card));
+}
+
+async function drawPortrait(popup, card, model) {
+  /* A portrait drawn for the card from its text with `model`, its row and
+     the box busy meanwhile, its time running and its place shown large at
+     once: added to the card's portraits, the library and the card drawn
+     again, where the window still shows it, on the new portrait; given up
+     or refused, the picture shown before it back. */
+  const run = { cardId: card.id, since: performance.now(), cancelled: false };
+  state.portrait = run;
+  drawPortraitRow(popup, card);
+  $(".otk-pics", sheetOf("card"))?._showDrawing?.(true);
+  // the time it has run, in its row and on its place
+  const tick = () => {
+    if (state.shown !== card.id) return;
+    for (const time of $$('[data-cardact="draw"] .otk-cardact__time, .otk-pics__time', sheetOf("card"))) {
+      time.textContent = elapsed(run.since);
+    }
+  };
+  tick();
+  const clock = setInterval(tick, _CLOCK_MS);
+  let answer;
+  try {
+    answer = await api.cards.portrait.create(card.id, { drawing_model: model });
+  } finally {
+    clearInterval(clock);
+    state.portrait = null;
+  }
+  if (!answer.refused) {
+    // the window drawn again on the portrait: the picture the card did not hold
+    const had = new Set(card.pictures.map((picture) => picture.file));
+    const added = answer.value?.pictures?.find((picture) => !had.has(picture.file));
+    await redraw(popup, answer);
+    if (state.shown !== card.id) return;
+    if (added) state.opensOn = { cardId: card.id, file: added.file };
+    await openCard(popup, card.id);
+    return;
+  }
+  if (state.shown !== card.id) return;
+  drawPortraitRow(popup, card);
+  $(".otk-pics", sheetOf("card"))?._showDrawing?.(false);
+  if (run.cancelled) return; // the cancel said what happened
+  footnote(sheetOf("card"), answer.notice, true);
+}
+
+async function cancelPortrait(card) {
+  /* The portrait given up — nothing added — the sentence said in the
+     card's foot; the run's own answer, its refusal, then said nowhere. */
+  if (state.portrait) state.portrait.cancelled = true;
+  const answer = await api.cards.portrait.delete(card.id);
+  footnote(sheetOf("card"), answer.notice, Boolean(answer.refused));
 }
 
 /** Items put in order by dragging one among the others — a card's
@@ -2415,7 +2604,6 @@ function fields(popup, card) {
       }),
     );
   }
-  box.append(generationBar(popup, card));
   const stories = element("div", "otk-v");
   const n = card.stories.length;
   stories.append(span("otk-label otk-sheet__section", n ? `in ${n} ${n === 1 ? "story" : "stories"}` : "not in a story"));
@@ -2683,30 +2871,40 @@ function nameAndTag(card) {
   return text;
 }
 
-/** A picture's two arrows over `count` pictures, each stepping one way
-    to the end and no further: the first has no previous, the last no
-    next, and a spent arrow does nothing but take its click — so a tile
-    behind it never opens. `step(to, by)` shows picture `to`, `by` away;
-    `mark(at)` dims the arrows for the one shown, done by a step and by
-    whoever else shows one. */
-function flipButtons(count, step) {
+/** A picture's steps over `count` pictures, an illustration's
+    (`plates.stepButton`): an ink disc at either side, each stepping one
+    way to the end and no further — a spent one disabled, which takes its
+    click, so a tile behind it never opens — and the pips under it
+    (`drawPips`). `step(to, by)` shows picture `to`, `by` away; `mark(at)`
+    marks the one shown, done by a step and by whoever else shows one. */
+function pictureSteps(count, step) {
   let at = 0;
-  const arrow = (way, by, name) =>
-    navButton(`otk-tile__nav otk-tile__nav--${way}`, name, way, (event) => {
+  const arrow = (way, by, name) => {
+    const button = element("button", `otk-tile__step otk-tile__step--${way}`);
+    button.type = "button";
+    button.setAttribute("aria-label", name);
+    const svg = svgElement("svg", { class: "otk-plate__chev", viewBox: "0 0 24 24", "aria-hidden": "true" });
+    svg.append(svgElement("path", { d: _CHEVRONS[way] }));
+    button.append(svg);
+    button.onclick = (event) => {
       event.stopPropagation();
       const to = at + by;
       if (to < 0 || to >= count) return;
       step(to, by);
       mark(to);
-    });
+    };
+    return button;
+  };
   const buttons = [arrow("prev", -1, "Previous picture"), arrow("next", 1, "Next picture")];
+  const pips = span("otk-tile__pips");
   const mark = (shown) => {
     at = shown;
-    buttons[0].setAttribute("aria-disabled", String(at === 0));
-    buttons[1].setAttribute("aria-disabled", String(at === count - 1));
+    buttons[0].disabled = at === 0;
+    buttons[1].disabled = at === count - 1;
+    drawPips(pips, at, count);
   };
   mark(0);
-  return { buttons, mark };
+  return { buttons, pips, mark };
 }
 
 /** `frame`'s picture changed to `next`: slid in from the side it lies
@@ -2746,14 +2944,37 @@ async function slideIn(frame, next, by) {
   frame._slides[1].finished.then(gone, gone);
 }
 
-function navButton(className, name, way, onclick) {
-  const button = element("button", className);
+/** The sparkle before a verb that generates: a large star and a small. */
+function sparkleGlyph() {
+  const glyph = svgElement("svg", { class: "otk-cardact__gen", viewBox: "0 0 24 24", "aria-hidden": "true" });
+  glyph.append(
+    svgElement("path", { d: "M10 4c.7 4.6 2.4 6.3 7 7-4.6.7-6.3 2.4-7 7-.7-4.6-2.4-6.3-7-7 4.6-.7 6.3-2.4 7-7z" }),
+    svgElement("path", { d: "M18.5 2.5c.3 1.6.9 2.2 2.5 2.5-1.6.3-2.2.9-2.5 2.5-.3-1.6-.9-2.2-2.5-2.5 1.6-.3 2.2-.9 2.5-2.5z" }),
+  );
+  return glyph;
+}
+
+/** An arrow after a word, pointing on to what it opens. */
+function arrowGlyph() {
+  const glyph = svgElement("svg", { viewBox: "0 0 24 24", "aria-hidden": "true" });
+  glyph.append(svgElement("path", { d: "M5 12h14M13 6l6 6-6 6" }));
+  return glyph;
+}
+
+/** A picture's delete, an ink disc in its corner with a cross, as an
+    illustration's (`plates.corner`), named `label`. */
+function deleteDisc(label, onclick) {
+  const button = element("button", "otk-tile__del");
   button.type = "button";
-  button.setAttribute("aria-label", name);
-  const svg = svgElement("svg", { viewBox: "0 0 16 16", width: "14", height: "14", "aria-hidden": "true" });
-  svg.append(svgElement("path", { d: _CHEVRONS[way], ...LINE_STROKE }));
-  button.append(svg);
-  button.onclick = onclick;
+  button.setAttribute("aria-label", label);
+  button.title = "Delete";
+  const glyph = svgElement("svg", { viewBox: "0 0 24 24", "aria-hidden": "true" });
+  glyph.append(svgElement("path", { d: "M18 6 6 18" }), svgElement("path", { d: "m6 6 12 12" }));
+  button.append(glyph);
+  button.onclick = guard(async (event) => {
+    event.stopPropagation();
+    await onclick();
+  });
   return button;
 }
 

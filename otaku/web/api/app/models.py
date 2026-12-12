@@ -1,11 +1,11 @@
 """A provider's models, as the picker asks for them: the models it serves
-and one loaded or unloaded, and a model's own settings — its thinking
-level and its parameters."""
+and one loaded or unloaded, a model's own settings — its thinking level
+and its parameters — and what a drawing model takes."""
 
 from typing import Any
 
 from otaku.backend.api import UNCHANGED, Api, Unchanged
-from otaku.web.api.request import Ask, Route, changed, plain
+from otaku.web.api.request import Ask, Route, changed, plain, unqueued
 
 
 def _update_settings(api: Api, ask: Ask) -> dict[str, Any]:
@@ -29,6 +29,13 @@ def _update_settings(api: Api, ask: Ask) -> dict[str, Any]:
     )
 
 
+@unqueued
+def _get_drawing_model(api: Api, ask: Ask) -> Any:
+    """A drawing model, as its provider's drawing half describes it. Off
+    the app's thread: the engine is asked — ComfyUI reads the workflow."""
+    return plain(api.providers.drawing_models.get(ask.params["provider"], ask.params["model"]))
+
+
 # ---------- the rows ----------
 
 
@@ -45,4 +52,5 @@ ROUTES: dict[tuple[str, str], Route] = {
         api.providers.models.settings.get(ask.params["provider"], ask.params["model"])
     ),
     ("PATCH", "/api/providers/{provider}/models/{model}/settings"): _update_settings,
+    ("GET", "/api/providers/{provider}/drawing-models/{model}"): _get_drawing_model,
 }

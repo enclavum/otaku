@@ -12,6 +12,7 @@ import { guard } from "../kit/browser.js";
 import { $, $$ } from "../kit/dom.js";
 import { capitalized, contextLabel, label } from "../kit/format.js";
 import * as held from "./held.js";
+import { noteIllustrator, paintPickers, showStoryAspect } from "./plates.js";
 import { noteSupervisor } from "./state.js";
 import { offline, reached, tell, told, working } from "../kit/status.js";
 import {
@@ -39,6 +40,15 @@ let drawn = null;
 // What the offline line says — needed in two places, so it is named once.
 const GONE = "otaku is down";
 
+/* Why the picture button cannot picture a story not made yet, which has
+   no story to ask: the backend's sentences, copied — none to draw with
+   (`app.models.services.find_drawing_client`), no model to write what to
+   draw and nothing to picture yet (`story.illustrations.services`'
+   `_NO_MODEL`, `_AFTER_A_REPLY`). */
+const _NO_DRAWING_MODEL = "No drawing model is chosen.";
+const _NO_MODEL = "No model selected.";
+const _NOTHING_TO_ILLUSTRATE = "Nothing to illustrate.";
+
 // The provider line is drawn from two reads: the facts, and how full the
 // next request is ("85% of 64K", the backend's sentence; "" while
 // the window is not known) — each kept here, so either redraws the line.
@@ -46,20 +56,24 @@ let providing = null;
 let fill = "";
 
 /** What the runhead and the rail are drawn from: the app — its version,
-    the model in use — and the story this page holds, read as one. A story
-    that has gone meanwhile (deleted from another tab, from the terminal)
-    is held no longer. */
+    the model in use — and the story this page holds, with its illustrator
+    setting, read as one. A story that has gone meanwhile (deleted from
+    another tab, from the terminal) is held no longer. */
 export async function facts() {
   const id = held.story();
-  const [app, story] = await Promise.all([api.app.get(), id === null ? null : api.stories.get(id)]);
+  const [app, story, illustrator] = await Promise.all([
+    api.app.get(),
+    id === null ? null : api.stories.get(id),
+    id === null ? null : api.stories.settings.get(id, "illustrator"),
+  ]);
   if (story?.refused) {
     held.hold(null);
     return factsOf(app, null);
   }
-  return factsOf(app, story);
+  return factsOf(app, story, illustrator);
 }
 
-function factsOf(app, story) {
+function factsOf(app, story, illustrator = null) {
   const model = app.model;
   return {
     version: app.version,
@@ -79,6 +93,20 @@ function factsOf(app, story) {
     layout: story === null ? "manuscript" : story.mode === "story" ? "canvas" : story.layout,
     completion_type: story?.completion_type ?? "chat",
     can_attach: story?.can_attach ?? model?.can_attach ?? false,
+    // the story's illustrator can draw at all — a /draw line, the words
+    // typed — and picture its newest reply now, and why not; a story not
+    // made yet by the drawing model kept for every story, and its words
+    // copied (`illustrations.services`, `app.models.services`)
+    can_draw: story ? story.can_draw : Boolean(app.models?.illustration),
+    can_illustrate: story?.can_illustrate ?? false,
+    illustrate_issue: story
+      ? story.illustrate_issue
+      : !app.models?.illustration
+        ? _NO_DRAWING_MODEL
+        : !model
+          ? _NO_MODEL
+          : _NOTHING_TO_ILLUSTRATE,
+    illustration_aspect: illustrator?.values?.find((value) => value.name === "aspect")?.value ?? "landscape",
     // a model is saved for dictation: the composer's microphone is offered
     can_dictate: Boolean(app.models?.dictation),
     can_complete_text: model?.can_complete_text ?? false,
@@ -129,8 +157,14 @@ export function showFacts(facts) {
   // (`facts.can_attach`: the model sees, and the mode's wire carries one),
   // gone otherwise. The backend refuses a picture regardless.
   for (const button of $$("[data-attach]")) button.hidden = !facts.can_attach;
+  // The book, while the story holds a message to read (`screens/book.js`).
+  for (const button of $$("[data-book]")) button.hidden = !facts.turns;
   // The microphone, while a model is saved for dictation (`facts.can_dictate`).
   for (const button of $$("[data-dictate]")) button.hidden = !facts.can_dictate;
+  // The picture button, always there, in the story's own shape: out of
+  // reach, saying why, while the story cannot picture its newest reply
+  // (`facts.illustrate_issue`) — but for the words typed, where it can draw.
+  showStoryAspect(facts.illustration_aspect, facts.illustrate_issue, facts.can_draw);
   // Revert is offered by an Undo or a Regen alone (`commands.offerRevert`)
   // and withdrawn here once anything else left nothing to take back, or
   // another story is drawn: it was offered for this one.
@@ -208,6 +242,8 @@ export async function drawPlayed(storyId, { keepPlace = false } = {}) {
   displayTools(facts);
   showLayout(storyId, facts?.layout);
   showPlayed({ messages, question: facts?.question ?? null }, { keepPlace });
+  // the newest reply drawn anew: the shape its pictures keep, if any
+  paintPickers();
 }
 
 /** What a write answered with, shown where it belongs. The facts are
@@ -323,6 +359,8 @@ export function watchServer(boot) {
       if (!watcher && !isPlaying()) working(isAnyRunning);
       // the state line's own lamp, and a review over read again
       noteSupervisor(beat.agents?.supervisor);
+      // a picture asked elsewhere, or before a reload, followed
+      noteIllustrator(beat.agents?.illustrator);
     } catch {
       // A beat that cannot be made is the disconnection above, said once.
     }
@@ -420,6 +458,24 @@ export function wireTheme() {
     }
     show();
   });
+}
+
+/** The scrollbar's gutter as this browser draws it — none for an overlay
+    scrollbar — on the page (`--otk-gutter`): the scrolling columns, the
+    transcript and the full state, take it out of their right margin, so
+    their text stands as far from both edges as the running head's and
+    the state line's. Measured again as the window changes, which is when
+    a scrollbar's style can. */
+export function wireGutter() {
+  const page = $(".otk-page");
+  const flow = $(".otk-transcript", page ?? document);
+  if (!page || !flow) return;
+  const measure = () => {
+    const gutter = flow.offsetWidth - flow.clientWidth;
+    page.style.setProperty("--otk-gutter", `${Math.max(0, gutter)}px`);
+  };
+  measure();
+  window.addEventListener("resize", measure);
 }
 
 /** Full screen, for a phone's few lines more. Offered only on a touch
@@ -531,6 +587,12 @@ export function wireLayout(written) {
           tell(answer.notice, "otk-error");
           return;
         }
+        /* How a line typed now joins the story in the new layout — the
+           backend's — known before the layout is drawn: the canvas opens on
+           its typing place, which would otherwise stand as the old layout
+           had it a moment and move. */
+        const story = await api.stories.get(layoutStory);
+        if (!story.refused) joinNext(story.next_join);
         apply(value);
         // the page redrawn IS the answer: nothing said on the status line
         await written("");

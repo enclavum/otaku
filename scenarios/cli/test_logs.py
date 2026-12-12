@@ -1,10 +1,15 @@
-"""`otaku logs`: the request, agents, system and error logs, their days as
-one, printed — the newest entries, as many as `-n` asks, a request with
-its answer; the agents log one agent's lines where one is named; an
-empty log exits 1."""
+"""`otaku logs`: the request, integrations, agents, system and error logs,
+their days as one, printed — the newest entries, as many as `-n` asks, a
+request with its answer, an integration's with its response; the agents
+log one agent's lines where one is named; an empty log exits 1."""
+
+from pathlib import Path
 
 import pytest
 
+from otaku.backend.app.paths import Paths
+from otaku.encryption import PlainCipher
+from otaku.logging import IntegrationsLog
 from scenarios.support.harness import App, run_otaku
 
 pytestmark = pytest.mark.cli
@@ -33,6 +38,30 @@ class TestRequests:
 
     def test_an_empty_log_exits_1(self, tmp_path) -> None:
         assert run_otaku(tmp_path / "fresh", "logs", "requests").returncode == 1
+
+
+class TestIntegrations:
+    def test_the_newest_request_prints_with_its_response(self, tmp_path: Path) -> None:
+        root = tmp_path / "state"
+        sent(root, "web_search", {"url": "https://search.test/q"})
+        result = run_otaku(root, "logs", "integrations")
+        assert result.returncode == 0
+        assert "web_search" in result.stdout  # every entry is tagged with its source
+        assert "https://search.test/q" in result.stdout
+        assert '"status_code": 200' in result.stdout  # its response
+
+    def test_n_prints_as_many_of_the_newest(self, tmp_path: Path) -> None:
+        root = tmp_path / "state"
+        sent(root, "web_search", {"json": {"query": "the first"}})
+        sent(root, "web_search", {"json": {"query": "the second"}})
+        one = run_otaku(root, "logs", "integrations", "-n", "1").stdout
+        both = run_otaku(root, "logs", "integrations", "-n", "2").stdout
+        assert "the second" in one and "the first" not in one
+        # each request under a rule
+        assert (one.count(RULE), both.count(RULE)) == (1, 2)
+
+    def test_an_empty_log_exits_1(self, tmp_path: Path) -> None:
+        assert run_otaku(tmp_path / "fresh", "logs", "integrations").returncode == 1
 
 
 class TestErrors:
@@ -95,3 +124,15 @@ def unreviewed(app: App) -> None:
     """The chat's story with the supervisor off: the newest request is
     always a turn's own."""
     app.api.stories.settings.update(app.ensure_story(), "supervisor", enabled=False)
+
+
+def sent(root: Path, integration: str, request: dict[str, object]) -> None:
+    """A request an integration sent, written to the home's integrations
+    log with an answer of its own."""
+    paths = Paths.resolve(root)
+    paths.ensure_tree()
+    log = IntegrationsLog(paths.logs_dir, PlainCipher())
+    request_id = log.record_request(integration, request)
+    log.record_response(
+        integration, request_id, status="ok", seconds=0.1, response={"status_code": 200, "json": {}}
+    )

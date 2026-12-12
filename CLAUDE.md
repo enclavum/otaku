@@ -11,7 +11,7 @@ of its own, `docs/code_structure.md`, and the rules of each area one in
 
 ## What otaku is
 
-An LLM frontend for roleplay and creative writing, talking to
+An LLM frontend for roleplay, talking to
 OpenAI-compatible servers (Ollama, omlx, KoboldCpp, and others). Chats
 are stories that can be branched from any message. A background pass
 extracts lore from played messages — scenes, characters, journals — and
@@ -169,6 +169,13 @@ The one exception is a CAPABILITY (`ModelCapabilities.vision`,
 engine spells them. Older code still breaks this in places; every
 boolean a change adds or renames follows it.
 
+A FUNCTION or a method is named by what calling it does, in the
+imperative (`validate`, `parse_structured_prompt`,
+`generate_schema_example`), never by a past participle (`checked`,
+`parsed`, `composed`), which reads as a value rather than a call. Older
+code still breaks this in places; every function a change adds or
+renames follows it.
+
 A request's size is told by five numbers, each with ONE name everywhere
 the backend speaks — its code, `backend.api`, the HTTP surface and its
 spec: `context_length` (the model's own maximum), `context_loaded` (what
@@ -202,7 +209,8 @@ of its files reads that file first:
 - `data.md` — the data model, a message's pictures, the store's
   conventions.
 - `agents.md` — the runner that names no agent, what an agent declares,
-  an agent's name against the process's word.
+  how a story completion reads the story, an agent's name against the
+  process's word.
 - `supervisor.md` — the one request a machine serves at a time, the
   play's request cut and never assembled again, the answer as changes
   and the state made of it, the question to the author, what a reader

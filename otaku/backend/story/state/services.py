@@ -24,11 +24,11 @@ from collections.abc import Callable, Mapping
 from typing import Any
 
 from otaku.agents.base.job import AgentJob, AgentJobStatus, status_of
+from otaku.agents.completion import AgentContextMode
 from otaku.agents.runner import SUPERVISOR
 from otaku.agents.supervisor.job import (
     SupervisorClarification,
     SupervisorJob,
-    SupervisorMode,
     SupervisorResult,
     SupervisorStatus,
 )
@@ -41,7 +41,7 @@ from otaku.agents.supervisor.state import (
 )
 from otaku.backend.app.core.services import App
 from otaku.backend.errors import NO_SUCH_MESSAGE, NO_SUCH_STORY, Conflict, Invalid, NotFound
-from otaku.backend.story.agents import AgentOrchestrator
+from otaku.backend.story.agents.orchestrator import AgentOrchestrator
 from otaku.store.pictures import CardPicture
 from otaku.store.schema import State
 
@@ -190,7 +190,7 @@ def update_overrides(
 
 
 def create_review(
-    app: App, story_id: int, message_id: int, mode: SupervisorMode | None = None
+    app: App, story_id: int, message_id: int, mode: AgentContextMode | None = None
 ) -> tuple[AgentJobStatus, str]:
     """Run the supervisor at a message on the story's chain right now, its
     state there replaced (`AgentOrchestrator.force_review`) — reading the

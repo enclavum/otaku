@@ -1,32 +1,25 @@
 {
- "etag": "\"18\"",
+ "etag": "\"21\"",
  "story": {
   "id": 1,
   "title": "The River That Forgot Its Name",
   "label": "The River That Forgot Its Name",
   "premise": "You are the narrator of a quiet fantasy mystery. Write in second person, present tense, unhurried and concrete. Maren, a traveling cartographer, is played by the user — never speak, act, or decide for her. Keep replies to a few short paragraphs and end each one on something Maren can act on.",
-  "head": 18,
-  "message_count": 18,
-  "word_count": 1026,
+  "head": 21,
+  "message_count": 21,
+  "word_count": 1007,
   "updated_at": "2026-01-01T00:00:00+00:00",
   "layout": "manuscript",
   "mode": "chat",
   "next_join": "paragraph",
   "completion_type": "chat",
   "can_attach": false,
+  "can_draw": false,
+  "can_illustrate": false,
+  "illustrate_issue": "No drawing model is chosen.",
   "is_on_cloud": false,
-  "question": {
-   "text": "Do you follow the water into the culvert?\n1. I go in, lantern first\n2. I ask the voice its name before I move\n3. I climb out and go back for Tallis",
-   "question": "Do you follow the water into the culvert?",
-   "options": [
-    "I go in, lantern first",
-    "I ask the voice its name before I move",
-    "I climb out and go back for Tallis"
-   ]
-  },
-  "shown_tools": [
-   "question"
-  ],
+  "question": null,
+  "shown_tools": [],
   "can_revert": false
  },
  "messages": [
@@ -40,6 +33,7 @@
    "provider": null,
    "model": null,
    "attachments": [],
+   "illustrations": [],
    "mode": "chat",
    "pinned": false,
    "can_pin": true,
@@ -72,6 +66,7 @@
    "provider": null,
    "model": null,
    "attachments": [],
+   "illustrations": [],
    "mode": "chat",
    "pinned": false,
    "can_pin": true,
@@ -96,6 +91,7 @@
    "provider": null,
    "model": null,
    "attachments": [],
+   "illustrations": [],
    "mode": "chat",
    "pinned": false,
    "can_pin": true,
@@ -120,6 +116,7 @@
    "provider": null,
    "model": null,
    "attachments": [],
+   "illustrations": [],
    "mode": "chat",
    "pinned": false,
    "can_pin": true,
@@ -144,6 +141,7 @@
    "provider": null,
    "model": null,
    "attachments": [],
+   "illustrations": [],
    "mode": "chat",
    "pinned": false,
    "can_pin": true,
@@ -168,6 +166,7 @@
    "provider": null,
    "model": null,
    "attachments": [],
+   "illustrations": [],
    "mode": "chat",
    "pinned": false,
    "can_pin": true,
@@ -192,6 +191,7 @@
    "provider": null,
    "model": null,
    "attachments": [],
+   "illustrations": [],
    "mode": "chat",
    "pinned": false,
    "can_pin": true,
@@ -216,6 +216,7 @@
    "provider": null,
    "model": null,
    "attachments": [],
+   "illustrations": [],
    "mode": "chat",
    "pinned": false,
    "can_pin": true,
@@ -240,6 +241,7 @@
    "provider": null,
    "model": null,
    "attachments": [],
+   "illustrations": [],
    "mode": "chat",
    "pinned": false,
    "can_pin": true,
@@ -264,6 +266,7 @@
    "provider": null,
    "model": null,
    "attachments": [],
+   "illustrations": [],
    "mode": "chat",
    "pinned": false,
    "can_pin": true,
@@ -288,6 +291,7 @@
    "provider": null,
    "model": null,
    "attachments": [],
+   "illustrations": [],
    "mode": "chat",
    "pinned": false,
    "can_pin": true,
@@ -312,6 +316,7 @@
    "provider": null,
    "model": null,
    "attachments": [],
+   "illustrations": [],
    "mode": "chat",
    "pinned": false,
    "can_pin": true,
@@ -344,6 +349,7 @@
    "provider": null,
    "model": null,
    "attachments": [],
+   "illustrations": [],
    "mode": "chat",
    "pinned": false,
    "can_pin": true,
@@ -368,6 +374,7 @@
    "provider": null,
    "model": null,
    "attachments": [],
+   "illustrations": [],
    "mode": "chat",
    "pinned": false,
    "can_pin": true,
@@ -391,7 +398,21 @@
    "speaker": "Maren",
    "provider": null,
    "model": null,
-   "attachments": [],
+   "attachments": [
+    {
+     "file": "pic-0001-20260101-8b678a87.jpg",
+     "width": 384,
+     "height": 672,
+     "size": 72208
+    },
+    {
+     "file": "pic-0001-20260101-dd701403.jpg",
+     "width": 1200,
+     "height": 900,
+     "size": 317287
+    }
+   ],
+   "illustrations": [],
    "mode": "chat",
    "pinned": false,
    "can_pin": true,
@@ -416,6 +437,7 @@
    "provider": null,
    "model": null,
    "attachments": [],
+   "illustrations": [],
    "mode": "chat",
    "pinned": false,
    "can_pin": true,
@@ -439,20 +461,8 @@
    "speaker": "Maren",
    "provider": null,
    "model": null,
-   "attachments": [
-    {
-     "file": "pic-0001-20260101-8b678a87.jpg",
-     "width": 384,
-     "height": 672,
-     "size": 72208
-    },
-    {
-     "file": "pic-0001-20260101-dd701403.jpg",
-     "width": 1200,
-     "height": 900,
-     "size": 317287
-    }
-   ],
+   "attachments": [],
+   "illustrations": [],
    "mode": "chat",
    "pinned": false,
    "can_pin": true,
@@ -470,13 +480,14 @@
   {
    "id": 18,
    "role": "assistant",
-   "body": "The lantern shows what the dark would not. On the map, the red line you drew runs on past the lock and up the hill, into country you have never surveyed. On the floor, the water runs the same way.\n\n\"Well?\" says the voice from the culvert. \"Are you coming?\"\n\n```otk-question\nDo you follow the water into the culvert?\n1. I go in, lantern first\n2. I ask the voice its name before I move\n3. I climb out and go back for Tallis\n```",
+   "body": "The lantern shows what the dark would not. On the map, the red line you drew runs on past the lock and up the hill, into country you have never surveyed. On the floor, the water runs the same way.\n\n\"Well?\" says the voice from the culvert. \"Are you coming?\"",
    "kind": "dialogue",
    "template": null,
    "speaker": null,
    "provider": null,
    "model": null,
    "attachments": [],
+   "illustrations": [],
    "mode": "chat",
    "pinned": false,
    "can_pin": true,
@@ -484,24 +495,140 @@
     {
      "kind": "prose",
      "text": "The lantern shows what the dark would not. On the map, the red line you drew runs on past the lock and up the hill, into country you have never surveyed. On the floor, the water runs the same way.\n\n\"Well?\" says the voice from the culvert. \"Are you coming?\""
-    },
-    {
-     "kind": "tool_call",
-     "tag": "question",
-     "label": "Questions",
-     "actor": "user",
-     "text": "Do you follow the water into the culvert?\n1. I go in, lantern first\n2. I ask the voice its name before I move\n3. I climb out and go back for Tallis",
-     "question": "Do you follow the water into the culvert?",
-     "options": [
-      "I go in, lantern first",
-      "I ask the voice its name before I move",
-      "I climb out and go back for Tallis"
-     ]
     }
    ],
    "join_type": "paragraph",
    "tool_label": null,
    "reply_start_id": 18,
+   "discarded": false
+  },
+  {
+   "id": 19,
+   "role": "user",
+   "body": "/chapter Into a New Adventure",
+   "kind": "chapter",
+   "template": "((OOC: Chapter \"{{body}}\" starts here.))",
+   "speaker": null,
+   "provider": null,
+   "model": null,
+   "attachments": [],
+   "illustrations": [],
+   "mode": "chat",
+   "pinned": false,
+   "can_pin": true,
+   "segments": [
+    {
+     "kind": "chapter_number",
+     "text": "Chapter 3"
+    },
+    {
+     "kind": "prose",
+     "text": ". "
+    },
+    {
+     "kind": "chapter_title",
+     "text": "Into a New Adventure"
+    }
+   ],
+   "join_type": "paragraph",
+   "tool_label": null,
+   "reply_start_id": 19,
+   "discarded": false
+  },
+  {
+   "id": 20,
+   "role": "user",
+   "body": "How do I proceed now?",
+   "kind": "dialogue",
+   "template": null,
+   "speaker": null,
+   "provider": null,
+   "model": null,
+   "attachments": [],
+   "illustrations": [],
+   "mode": "chat",
+   "pinned": false,
+   "can_pin": true,
+   "segments": [
+    {
+     "kind": "prose",
+     "text": "How do I proceed now?"
+    }
+   ],
+   "join_type": "paragraph",
+   "tool_label": null,
+   "reply_start_id": 20,
+   "discarded": false
+  },
+  {
+   "id": 21,
+   "role": "assistant",
+   "body": "[[guide]]\n\nLet your story begin.",
+   "kind": "dialogue",
+   "template": null,
+   "speaker": null,
+   "provider": null,
+   "model": null,
+   "attachments": [],
+   "illustrations": [
+    {
+     "id": 1,
+     "message_id": 21,
+     "prompt": "Little Red Riding Hood heads into the dark forest",
+     "negative_prompt": "",
+     "caption": "A red hood in the dark wood",
+     "picture": {
+      "file": "drw-0001-20260101-041ff6e4.jpg",
+      "width": 1344,
+      "height": 768,
+      "size": 164974
+     },
+     "aspect": "landscape",
+     "selected": true
+    },
+    {
+     "id": 2,
+     "message_id": 21,
+     "prompt": "A knight stands before the dragon in the ruined castle",
+     "negative_prompt": "",
+     "caption": "A knight and a dragon",
+     "picture": {
+      "file": "drw-0001-20260101-91ecf5d8.jpg",
+      "width": 1376,
+      "height": 768,
+      "size": 163795
+     },
+     "aspect": "landscape",
+     "selected": false
+    },
+    {
+     "id": 3,
+     "message_id": 21,
+     "prompt": "In an old tavern",
+     "negative_prompt": "",
+     "caption": "The old tavern",
+     "picture": {
+      "file": "drw-0001-20260101-93ec45ff.jpg",
+      "width": 1376,
+      "height": 768,
+      "size": 229776
+     },
+     "aspect": "landscape",
+     "selected": false
+    }
+   ],
+   "mode": "chat",
+   "pinned": false,
+   "can_pin": true,
+   "segments": [
+    {
+     "kind": "prose",
+     "text": "[[guide]]\n\nLet your story begin."
+    }
+   ],
+   "join_type": "paragraph",
+   "tool_label": null,
+   "reply_start_id": 21,
    "discarded": false
   }
  ],
@@ -682,7 +809,7 @@
    "name": "questions",
    "label": "Allow questions",
    "tool": "questions",
-   "enabled": true,
+   "enabled": false,
    "injection_label": "questions",
    "prompt_name": "tool_questions_prompt",
    "values": [
@@ -997,11 +1124,55 @@
    "injection_label": null,
    "prompt_name": null,
    "values": []
+  },
+  {
+   "name": "illustrator",
+   "label": "Illustrator agent",
+   "tool": null,
+   "enabled": true,
+   "injection_label": null,
+   "prompt_name": null,
+   "values": [
+    {
+     "name": "prompt_model",
+     "label": "Model",
+     "value": "",
+     "choices": []
+    },
+    {
+     "name": "drawing_model",
+     "label": "Drawing model",
+     "value": "",
+     "choices": []
+    },
+    {
+     "name": "aspect",
+     "label": "Shape",
+     "value": "landscape",
+     "choices": [
+      "square",
+      "portrait",
+      "landscape"
+     ]
+    },
+    {
+     "name": "prompt_addon",
+     "label": "Prompt add-on",
+     "value": "",
+     "choices": []
+    },
+    {
+     "name": "negative_prompt",
+     "label": "Negative prompt",
+     "value": "",
+     "choices": []
+    }
+   ]
   }
  ],
  "lore": {
   "story_id": 1,
-  "message_count": 18,
+  "message_count": 21,
   "extracted_up_to": 11,
   "scenes": [
    {
@@ -1092,7 +1263,7 @@
     "entry": "I came down the post road to bring the Meade survey up to date and found the river gone. The bed is dry as a hearthstone, the fish bones look years old instead of days, and the ferry sits on chocks with its rope still strung. The ferryman, Tallis, says the water left three nights ago — and that it went uphill. I wrote his words down exactly, because they are either an old man's grief or the truest thing anyone has told me on this survey.",
     "state": "Kneeling in the dry riverbed below the ferry landing, notebook open, more curious than afraid.",
     "history": "",
-    "messages_since": 11,
+    "messages_since": 14,
     "provider": null,
     "model": null,
     "updated_at": "2026-01-01T00:00:00+00:00"
@@ -1105,7 +1276,7 @@
     "entry": "A mapmaker came down the road — first stranger since the water left. She didn't laugh when I said the river went uphill. She wrote it down where I could see the words, and she pressed her palm to the bed the way you'd check a sick animal for fever. Maybe her map remembers what this valley is trying to forget.",
     "state": "Standing by his beached ferry with a coil of rope, guarded but daring to hope.",
     "history": "",
-    "messages_since": 11,
+    "messages_since": 14,
     "provider": null,
     "model": null,
     "updated_at": "2026-01-01T00:00:00+00:00"
@@ -1118,7 +1289,7 @@
     "entry": "Tallis walked me up the old channel and the banks told his story for him: scour marks running against the slope, grass combed uphill, a waterline climbing from stone to stone. On the ferry deck I asked him to point to where the river bent wrong, and his finger came down on the weir at Harrow Lock — and my map moved. The inked river leaned toward his hand and kept its new course. Maps record; they do not move. Mine moved, and I am going to find out why.",
     "state": "On the towpath at dusk, map marked in red, bound for Harrow Lock.",
     "history": "Maren came down the post road to bring her survey of the Meade valley up to date and found the river vanished from its bed. Tallis, the last ferryman, told her it left three nights ago and went uphill — and the scoured banks of the empty channel bore him out in every particular. When he pointed to the weir at Harrow Lock on her survey map, the inked river moved under his finger, the first map Maren has ever seen change its mind. She has drawn the true course in red and set out along the towpath to reach the lock before full dark.",
-    "messages_since": 7,
+    "messages_since": 10,
     "provider": null,
     "model": null,
     "updated_at": "2026-01-01T00:00:00+00:00"
@@ -1131,7 +1302,7 @@
     "entry": "I showed her the climb-marks and she read them straight off, the way I'd read water. Then her map twitched on my ferry deck, plain as a fish on the boards, and she didn't run — she inked the new course in red and asked the way to Harrow Lock. I gave it to her true. And I did not offer to walk with her, and I am ashamed of that.",
     "state": "Alone by his beached ferry in the failing light, ashamed, listening for water that does not come.",
     "history": "Tallis stayed with his beached ferry after the river left the Meade valley, telling anyone who would listen that the water had gone uphill — and no one listened until the cartographer Maren came down the post road. She took his account as testimony, read the truth of it in the scoured banks, and when her map moved under his finger at the ferry deck he gave her honest directions to Harrow Lock. He could not make himself go along, and the shame of staying sits with him by the dry landing.",
-    "messages_since": 7,
+    "messages_since": 10,
     "provider": null,
     "model": null,
     "updated_at": "2026-01-01T00:00:00+00:00"
@@ -1730,34 +1901,28 @@
  ],
  "context": {
   "shape": {
-   "head": 19,
+   "head": 20,
    "middle": 0,
    "history": false,
    "rolled_up": 0,
    "summaries": 0,
-   "tail": 0,
+   "tail": 2,
    "tail_target": 150,
    "tail_setting": 150,
    "system_tokens": 73,
-   "transcript_tokens": 1716,
+   "transcript_tokens": 1520,
    "limit": 32574,
    "pictures_sent": 0,
    "pictures_omitted": 2,
    "pictures_held": 0,
-   "kept": 19,
-   "total_tokens": 1789,
+   "kept": 22,
+   "total_tokens": 1593,
    "used": 5
   },
-  "lede": "Context preview — the exact request to be sent. Context summary:\n\n  ~1,789 tokens projected · 5% of the 32,574 limit\n  system 73 · transcript 1,716\n  19 messages verbatim\n  2 pictures on the verbatim messages not sent: the model cannot see, or the file is gone\n  injected (~308 total):\n  - questions (6th last, ~180 tokens)\n  - Supervisor agent (2nd last, ~128 tokens)",
+  "lede": "Context preview — the exact request to be sent. Context summary:\n\n  ~1,593 tokens projected · 5% of the 32,574 limit\n  system 73 · transcript 1,520\n  22 messages verbatim\n  2 pictures on the verbatim messages not sent: the model cannot see, or the file is gone\n  injected:\n  - Supervisor agent (2nd last, ~128 tokens)",
   "note": "",
   "cards": [],
   "injections": [
-   {
-    "label": "questions",
-    "position": 5,
-    "position_text": "6th last",
-    "tokens": 180
-   },
    {
     "label": "Supervisor agent",
     "position": 1,
@@ -1938,26 +2103,6 @@
     "caption": "assistant"
    },
    {
-    "kind": "separator"
-   },
-   {
-    "kind": "part",
-    "role": "user",
-    "body": "((OOC: You may ask the reader ONE question when a choice is theirs to make rather than\nyours. Write it as the last thing in your reply, in a fenced code block marked\notk-question: the question on the first line, then the answers for the reader\nto pick from as numbered lines, at least two. Like this, from an unrelated\nstory:\n\n```otk-question\nDoes Mara confess tonight, or wait for the ball?\n1. She confesses tonight\n2. She waits for the ball\n3. She confesses, but to the wrong person\n```\n\nThe reader's next message is the answer.\n\nClose the block before anything else follows, never put a block inside another,\nand stop after the closing fence. Never mention the block's marker. Never write\nit outside the block itself.))",
-    "pictures": 0,
-    "provenance": "injection",
-    "scene_num": null,
-    "scene_title": "",
-    "injection_label": "questions",
-    "injection_position": 5,
-    "injection_position_text": "6th last",
-    "card_name": "",
-    "caption": "injection · questions · 6th last"
-   },
-   {
-    "kind": "separator"
-   },
-   {
     "kind": "part",
     "role": "user",
     "body": "((OOC: Chapter \"Harrow Lock\" starts here.))",
@@ -2044,7 +2189,49 @@
    {
     "kind": "part",
     "role": "assistant",
-    "body": "The lantern shows what the dark would not. On the map, the red line you drew runs on past the lock and up the hill, into country you have never surveyed. On the floor, the water runs the same way.\n\n\"Well?\" says the voice from the culvert. \"Are you coming?\"\n\n```otk-question\nDo you follow the water into the culvert?\n1. I go in, lantern first\n2. I ask the voice its name before I move\n3. I climb out and go back for Tallis\n```",
+    "body": "The lantern shows what the dark would not. On the map, the red line you drew runs on past the lock and up the hill, into country you have never surveyed. On the floor, the water runs the same way.\n\n\"Well?\" says the voice from the culvert. \"Are you coming?\"",
+    "pictures": 0,
+    "provenance": "message",
+    "scene_num": null,
+    "scene_title": "",
+    "injection_label": "",
+    "injection_position": null,
+    "injection_position_text": "",
+    "card_name": "",
+    "caption": "assistant"
+   },
+   {
+    "kind": "part",
+    "role": "user",
+    "body": "((OOC: Chapter \"Into a New Adventure\" starts here.))",
+    "pictures": 0,
+    "provenance": "message",
+    "scene_num": null,
+    "scene_title": "",
+    "injection_label": "",
+    "injection_position": null,
+    "injection_position_text": "",
+    "card_name": "",
+    "caption": "user"
+   },
+   {
+    "kind": "part",
+    "role": "user",
+    "body": "How do I proceed now?",
+    "pictures": 0,
+    "provenance": "message",
+    "scene_num": null,
+    "scene_title": "",
+    "injection_label": "",
+    "injection_position": null,
+    "injection_position_text": "",
+    "card_name": "",
+    "caption": "user"
+   },
+   {
+    "kind": "part",
+    "role": "assistant",
+    "body": "[[guide]]\n\nLet your story begin.",
     "pictures": 0,
     "provenance": "message",
     "scene_num": null,

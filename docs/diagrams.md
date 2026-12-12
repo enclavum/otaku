@@ -25,7 +25,7 @@ under the graph state the edges ASCII cannot draw cleanly.
              both ─► console   ▼
             ┌─────────────────────────┐   schedules  ┌──────────────────────┐
             │         backend         │ ───────────► │        agents        │ ◄── idle deadline
-            │ api · groups · launch   │              │ extraction · warm-up │
+            │ api · groups · launch   │              │ four, one at a time  │
             └─┬──┬──┬──┬──┬──┬──┬─────┘              └──┬────┬────┬────┬────┘
               │  │  │  │  │  │  └► integrations         │    │    │    │
               │  │  │  │  │  └───► settings             │    │    │    │
@@ -42,10 +42,13 @@ under the graph state the edges ASCII cannot draw cleanly.
              `story`; the services `errors` ◄ `app` ◄ `library` ◄ `story`, then the
              schemas, the resources, `api` ◄ `launch` — `docs/code_structure.md`,
              "The backend"
+    agents: the extractor, the supervisor, the warm-up and the illustrator, their
+             jobs run one at a time; agents ─► integrations: the illustrator's
+             drawing asks the drawing integration (the arrow is not drawn)
     sealing: store · logging ─► encryption — the DATA plane (one session cipher
-             for the database and the request log, BY DESIGN); backend ─► encryption
-             covers both planes (data unlock + the api-key plane); keys are wired
-             only in backend.launch
+             for the database, the request log and the integrations log, BY DESIGN);
+             backend ─► encryption covers both planes (data unlock + the api-key
+             plane); keys are wired only in backend.launch
     formatting: stdlib-like leaf — anyone above may use it (its arrows are not drawn);
              providers · integrations ─► settings (their sections' types live there);
              context ─► providers (the wire's types); logging ─► providers

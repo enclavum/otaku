@@ -248,7 +248,7 @@ class StoryOps:
             # fmt: off
             cur = conn.execute(
                 "INSERT INTO messages (story_id, parent_id, role, kind, speaker_id, speaker, body, template, provider, model, created_at, updated_at, attachments, mode, pinned, word_count) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                (story_id, parent, message.role, message.kind, message.speaker_id, self._db.seal_opt(message.speaker), self._db.seal(message.body), self._db.seal_opt(message.template), message.provider, message.model, now, now, Attachment.to_json(message.attachments), message.mode.value, int(message.pinned), 0 if message.role == "tool" else _count_words(message.body)),
+                (story_id, parent, message.role, message.kind, message.speaker_id, self._db.seal_opt(message.speaker), self._db.seal(message.body), self._db.seal_opt(message.template), message.provider, message.model, now, now, Attachment.to_json(message.attachments), message.mode.value, int(message.pinned), _count_words(message.body, message.kind)),
             )
             message_id = int(cur.lastrowid or 0)
             moved = conn.execute(
@@ -330,8 +330,10 @@ class StoryOps:
         gains a number ("<title> - N") — one that already carries a number
         is renumbered, never suffixed again — and an untitled source forks
         untitled. Deep copy through the cut: the message chain, the cast,
-        the states at its messages, every scene of that chain, and their
-        journals — a branch is the story so far, memory included. Extraction's settle margin has no
+        the states at its messages and their illustrations, the story's
+        portraits and places, every scene of that chain, and their
+        journals — a branch is the story so far, memory included; a
+        picture's file is shared by name. Extraction's settle margin has no
         business here: it exists because /undo and /regen can rewind the
         newest turns, and these scenes already cleared it in the source.
         A scene the copy later undoes past simply stops being current,
@@ -400,6 +402,18 @@ class StoryOps:
                 conn.execute(
                     'INSERT INTO states (story_id, message_id, "update", record, overrides, provider, model, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
                     (new_story, message_map[message_id], update, record, overrides, provider, model, created_at, now),
+                )
+
+            rows = conn.execute(
+                "SELECT message_id, character_id, place_name, prompt_response, drawing_request, file, width, height, size, selected, provider, model, created_at FROM illustrations WHERE story_id = ? ORDER BY id",
+                (story_id,),
+            ).fetchall()
+            for message_id, character_id, place_name, prompt_response, drawing_request, file, width, height, size, selected, provider, model, created_at in rows:
+                if message_id is not None and message_id not in copied:
+                    continue
+                conn.execute(
+                    "INSERT INTO illustrations (story_id, message_id, character_id, place_name, prompt_response, drawing_request, file, width, height, size, selected, provider, model, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    (new_story, message_map.get(message_id), character_map.get(character_id), place_name, prompt_response, drawing_request, file, width, height, size, selected, provider, model, created_at, now),
                 )
 
             scene_map: dict[int, int] = {}
@@ -492,8 +506,9 @@ class StoryOps:
                 chain.add(node)
                 parent, role, kind, provider, model, word_count = tree[node]
                 words[story_id] += word_count or 0  # uncounted: an encrypted row from before v14
-                # a card's line and a chapter's heading are no line played
-                if role == "user" and kind not in ("card", "chapter"):
+                # a card's line, a chapter's heading and a /draw line are no
+                # line played
+                if role == "user" and kind not in ("card", "chapter", "draw"):
                     first_user_ids[story_id] = node  # last user seen = root-most
                 if role == "assistant" and model and story_id not in models:
                     models[story_id] = f"{provider}/{model}" if provider else model
@@ -617,11 +632,14 @@ class MessagesOps:
         """The author's correction of one message's text — the one deliberate
         rewrite of source prose, recounted. Derivatives built from the old
         text stay; they are corrected in the lore browser."""
+        message = self.get(message_id)
+        if message is None:
+            return
         with self._db.conn as conn:
             # fmt: off
             conn.execute(
-                "UPDATE messages SET body = ?, updated_at = ?, word_count = CASE role WHEN 'tool' THEN 0 ELSE ? END WHERE id = ?",
-                (self._db.seal(body), self._db.now(), _count_words(body), message_id),
+                "UPDATE messages SET body = ?, updated_at = ?, word_count = ? WHERE id = ?",
+                (self._db.seal(body), self._db.now(), _count_words(body, message.kind), message_id),
             )
             # fmt: on
 
@@ -717,10 +735,8 @@ class MessagesOps:
         return int(row[0]) if row else None
 
     def get_parent(self, message_id: int) -> int | None:
-        """One message's parent in the tree. No feature reads this — it is
-        the door the SUITE observes the sibling promise through ("nothing
-        is deleted; undone turns stay in the tree"), which no other
-        public surface can show."""
+        """One message's parent in the tree — None for a first message, and
+        for an id the tree does not hold."""
         row = self._db.conn.execute(
             "SELECT parent_id FROM messages WHERE id = ?", (message_id,)
         ).fetchone()
@@ -753,9 +769,12 @@ def unique_title(base: str, taken: Container[str]) -> str | None:
     return f"{stem} - {n}"
 
 
-def _count_words(text: str) -> int:
-    """The words of a body as stored: each Chinese or Japanese character,
-    then every run between spaces that holds a letter or a digit."""
+def _count_words(text: str, kind: str) -> int:
+    """The words of a body as stored — each Chinese or Japanese character,
+    then every run between spaces that holds a letter or a digit — and
+    none in a tool's result or a /draw line."""
+    if kind in ("tool", "draw"):
+        return 0
     characters = len(_CHARACTER_WORDS.findall(text))
     rest = _CHARACTER_WORDS.sub(" ", text)
     return characters + sum(1 for run in rest.split() if _WORD_CHARACTER.search(run))

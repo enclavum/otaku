@@ -16,8 +16,8 @@ out of character all of a /you or /ooc line after its token and
 whatever follows an inliner, the tokens themselves story, the breaks at
 the line's edges read past. `shown` is a stored line as both frontends
 show it: those runs, but a /chapter line its chapter's heading once its
-number is known. A /chapter line is the one direction played without an
-answer.
+number is known. A /chapter line and a /draw line are the directions
+played without an answer, a /draw line a row of its own kind.
 
 `to_wire` composes what a stored turn sends. Two shapes reach it: a
 turn stored before the syntax existed, whose prose was already stripped
@@ -147,6 +147,10 @@ class TestCheck:
         assert read("/chapter").check() is not None
         assert read("/chapter The Flood").check() is None
 
+    def test_a_draw_needs_what_to_draw(self) -> None:
+        assert read("/draw").check() is not None
+        assert read("/draw a lantern").check() is None
+
     def test_the_inliner_is_checked_before_the_direction(self) -> None:
         # it belongs to no direction
         error = read("/ooc /cue").check()
@@ -260,16 +264,15 @@ class TestSpans:
 
 
 class TestDirections:
-    def test_the_registry_holds_exactly_the_five(self) -> None:
-        assert set(DIRECTIONS) == {"/me", "/you", "/ooc", "/chapter", "/roll"}
+    def test_the_registry_holds_exactly_the_six(self) -> None:
+        assert set(DIRECTIONS) == {"/me", "/you", "/ooc", "/chapter", "/roll", "/draw"}
 
     def test_the_inliners_are_exactly_the_two(self) -> None:
         assert set(INLINERS) == {"/ooc", "/cue"}
 
-    def test_a_chapter_alone_is_played_without_an_answer(self) -> None:
-        assert [token for token, line in DIRECTIONS.items() if not line.needs_answer] == [
-            "/chapter"
-        ]
+    def test_a_chapter_and_a_draw_alone_are_played_without_an_answer(self) -> None:
+        unanswered = [token for token, line in DIRECTIONS.items() if not line.needs_answer]
+        assert unanswered == ["/chapter", "/draw"]
         assert read("She looks up.").needs_answer
 
 
@@ -298,6 +301,9 @@ class TestKinds:
 
     def test_a_chapter_is_a_kind_of_its_own(self) -> None:
         assert read("/chapter The Flood").request_kind == "chapter"
+
+    def test_a_draw_is_a_kind_of_its_own(self) -> None:
+        assert read("/draw a lantern on wet stairs").request_kind == "draw"
 
 
 class TestShown:

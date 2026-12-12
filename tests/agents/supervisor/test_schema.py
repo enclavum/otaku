@@ -1,16 +1,15 @@
 """The state's schema and how any schema is walked, tested from the
 module's contract.
 
-The file's top-level keys are `PROPERTIES`, its top-level objects the
+The file is held whole (`STATE_SCHEMA`), its top-level objects the
 sections (`SECTIONS`), each called by its title (`section_title`); a
 reader lists a record by the schema's outline (`outline`). A key's scope
 is its own or its section's (`inherit_scopes`), and the keys of one scope
 are kept, an object holding none left out (`keys_in_scope`); an open map —
-an object whose keys the model writes — is one value (`is_object_with_keys`).
-A schema is sent to an engine with otaku's keywords left out, no other key
-allowed and a key required where the caller's rule says so, an object
-while a key of its is (`response_schema`), and shown to a model a key a
-line, each empty of its type with what it is for (`response_json`).
+an object whose keys the model writes — is one value. A schema is sent to
+an engine with otaku's keywords left out, no other key allowed and a key
+required where the caller's rule says so, an object while a key of its is
+(`response_schema`).
 Values are held to a schema (`conform`): each of its type, texts trimmed,
 the caller's blanks read as nothing; merged by scope (`merge_by_scope`): a
 key the record shows a change, laid on only where it says something, any
@@ -19,7 +18,6 @@ empty values (`prune`).
 """
 
 import json
-import re
 from collections.abc import Sequence
 from importlib.resources import files
 from typing import Any
@@ -27,8 +25,8 @@ from typing import Any
 import pytest
 
 from otaku.agents.supervisor.schema import (
-    PROPERTIES,
     SECTIONS,
+    STATE_SCHEMA,
     Schema,
     as_integer,
     as_object,
@@ -36,13 +34,11 @@ from otaku.agents.supervisor.schema import (
     conform,
     inherit_scopes,
     is_empty,
-    is_object_with_keys,
     keys_in_scope,
     merge_by_scope,
     merge_patch,
     outline,
     prune,
-    response_json,
     response_schema,
     section_title,
 )
@@ -73,8 +69,8 @@ KINDS: dict[str, Schema] = {
 
 
 class TestTheFile:
-    def test_its_keys_are_the_schemas_top_level_properties_in_order(self) -> None:
-        assert list(PROPERTIES) == list(SCHEMA["properties"])
+    def test_it_is_the_file_whole(self) -> None:
+        assert STATE_SCHEMA == SCHEMA
 
     def test_its_sections_are_its_top_level_objects_in_order(self) -> None:
         objects = [name for name, node in SCHEMA["properties"].items() if node["type"] == "object"]
@@ -85,7 +81,9 @@ class TestTheFile:
             assert section_title(name) == SCHEMA["properties"][name]["title"]
 
     def test_a_key_without_a_title_is_called_by_its_name(self) -> None:
-        untitled = next(name for name, node in PROPERTIES.items() if "title" not in node)
+        untitled = next(
+            name for name, node in STATE_SCHEMA["properties"].items() if "title" not in node
+        )
         assert section_title(untitled) == untitled
 
 
@@ -134,24 +132,6 @@ class TestScopes:
         assert "properties" not in asked["aliases"]
 
 
-class TestIsObjectWithKeys:
-    @pytest.mark.parametrize(
-        ("node", "expected"),
-        [
-            ({"type": "object", "properties": {"a": {"type": "string"}}}, True),
-            ({"type": "object", "properties": {}}, True),
-            ({"type": "object", "additionalProperties": {"type": "string"}}, False),
-            ({"type": "object", "additionalProperties": False, "properties": {}}, True),
-            ({"type": "string"}, False),
-            ({"type": "array", "items": {"type": "string"}}, False),
-        ],
-    )
-    def test_an_object_whose_keys_the_schema_lists_never_an_open_map(
-        self, node: Schema, expected: bool
-    ) -> None:
-        assert is_object_with_keys(node) is expected
-
-
 class TestResponseSchema:
     def test_no_other_key_allowed_at_any_depth(self) -> None:
         sent = response_schema(_asked(), {}, _nothing_required)
@@ -191,38 +171,6 @@ class TestResponseSchema:
             "properties"
         ]["aliases"]
         assert aliases == {"type": "object", "additionalProperties": {"type": "string"}}
-
-
-class TestResponseJson:
-    def test_a_top_level_key_a_line_unindented(self) -> None:
-        shown = response_json(response_schema(_asked(), {}, _nothing_required))
-        lines = shown.splitlines()
-        assert (lines[0], lines[-1]) == ("{", "}")
-        keyed = [line for line in lines if line.startswith('"')]
-        assert [line.split('"')[1] for line in keyed] == ["scene", "note"]
-        assert not any(line[:1].isspace() for line in lines)
-
-    def test_each_key_is_empty_of_its_type_an_open_map_empty(self) -> None:
-        shown = response_json(response_schema(_asked(), {}, _nothing_required))
-        data = json.loads(_uncommented(shown))
-        assert data["scene"] == {
-            "place": "",
-            "lit": False,
-            "count": 0,
-            "names": [],
-            "aliases": {},
-        }
-        assert data["note"] == ""
-
-    def test_beside_each_key_what_it_and_the_keys_inside_it_are_for(self) -> None:
-        shown = response_json(response_schema(_asked(), {}, _nothing_required))
-        line = next(line for line in shown.splitlines() if line.startswith('"scene"'))
-        assert "the scene" in line and "place: the place" in line
-
-    def test_a_key_described_by_nothing_has_no_comment(self) -> None:
-        shown = response_json(response_schema(_asked(), {}, _nothing_required))
-        line = next(line for line in shown.splitlines() if line.startswith('"note"'))
-        assert "//" not in line
 
 
 class TestConform:
@@ -381,8 +329,3 @@ def _asked() -> dict[str, Any]:
 
 def _nothing_required(path: Sequence[str], node: Schema, value: object) -> bool:
     return False
-
-
-def _uncommented(text: str) -> str:
-    """JSON with a `//` comment after its values: the comments left out."""
-    return re.sub(r"\s*//[^\n]*", "", text)

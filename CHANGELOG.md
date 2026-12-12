@@ -2,6 +2,36 @@
 
 See also the tentative roadmap: [ROADMAP.md](https://github.com/enclavum/otaku/blob/main/ROADMAP.md)
 
+## [0.12.0] - 2026-12-12
+
+Illustrator agent (web interface only):
+
+- Supported backends:
+  - ComfyUI
+  - OpenRouter
+  - SD WebUI: AUTOMATIC1111, Forge, SD.Next, stable-diffusion.cpp
+  - the generic provider: through the OpenAI images API
+- **Choose the model** (or ComfyUI workflow) you want **in the Models window**, on the Illustrator
+  tab.
+- ComfyUI integration: otaku displays the list of saved workflows in the Models window. After
+  you've chosen a workflow, no other configuration is needed (no export, import, etc.). Disclaimer:
+  may not work with all workflows.
+- To add an **illustration to the current scene**, click the illustration button next to the
+  prompt *while it's empty*. If you don't like the illustration, you can click "Redraw" under it
+  to draw it again, or the edit button in its top right corner to edit its prompt first. With
+  multiple illustrations in the same place, you can browse them and choose the one you like the
+  best; the others are kept unless you delete them.
+- To create an **arbitrary picture**, type your prompt and click the illustration button. In canvas
+  mode, use the `/draw` command for it.
+- You can choose between three picture shapes (wide, tall and square) by right-clicking or holding
+  the illustration button.
+- In the character cards library, you can create a character portrait based on the card text.
+  There's also the opposite operation — create card text based on the portrait(s), which was added
+  in an earlier version.
+
+**Book view**. You can read your story as a book, with page turns, by clicking the button in the
+left panel. In the book, you have the option to hide your turns.
+
 ## [0.11.1] - 2026-12-03
 
 Improvements:

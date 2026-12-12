@@ -6,10 +6,11 @@ is declared here, one class each: a tool's, which lets the model use it
 and injects its prompt; a reminder's, which injects the user's own text
 — the SHARED one, written once and switched on by each story that wants
 it, and the STORY's own; the LAYOUT the story is read in, a value
-rather than a switch; and the SUPERVISOR, another: what it reads of the
-story to track its state. Beside its switch a class declares the VALUES
-it takes (`Value`: a flag, a text, a choice) — what a story that says
-nothing has of each, and what a write of one is held to.
+rather than a switch; the SUPERVISOR, another: what it reads of the
+story to track its state; and the ILLUSTRATOR: what it draws with.
+Beside its switch a class declares the VALUES it takes (`Value`: a flag,
+a text, a choice) — what a story that says nothing has of each, and
+what a write of one is held to.
 `StorySettings` is every setting of one story as it stands, built from
 the rows the story holds, the prompts file and the store, and what the
 switched-on ones inject. A story's settings are operated here too
@@ -51,7 +52,7 @@ from otaku.context.syntax import OOC_FRAME
 from otaku.context.tools import ToolSet
 from otaku.prompts import Prompts
 from otaku.prompts import load as load_prompts
-from otaku.providers import Locality, ModelKind, templates
+from otaku.providers import DrawingAspect, Locality, ModelKind, templates
 from otaku.settings.state import ModelRef, ModelRole
 from otaku.store import Store
 from otaku.store.schema import Message
@@ -298,10 +299,15 @@ class StorySetting:
         switched_on = self.enabled if enabled is None else enabled
         return StorySettingDB(self.name, enabled=self._enabled_of(after, switched_on), values=row)
 
-    def checked(self, app: App, values: Mapping[str, object]) -> Mapping[str, object]:
+    def validate(self, app: App, values: Mapping[str, object]) -> Mapping[str, object]:
         """The values a write gives, held to what the app has where one
         names something of it — as given here."""
         return values
+
+    def on_save(self, app: App, values: Mapping[str, object]) -> None:
+        """What a write of `values`, landed, changes beside the story —
+        nothing here."""
+        return None
 
     def standing(self) -> str:
         """Where the setting stands, in words — the confirmation a write
@@ -648,22 +654,10 @@ class StorySettingSupervisor(StorySetting):
                 return Injection(self.label, text, InjectionPosition(1))
         return None
 
-    def checked(self, app: App, values: Mapping[str, object]) -> Mapping[str, object]:
-        """A model written as its provider lists it, held to what a pin is
-        (`listed_model`): a chat model of a provider configured — the writing
-        model none, the supervisor asking it anyway, as extraction's pin is
-        (`settings.state.save`). Raises Invalid for a spec half written, and
-        as the check does."""
-        given = values.get("model")
-        if not isinstance(given, str) or not given.strip():
-            return values
-        model = ModelRef.parse(given.strip())
-        if model is None:
-            raise Invalid(f"{given.strip()} is not a model: name it as provider/model.")
-        checked = listed_model(app, model.provider, model.name, ModelKind.COMPLETION)
-        writing = app._model(ModelRole.WRITING)
-        is_writing = writing is not None and writing.spec == checked.spec
-        return {**values, "model": "" if is_writing else checked.spec}
+    def validate(self, app: App, values: Mapping[str, object]) -> Mapping[str, object]:
+        """A model written as its provider lists it (`_validate_model`).
+        Raises Invalid as the check does."""
+        return _validate_model(app, values, name="model")
 
     @staticmethod
     def _items(text: str) -> list[str]:
@@ -672,6 +666,80 @@ class StorySettingSupervisor(StorySetting):
         out."""
         items = (item.strip() for item in _ITEM_BREAK.split(text))
         return list(dict.fromkeys(item for item in items if item))
+
+
+class StorySettingIllustrator(StorySetting):
+    """Whether the illustrator draws the story when the reader asks, on
+    until the story says otherwise; the prompt generator model
+    (`prompt_model`, a spec, "" for the one that wrote the reply) — the story's own has it
+    read the story's last messages, as the supervisor's does; what it draws
+    with (`drawing_model`, a provider's drawing model as a spec, "" for the
+    one kept for every story that names none, the illustration role's — which a
+    choice here becomes too); the shape a picture is drawn in where its
+    message has none yet (`aspect`, wide until the story says otherwise);
+    the prompt part common to every picture in the story (`prompt_addon`)
+    and what every picture is drawn without (`negative_prompt`)."""
+
+    name = "illustrator"
+    label = "Illustrator agent"
+    enabled = True
+    values = (
+        Text("prompt_model", label="Model"),
+        Text("drawing_model", label="Drawing model"),
+        Choice(
+            "aspect",
+            label="Shape",
+            choices=tuple(DrawingAspect),
+            default=DrawingAspect.LANDSCAPE,
+        ),
+        Text("prompt_addon", label="Prompt add-on"),
+        Text("negative_prompt", label="Negative prompt"),
+    )
+
+    @property
+    def prompt_model(self) -> ModelRef | None:
+        """The prompt generator model; None for the one that wrote the
+        reply."""
+        return ModelRef.parse(self.value("prompt_model"))
+
+    @property
+    def drawing_model(self) -> str:
+        """The spec of what the story's pictures are drawn with; "" for the
+        one kept for every story that names none."""
+        return str(self.value("drawing_model")).strip()
+
+    @property
+    def aspect(self) -> DrawingAspect:
+        """The shape a picture is drawn in where its message has none yet."""
+        found = self.value("aspect")
+        return found if isinstance(found, DrawingAspect) else DrawingAspect.LANDSCAPE
+
+    @property
+    def prompt_addon(self) -> str:
+        """The prompt part common to every picture in the story."""
+        return str(self.value("prompt_addon")).strip()
+
+    @property
+    def negative_prompt(self) -> str:
+        """What every picture is drawn without, where its engine takes a
+        negative prompt."""
+        return str(self.value("negative_prompt")).strip()
+
+    def validate(self, app: App, values: Mapping[str, object]) -> Mapping[str, object]:
+        """A prompt model and a drawing model, each written as its provider
+        lists it — the one as an agent's model is (`_validate_model`), the
+        other a drawing model of a provider configured
+        (`_validate_drawing_model`). Raises Invalid as the checks do."""
+        return _validate_model(app, _validate_drawing_model(app, values), name="prompt_model")
+
+    def on_save(self, app: App, values: Mapping[str, object]) -> None:
+        """A drawing model chosen becomes the one kept for every story that
+        names none, the illustration role's: the last chosen — best-effort, never
+        failing the write it rides."""
+        chosen = values.get("drawing_model")
+        if isinstance(chosen, str) and chosen:
+            models = {**app._state_config().models, ModelRole.ILLUSTRATION: chosen}
+            app._update_state_config(models=models, best_effort=True)
 
 
 class StorySettings:
@@ -717,6 +785,7 @@ class StorySettings:
             StorySettingExtractor(by_name.get(StorySettingExtractor.name)),
             StorySettingSupervisor(by_name.get(StorySettingSupervisor.name)),
             StorySettingWarmUp(by_name.get(StorySettingWarmUp.name)),
+            StorySettingIllustrator(by_name.get(StorySettingIllustrator.name)),
         ]
         self._by_name = {setting.name: setting for setting in settings}
 
@@ -760,6 +829,14 @@ class StorySettings:
         return setting
 
     @property
+    def illustrator(self) -> StorySettingIllustrator:
+        """What the illustrator draws with, and asks — the setting's
+        (`StorySettingIllustrator`)."""
+        setting = self._by_name[StorySettingIllustrator.name]
+        assert isinstance(setting, StorySettingIllustrator)  # every story has one
+        return setting
+
+    @property
     def tool_set(self) -> ToolSet:
         """The story's tools that are on — how their calls go on the wire:
         such a call is sent as written, and every other leaves (a tool
@@ -793,6 +870,39 @@ class StorySettings:
             if isinstance(setting, InjectingSetting)
             and (injection := setting.injection) is not None
         )
+
+
+def _validate_model(app: App, values: Mapping[str, object], *, name: str) -> Mapping[str, object]:
+    """An agent's model, the value `name`, written as its provider lists
+    it, held to what a pin is (`listed_model`): a chat model of a provider
+    configured — the writing model none, the agent asking it anyway, as
+    extraction's pin is (`settings.state.save`). Raises Invalid for a spec
+    half written, and as the check does."""
+    given = values.get(name)
+    if not isinstance(given, str) or not given.strip():
+        return values
+    model = ModelRef.parse(given.strip())
+    if model is None:
+        raise Invalid(f"{given.strip()} is not a model: name it as provider/model.")
+    checked = listed_model(app, model.provider, model.name, ModelKind.COMPLETION)
+    writing = app._model(ModelRole.WRITING)
+    is_writing = writing is not None and writing.spec == checked.spec
+    return {**values, name: "" if is_writing else checked.spec}
+
+
+def _validate_drawing_model(app: App, values: Mapping[str, object]) -> Mapping[str, object]:
+    """A story's drawing model, written as its provider lists it, held to
+    what the illustration role's pin is (`listed_model`): a drawing model of a
+    provider configured; "" for the one kept for every story that names
+    none. Raises Invalid for a spec half written, and as the check does."""
+    given = values.get("drawing_model")
+    if not isinstance(given, str) or not given.strip():
+        return values
+    model = ModelRef.parse(given.strip())
+    if model is None:
+        raise Invalid(f"{given.strip()} is not a model: name it as provider/model.")
+    checked = listed_model(app, model.provider, model.name, ModelKind.DRAWING)
+    return {**values, "drawing_model": checked.spec}
 
 
 # ---------- a layout on the model in use ----------
@@ -873,15 +983,16 @@ def update_setting(
     name, each an option or a plain value as a frontend holds it; what
     is not given stays. Answers the setting's own confirmation
     (`StorySetting.standing`). Raises NotFound for a story or a setting
-    that is not there, and what a write is held to (`StorySetting.checked`,
+    that is not there, and what a write is held to (`StorySetting.validate`,
     `to_db`): Invalid for what the setting does not take, NotFound for
     what it names that the app has not, KeyError for a value it does not
     declare, TypeError for one of the wrong shape."""
     # Imported here, not above: the orchestrator reads the settings.
-    from otaku.backend.story.agents import AgentOrchestrator
+    from otaku.backend.story.agents.orchestrator import AgentOrchestrator
 
     found = get_setting(app, story_id, name)
-    checked = found.checked(app, values or {})
-    app._store.stories.set_setting(story_id, found.to_db(enabled=enabled, values=checked))
+    validated = found.validate(app, values or {})
+    app._store.stories.set_setting(story_id, found.to_db(enabled=enabled, values=validated))
+    found.on_save(app, validated)
     AgentOrchestrator(app).on_request_changed(f"the {name} setting changed", story_id=story_id)
     return get_setting(app, story_id, name).standing()

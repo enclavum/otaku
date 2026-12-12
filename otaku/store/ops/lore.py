@@ -242,7 +242,8 @@ class CharacterOps:
     # ---------- getters and setters ----------
 
     def delete(self, character_id: int) -> None:
-        """Remove a cast row, its journals CASCADING away with it. The
+        """Remove a cast row, its journals and portraits CASCADING away
+        with it — a portrait's file at the next sweep. The
         rows it spoke lose the name with the link: a deleted character
         spoke nothing, and a label kept would bring them back through an
         export and its import."""
@@ -346,7 +347,8 @@ class CharacterOps:
 
     def merge(self, story_id: int, source_id: int, target_id: int) -> None:
         """Fold a duplicate into the real one: every reference — message
-        speakers, journal rows — moves to the target, the source's name and
+        speakers, journal rows, portraits — moves to the target (its
+        selected portrait staying the one selected, where it has one), the source's name and
         aliases join the target's aliases, and the source row is deleted.
         Where both wrote a journal row for the same scene, the target's row
         wins and the source's is dropped. The merged memory is a new
@@ -407,6 +409,22 @@ class CharacterOps:
             conn.execute(
                 "UPDATE journals SET history = NULL, updated_at = ? WHERE character_id = ?",
                 (now, target_id),
+            )
+            # The source's portraits become the target's. A character shows
+            # one portrait, so where the target already shows one, the
+            # source's stops being shown before it moves.
+            target_portrait = conn.execute(
+                "SELECT id FROM illustrations WHERE character_id = ? AND selected = 1",
+                (target_id,),
+            ).fetchone()
+            if target_portrait is not None:
+                conn.execute(
+                    "UPDATE illustrations SET selected = 0, updated_at = ? WHERE character_id = ? AND selected = 1",
+                    (now, source_id),
+                )
+            conn.execute(
+                "UPDATE illustrations SET character_id = ?, updated_at = ? WHERE character_id = ?",
+                (target_id, now, source_id),
             )
             conn.execute(
                 "DELETE FROM characters WHERE id = ?",

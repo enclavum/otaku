@@ -491,10 +491,54 @@
    "injection_label": null,
    "prompt_name": null,
    "values": []
+  },
+  {
+   "name": "illustrator",
+   "label": "Illustrator agent",
+   "tool": null,
+   "enabled": true,
+   "injection_label": null,
+   "prompt_name": null,
+   "values": [
+    {
+     "name": "prompt_model",
+     "label": "Model",
+     "value": "",
+     "choices": []
+    },
+    {
+     "name": "drawing_model",
+     "label": "Drawing model",
+     "value": "",
+     "choices": []
+    },
+    {
+     "name": "aspect",
+     "label": "Shape",
+     "value": "landscape",
+     "choices": [
+      "square",
+      "portrait",
+      "landscape"
+     ]
+    },
+    {
+     "name": "prompt_addon",
+     "label": "Prompt add-on",
+     "value": "",
+     "choices": []
+    },
+    {
+     "name": "negative_prompt",
+     "label": "Negative prompt",
+     "value": "",
+     "choices": []
+    }
+   ]
   }
  ],
  "app": {
-  "version": "0.11.0",
+  "version": "0.12.0",
   "launch_facts": {
    "notices": [],
    "hint": "Sample stories were imported so you can look around — type to play on, /stories switches between them, or see every command with /help · /model chooses a model · /new starts your own play.",
@@ -563,6 +607,10 @@
    {
     "token": "/roll",
     "args": "DICE [PROMPT]"
+   },
+   {
+    "token": "/draw",
+    "args": "PROMPT"
    }
   ],
   "inliners": [
@@ -591,6 +639,11 @@
     "id": "llamacpp",
     "label": "llama.cpp",
     "locality": "local",
+    "kinds": [
+     "completion",
+     "decision",
+     "dictation"
+    ],
     "configured": true,
     "url": "http://127.0.0.1:9/v1",
     "asked": true,
@@ -604,6 +657,10 @@
     "id": "koboldcpp",
     "label": "KoboldCpp",
     "locality": "local",
+    "kinds": [
+     "completion",
+     "dictation"
+    ],
     "configured": true,
     "url": "http://127.0.0.1:9/v1",
     "asked": true,
@@ -617,6 +674,11 @@
     "id": "ollama",
     "label": "Ollama",
     "locality": "local",
+    "kinds": [
+     "completion",
+     "decision",
+     "dictation"
+    ],
     "configured": true,
     "url": "http://localhost:11434/v1",
     "asked": true,
@@ -684,6 +746,11 @@
     "id": "omlx",
     "label": "oMLX",
     "locality": "local",
+    "kinds": [
+     "completion",
+     "decision",
+     "dictation"
+    ],
     "configured": true,
     "url": "http://127.0.0.1:9/v1",
     "asked": true,
@@ -697,6 +764,10 @@
     "id": "lmstudio",
     "label": "LM Studio",
     "locality": "local",
+    "kinds": [
+     "completion",
+     "dictation"
+    ],
     "configured": true,
     "url": "http://127.0.0.1:9/v1",
     "asked": true,
@@ -707,9 +778,46 @@
     "models": []
    },
    {
+    "id": "comfyui",
+    "label": "ComfyUI",
+    "locality": "local",
+    "kinds": [
+     "drawing"
+    ],
+    "configured": true,
+    "url": "http://127.0.0.1:9",
+    "asked": true,
+    "answered": false,
+    "failure": "Could not reach comfyui.",
+    "key_source": null,
+    "capabilities": null,
+    "models": []
+   },
+   {
+    "id": "sdwebui",
+    "label": "SD WebUI",
+    "locality": "local",
+    "kinds": [
+     "drawing"
+    ],
+    "configured": true,
+    "url": "http://127.0.0.1:9",
+    "asked": true,
+    "answered": false,
+    "failure": "Could not reach sdwebui.",
+    "key_source": null,
+    "capabilities": null,
+    "models": []
+   },
+   {
     "id": "generic",
     "label": "Generic OpenAI provider",
     "locality": "unknown",
+    "kinds": [
+     "completion",
+     "dictation",
+     "drawing"
+    ],
     "configured": false,
     "url": "",
     "asked": false,
@@ -723,6 +831,12 @@
     "id": "openrouter",
     "label": "OpenRouter",
     "locality": "remote",
+    "kinds": [
+     "completion",
+     "decision",
+     "dictation",
+     "drawing"
+    ],
     "configured": false,
     "url": "https://openrouter.ai/api/v1",
     "asked": false,
@@ -736,6 +850,11 @@
     "id": "nanogpt",
     "label": "NanoGPT",
     "locality": "remote",
+    "kinds": [
+     "completion",
+     "decision",
+     "dictation"
+    ],
     "configured": false,
     "url": "https://nano-gpt.com/api/v1",
     "asked": false,
@@ -1017,8 +1136,8 @@
    "first_message": "I follow the post road down into the Meade valley, checking the hills against my survey as I go.",
    "model": "",
    "updated_at": "2026-01-01T00:00:00+00:00",
-   "message_count": 18,
-   "word_count": 1026
+   "message_count": 21,
+   "word_count": 1007
   }
  ],
  "tool_prompts": {

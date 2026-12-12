@@ -15,23 +15,26 @@ from typing import Any, ClassVar
 from urllib.parse import urlsplit
 
 from otaku.formatting import Money
-from otaku.providers.http import ASK_TIMEOUT, Http, positive_int
-from otaku.providers.openai import frames, reasoning
-from otaku.providers.openai.auth import OpenAIAuth
+from otaku.providers.base.auth import ProviderAuth
+from otaku.providers.base.client import Bounds
+from otaku.providers.base.models import Locality, ModelCapabilities, ModelInfo
+from otaku.providers.openai import frames
 from otaku.providers.openai.client import OpenAIClient
 from otaku.providers.openai.completion import (
+    EFFORT_KNOB,
     PROTOCOL_PARAMS,
     SAMPLER_PARAMS,
-    Bounds,
     OpenAICompletion,
+    from_wire,
 )
 from otaku.providers.openai.dictation import OpenAIDictation
-from otaku.providers.openai.models import Locality, ModelCapabilities, ModelInfo, OpenAIModels
+from otaku.providers.openai.models import OpenAIModels
 from otaku.providers.systemone.decision import SystemOneDecision
+from otaku.providers.transport.http import ASK_TIMEOUT, Http, positive_int
 from otaku.settings.providers import ProviderConfig
 
 
-class NanoGptAuth(OpenAIAuth):
+class NanoGptAuth(ProviderAuth):
     def verify_key(self, http: Http) -> None:
         # The account endpoint answers a bad key with 401; nothing else
         # is read of it here.
@@ -62,7 +65,7 @@ class NanoGptModels(OpenAIModels):
         elif not reasons:
             levels, switch = frozenset(), False
         else:
-            levels = reasoning.from_wire(listed.get("reasoning_efforts") or [])
+            levels = from_wire(listed.get("reasoning_efforts") or [])
             switch = not levels
         return replace(
             model,
@@ -96,7 +99,7 @@ class NanoGptCompletion(OpenAICompletion):
     can_mark_cache = True
     # The effort is accepted on the raw wire too, and never derails a
     # completion; what a model does with it there is the model's own.
-    text_reasoning_knobs: ClassVar[frozenset[str]] = frozenset({reasoning.EFFORT_KNOB})
+    text_reasoning_knobs: ClassVar[frozenset[str]] = frozenset({EFFORT_KNOB})
 
     def _read_usage(self, event: dict[str, Any]) -> frames.Usage | None:
         # The text wire reports no `usage`; its counts ride the pricing block.
@@ -118,10 +121,6 @@ class NanoGptDictation(OpenAIDictation):
     formats = frozenset({"wav", "mp3", "ogg", "m4a", "aac"})
 
 
-class NanoGptDecision(SystemOneDecision):
-    can_decide = True
-
-
 class NanoGptClient(OpenAIClient):
     id = "nanogpt"
     label = "NanoGPT"
@@ -131,7 +130,7 @@ class NanoGptClient(OpenAIClient):
     models_class = NanoGptModels
     completion_class = NanoGptCompletion
     dictation_class = NanoGptDictation
-    decision_class = NanoGptDecision
+    decision_class = SystemOneDecision
 
     @classmethod
     def autoconfigure(cls) -> ProviderConfig:

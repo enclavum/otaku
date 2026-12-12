@@ -13,11 +13,10 @@ import math
 import time
 from collections.abc import Mapping
 from dataclasses import dataclass, field
-from typing import ClassVar
 
 from otaku.providers.errors import ProviderError
-from otaku.providers.http import DECISION_TIMEOUT, Http
-from otaku.providers.openai.completion import RequestSink, Stats
+from otaku.providers.logging import RequestSink, Stats
+from otaku.providers.transport.http import DECISION_TIMEOUT, Http
 from otaku.settings.providers import ProviderConfig
 
 # The two options of a yes/no question, as its answer names them.
@@ -68,12 +67,6 @@ class Decisions:
 
 
 class SystemOneDecision:
-    # ---------- class knowledge: what is true of the engine ----------
-
-    # Whether the engine serves the System One endpoint; the base — the
-    # generic provider — does not.
-    can_decide: ClassVar[bool] = False
-
     def __init__(
         self, config: ProviderConfig, http: Http, *, request_sink: RequestSink | None = None
     ) -> None:
@@ -93,12 +86,9 @@ class SystemOneDecision:
         """Every one of `questions`, by name, answered about `state` — a
         text, or anything JSON spells — by `model`, in one request,
         filed with the request sink as a completion's is. Raises the
-        error family: an engine that serves no decision models, a
-        refusal (a state too long for the model is one), an answer
-        that lacks a question's."""
+        error family: a refusal (a state too long for the model is one),
+        an answer that lacks a question's."""
         name = self._config.name
-        if not self.can_decide:
-            raise ProviderError(f"{name} serves no decision models.")
         if not questions:
             raise ValueError("a decision request needs a question")
         body: dict[str, object] = {
@@ -137,7 +127,7 @@ class SystemOneDecision:
         finally:
             stats.total_seconds = time.monotonic() - start
             if self._request_sink is not None and request_id:
-                self._request_sink.record_answer(
+                self._request_sink.record_response(
                     name,
                     purpose,
                     request_id,

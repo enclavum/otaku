@@ -32,8 +32,28 @@ The directions (`/you`, `/me`, `/ooc`, `/cue`, `/roll`) are sugar for
 the player, never an obligation: a design works with none of them
 typed, the plain-text path exists and is the primary one, and a
 direction may only short-circuit a question it happens to answer.
-`/chapter` is the one direction that is not sugar: it is the only way
-to open a chapter, and it asks for no answer.
+`/chapter` and `/draw` are the two directions that are not sugar, and
+neither asks for an answer: `/chapter` is the only way to open a
+chapter; `/draw PROMPT` is a row of its own kind (`draw`) that no model
+reads — the context, the agents' reads, the word count and an export
+all leave it out — its picture drawn from PROMPT with the story's
+addition and attached to it, refused before it is recorded where the
+story cannot be illustrated, and a regenerate at it refused. Both
+frontends type it, and the page's picture button sends one of the words
+in its box (never the one text's own end, the story itself); the page
+shows its picture under it, the terminal the line alone.
+
+THE GUIDE is a paragraph of a reply that is `[[guide]]` and nothing else:
+each frontend draws its own guide in its place — where its models, its
+stories and its help are — in its medium's words, never the backend's,
+which passes the marker on as typed, to the wire and the model too. The
+page's is `js/play/guide.js`, its links opening their windows
+(`data-command`, a Models tab by `data-place` — `commands.PLACED` — and
+the page's own screens no command names in `commands.LINKED`, never a
+row of `SCREENS`, which holds the terminal's commands alone); the
+terminal's is `tty/guide.py`, its keys read off `commands.SHORTCUTS`.
+Change where the marker is read, change both. The book leaves it out:
+it is no part of the story.
 
 ## The commands
 

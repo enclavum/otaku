@@ -7,47 +7,8 @@ network or knows an engine.
 import base64
 import re
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
-from typing import Protocol
 
-
-class WireImage(Protocol):
-    """What a chat request needs of a picture on a message: its bytes
-    and their media type. `Image` is the concrete one; the assembler's
-    own picture satisfies it structurally, the way its wire turn
-    satisfies `WireMessage`."""
-
-    @property
-    def data(self) -> bytes: ...
-    @property
-    def media_type(self) -> str: ...
-
-
-class WireMessage(Protocol):
-    """What a chat request needs of a message: a role, its wire text,
-    the pictures riding on it (none, for most), and whether it is
-    `volatile` — reads differently from one request to the next, so
-    no prompt-cache mark may sit on it or after it. `context`'s
-    `WireTurn` satisfies it structurally."""
-
-    @property
-    def role(self) -> str: ...
-    @property
-    def body(self) -> str: ...
-    @property
-    def images(self) -> Sequence[WireImage]: ...
-    @property
-    def volatile(self) -> bool: ...
-
-
-@dataclass(frozen=True)
-class Image:
-    """A picture for a vision model, as bytes and their media type
-    ("image/png", "image/jpeg"). Always sent inline as base64: the
-    local engines take nothing else, and one form serves all."""
-
-    data: bytes
-    media_type: str
+from otaku.providers.base.completion import WireImage, WireMessage
 
 
 def chat_completion_body(

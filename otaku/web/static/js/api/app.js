@@ -47,19 +47,23 @@ export const settings = {
 /* The providers, as the picker lists them: a slice at a time — `scope` ""
    every provider, "local" all but the hosted catalogs, "cloud" the
    catalogs and the generic provider, a provider's name that one alone (a
-   Test connection), and `probe: false` asking nobody — and a provider's
-   own section, its url and key saved or forgotten. */
+   Test connection), and `probe: false` asking nobody — a provider's own
+   section, its url and key saved or forgotten, and a drawing model, as
+   its provider's drawing half describes it (`drawingModels`). */
 export const providers = {
   list: ({ scope = "", probe = true } = {}) =>
     get(`/api/providers${query({ scope, probe: probe ? "" : "false" })}`),
   get: (provider) => get(`/api/providers/${segment(provider)}`),
   update: (provider, fields) => patch(`/api/providers/${segment(provider)}`, fields),
+  drawingModels: {
+    get: (provider, name) => get(`/api/providers/${segment(provider)}/drawing-models/${segment(name)}`),
+  },
 };
 
 // ---------- models ----------
 
 /* A provider's models: the models it serves, one loaded or unloaded
-   (`loaded`), and a model's own settings — its thinking level and its
+   (`loaded`), a model's own settings — its thinking level and its
    parameters, a parameter's null unsetting it. */
 const model = (provider, name) => `/api/providers/${segment(provider)}/models/${segment(name)}`;
 
@@ -103,7 +107,7 @@ export const history = {
 
 /* The stored pictures, a message's and a card's alike: where each is
    served, and its thumbnail, by the name its row carries — an address, not
-   a request: an `img` asks for it, and the answer is immutable. */
+   a request: an `img` asks for it. */
 export const pictures = {
   url: (name) => `/api/pictures/${segment(name)}`,
   thumbnail: { url: (name) => `/api/pictures/${segment(name)}/thumbnail` },

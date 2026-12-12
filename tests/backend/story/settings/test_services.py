@@ -21,7 +21,9 @@ for the one that wrote the reply), the sections switched on and the
 author's items for its two trackers, parted by commas or lines
 (`config`); and it injects the state it tracked at most three replies
 back, as much of it as rides the request, the author's edits laid on
-(`injection`). A story's settings
+(`injection`). The illustrator's shape, which a message's first picture
+is drawn in, is wide until the story says otherwise, and a word off the
+list reads as wide. A story's settings
 as they stand (`StorySettings`) say whose calls a reader is shown
 (`shown_tools`), which tools' calls go on the wire (`tool_set`), what
 the switched-on ones send (`injections`) and what the supervisor reads.
@@ -48,6 +50,7 @@ from otaku.backend.story.settings.services import (
     StorySetting,
     StorySettingEmulateTextCompletion,
     StorySettingExtractor,
+    StorySettingIllustrator,
     StorySettingLayout,
     StorySettingNotes,
     StorySettingQuestions,
@@ -63,7 +66,8 @@ from otaku.backend.story.settings.services import (
 )
 from otaku.context.injections import Injection, InjectionPosition
 from otaku.prompts import Prompts
-from otaku.providers.openai.templates import PLAIN, TEXT_TEMPLATES, TextTemplate
+from otaku.providers import DrawingAspect
+from otaku.providers.base.templates import PLAIN, TEXT_TEMPLATES, TextTemplate
 from otaku.settings.state import ModelRef
 from otaku.store.story import StorySettingDB
 
@@ -411,6 +415,24 @@ class TestSupervisorSetting:
         assert [(flag.name, flag.label) for flag in flags.choices] == [
             (section, section_title(section)) for section in sections()
         ]
+
+
+class TestIllustratorSetting:
+    def test_a_story_that_stored_nothing_draws_wide(self) -> None:
+        assert StorySettingIllustrator(None).aspect is DrawingAspect.LANDSCAPE
+
+    def test_its_shape_is_the_one_stored(self) -> None:
+        for aspect in DrawingAspect:
+            stored = db("illustrator", enabled=True, aspect=aspect.value)
+            assert StorySettingIllustrator(stored).aspect is aspect
+
+    def test_a_word_off_the_list_reads_as_wide(self) -> None:
+        stored = db("illustrator", enabled=True, aspect="round")
+        assert StorySettingIllustrator(stored).aspect is DrawingAspect.LANDSCAPE
+
+    def test_a_shape_written_is_stored_as_its_word(self) -> None:
+        row = StorySettingIllustrator(None).to_db(values={"aspect": DrawingAspect.PORTRAIT})
+        assert row.values == {"aspect": "portrait"}
 
 
 class TestSupervisorInjection:

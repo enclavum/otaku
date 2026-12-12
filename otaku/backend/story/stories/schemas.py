@@ -46,13 +46,18 @@ class Story(Schema):
     typed now would join its newest row ("inline" or "paragraph"; None
     while nothing is played — the story to be begun), on the model in
     use the wire its next request goes over and whether a picture may
-    ride it, whether what is typed in it leaves this machine — a role's
-    model or its supervisor's own on a hosted catalog (`is_on_cloud`) —
-    the question the story stands on (None for none: the next
-    line played answers it), the tools whose calls a reader is shown,
-    those a frontend that can fold draws by their label alone, and
-    whether a revert would put something back now (`can_revert`: an
-    undo or a regenerate since anything else moved its head)."""
+    ride it, whether its illustrator can draw at all — on, its engine
+    able to draw (`can_draw`, all a /draw line asks) — and picture its
+    newest message now — a reply, a model in use to write what to draw
+    besides (`can_illustrate`) — and why not ("" where it can), whether
+    what is typed in it leaves
+    this machine — a role's model or its supervisor's own on a hosted
+    catalog (`is_on_cloud`) — the question the story stands on (None for
+    none: the next line played answers it), the tools whose calls a
+    reader is shown, those a frontend that can fold draws by their label
+    alone, and whether a revert would put something back now
+    (`can_revert`: an undo or a regenerate since anything else moved its
+    head)."""
 
     id: int
     title: str
@@ -67,6 +72,9 @@ class Story(Schema):
     next_join: JoinType | None
     completion_type: CompletionType
     can_attach: bool
+    can_draw: bool
+    can_illustrate: bool
+    illustrate_issue: str
     is_on_cloud: bool
     question: Question | None
     shown_tools: frozenset[str]

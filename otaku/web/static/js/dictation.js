@@ -17,7 +17,7 @@
 import { api } from "./api/index.js";
 import { focusComposer, holdSend, insertDictated } from "./composer.js";
 import { guard } from "./kit/browser.js";
-import { $, encodeFile } from "./kit/dom.js";
+import { $, encodeFile, setShut } from "./kit/dom.js";
 import { canRecord, record } from "./kit/microphone.js";
 import { complain } from "./kit/status.js";
 
@@ -32,7 +32,7 @@ const _FALL = 0.035;
 // every verb but the microphone, the staged pictures, the prefix menu and
 // its hint.
 const _SHUT_WHILE_LISTENING =
-  "#otk-msg, .otk-composer__verbs > button:not([data-dictate]), .otk-attach, .otk-prefixes, [data-prefixes]";
+  "#otk-msg, .otk-composer__verbs > button:not([data-dictate]), [data-illustrate], .otk-attach, .otk-prefixes, [data-prefixes]";
 
 /* The words this medium says itself: why the browser gave no microphone —
    faults the backend never sees. */
@@ -197,7 +197,7 @@ function show(dictating) {
     button.classList.toggle("is-recording", listening);
   }
   if (listening) boxFocused = document.activeElement === $("#otk-msg");
-  for (const part of footer.querySelectorAll(_SHUT_WHILE_LISTENING)) part.inert = listening;
+  for (const part of footer.querySelectorAll(_SHUT_WHILE_LISTENING)) setShut(part, "dictation", listening);
   if (!listening && boxFocused) {
     boxFocused = false;
     focusComposer();

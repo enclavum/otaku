@@ -64,13 +64,14 @@ const ROUTES = {
   "PATCH /api/integrations/web-search": (p, q, b) => changed(store.updateWebSearch(need(b, "api_key"))),
   "POST /api/integrations/support-requests": (p, q, b) => changed(store.supportRequest(need(b, "body"))),
   // providers and models
-  "GET /api/providers": (p, q) => store.providers(q.get("scope") ?? ""),
+  "GET /api/providers": (p, q) => store.providers(q.get("scope") ?? "", q.get("probe") !== "false"),
   "GET /api/providers/{provider}": (p) => store.provider(p.provider),
   "PATCH /api/providers/{provider}": (p) => changed(store.updateProvider(p.provider)),
   "GET /api/providers/{provider}/models": (p) => items(store.models(p.provider)),
   "PATCH /api/providers/{provider}/models/{model}": (p, q, b) =>
     changed(store.updateModel(p.provider, p.model, flag(b, "loaded"))),
   "GET /api/providers/{provider}/models/{model}/settings": (p) => store.modelSettings(p.provider, p.model),
+  "GET /api/providers/{provider}/drawing-models/{model}": (p) => store.drawingModel(p.provider),
   "PATCH /api/providers/{provider}/models/{model}/settings": (p, q, b) =>
     changed(store.updateModelSettings(p.provider, p.model, modelFields(b))),
   // reports
@@ -149,14 +150,27 @@ const ROUTES = {
     changed(store.updateState(num(p.story), num(p.message), null)),
   "POST /api/stories/{story}/review": (p, q, b) => {
     const story = num(p.story);
-    if (b.mode != null && b.mode !== "full" && b.mode !== "tail") {
-      throw new Fault(400, `ValueError: '${b.mode}' is not a valid SupervisorMode`);
+    if (b.mode != null && b.mode !== "full" && b.mode !== "short") {
+      throw new Fault(400, `ValueError: '${b.mode}' is not a valid AgentContextMode`);
     }
     return accepted(store.startReview(story, integer(b, "message_id")), `/api/stories/${story}/review`);
   },
   "GET /api/stories/{story}/review": (p) => store.review(num(p.story)),
   "DELETE /api/stories/{story}/review": (p) => changed(store.stopReview(num(p.story))),
   "GET /api/state-schema": () => store.stateSchema(),
+  // illustrations
+  "POST /api/stories/{story}/illustrator": (p, q, b) => store.startIllustrator(num(p.story), integer(b, "message_id")),
+  "GET /api/stories/{story}/illustrator": (p) => store.illustrator(num(p.story)),
+  "DELETE /api/stories/{story}/illustrator": (p) => changed(store.stopIllustrator(num(p.story))),
+  "POST /api/stories/{story}/illustrator/retries": (p) => store.retryIllustrator(num(p.story)),
+  "GET /api/stories/{story}/illustrator/preview": (p) => store.illustrator(num(p.story)),
+  "GET /api/stories/{story}/illustrations/{illustration}": (p) => store.illustration(num(p.story)),
+  "PATCH /api/stories/{story}/illustrations/{illustration}": (p, q, b) => {
+    flag(b, "selected");
+    return store.illustration(num(p.story));
+  },
+  "DELETE /api/stories/{story}/illustrations/{illustration}": (p) => store.illustration(num(p.story)),
+  "POST /api/stories/{story}/illustrations/{illustration}/redraws": (p) => store.illustration(num(p.story)),
   "GET /api/stories/{story}/context": (p) => store.context(num(p.story)),
   "GET /api/stories/{story}/context/fill": (p) => store.fill(num(p.story)),
   "POST /api/stories/{story}/cards": (p, q, b, ask) => card(num(p.story), q, b, ask),
@@ -208,6 +222,11 @@ const ROUTES = {
   "DELETE /api/cards/{card}/pictures/{name}": (p) => changed(store.removeCardPicture(num(p.card), p.name)),
   "POST /api/cards/{card}/generation": (p) => changed(store.generateCard(num(p.card))),
   "DELETE /api/cards/{card}/generation": (p) => changed(store.cancelGeneration(num(p.card))),
+  "POST /api/cards/{card}/portrait": (p, q, b) => {
+    need(b, "drawing_preset");
+    return changed(store.drawPortrait(num(p.card)));
+  },
+  "DELETE /api/cards/{card}/portrait": (p) => changed(store.cancelPortrait(num(p.card))),
   "GET /api/cards/{card}/export": (p) => store.exportCard(num(p.card)),
   "POST /api/cards/{card}/merges": (p, q, b) => changed(store.mergeCard(num(p.card), integer(b, "into"))),
   // a stored picture: a sample message's or a sample card's, shipped with
@@ -225,7 +244,7 @@ const STREAMS = {
 
 // The path parameters that are row ids, as `web.server._NUMERIC` declares
 // them. Every other parameter is a name and may be anything.
-const _NUMERIC = ["story", "message", "scene", "character", "journal", "card"];
+const _NUMERIC = ["story", "message", "scene", "character", "journal", "card", "illustration"];
 
 /* The templates, compiled once — longest first, as the server sorts them,
    so a literal segment is never eaten by a parameter. A row id matches
@@ -950,6 +969,11 @@ const _STYLE = (() => {
   return found;
 })();
 const _REAL_BACKGROUND = _STYLE && Object.getOwnPropertyDescriptor(_STYLE, "backgroundImage");
+const backgroundOf = (value) =>
+  String(value).replace(
+    /url\((["']?)([^"')]+)\1\)/g,
+    (_, quote, address) => `url(${quote}${fixtureAddress(address)}${quote})`,
+  );
 if (_REAL_BACKGROUND?.set) {
   Object.defineProperty(_STYLE, "backgroundImage", {
     configurable: true,
@@ -957,13 +981,20 @@ if (_REAL_BACKGROUND?.set) {
       return _REAL_BACKGROUND.get.call(this);
     },
     set(value) {
-      const rewritten = String(value).replace(
-        /url\((["']?)([^"')]+)\1\)/g,
-        (_, quote, address) => `url(${quote}${fixtureAddress(address)}${quote})`,
-      );
-      _REAL_BACKGROUND.set.call(this, rewritten);
+      _REAL_BACKGROUND.set.call(this, backgroundOf(value));
     },
   });
+} else {
+  /* An engine whose style properties are no accessors to hook (Chrome's
+     now): the same rewrite, made as each style attribute changes — an
+     address already the fixture's is left as it is. */
+  new MutationObserver((changes) => {
+    for (const { target } of changes) {
+      const background = target.style?.backgroundImage ?? "";
+      if (!background.includes("/api/pictures/")) continue;
+      target.style.backgroundImage = backgroundOf(background);
+    }
+  }).observe(document.documentElement, { attributes: true, attributeFilter: ["style"], subtree: true });
 }
 
 // ---------- the patch ----------

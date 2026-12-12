@@ -157,6 +157,23 @@ def _cancel_generation(api: Api, ask: Ask) -> Any:
     return changed(api.cards.generation.delete(ask.id("card")))
 
 
+@unqueued
+def _draw_portrait(api: Api, ask: Ask) -> Any:
+    """A portrait drawn for the card from its text with the body's
+    `drawing_model`. Off the app's thread: a model and an engine asked for
+    a minute hold nothing else up."""
+    return changed(
+        api.cards.portrait.create(ask.id("card"), drawing_model=ask.need("drawing_model"))
+    )
+
+
+@unqueued
+def _cancel_portrait(api: Api, ask: Ask) -> Any:
+    """The card's portrait given up. Off the app's thread, so a reply
+    holding it never holds the cancel."""
+    return changed(api.cards.portrait.delete(ask.id("card")))
+
+
 # ---------- the rows ----------
 
 
@@ -178,6 +195,8 @@ ROUTES: dict[tuple[str, str], Route] = {
     ),
     ("POST", "/api/cards/{card}/generation"): _generate,
     ("DELETE", "/api/cards/{card}/generation"): _cancel_generation,
+    ("POST", "/api/cards/{card}/portrait"): _draw_portrait,
+    ("DELETE", "/api/cards/{card}/portrait"): _cancel_portrait,
     # the file as JSON, its bytes base64, for the page to save
     ("GET", "/api/cards/{card}/export"): lambda api, ask: plain(
         api.cards.export.get(ask.id("card"), format=ask.query.get("format", ""))

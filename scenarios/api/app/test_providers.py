@@ -14,6 +14,10 @@ model ask reading Ollama's card. Dictation: which models each provider
 files for it, and a recording sent up as a form and its text read back.
 Decisions: which models each provider files as decision models, and
 typed questions sent up and a probability for every option read back.
+Drawing: which models each provider files as drawing models — a
+catalog's drawing list beside its others, every model of a generic
+server that answers the images call — and the kinds each provider can
+serve, said by the panel.
 The counts, the loads, the keys, the
 probe, the balance, and the error family, each with its sentence — and
 the provider panel: a section's url and key saved where they live, the
@@ -27,6 +31,7 @@ import tomllib
 from collections.abc import Iterator
 from dataclasses import dataclass, field, replace
 from pathlib import Path
+from typing import Any
 
 import pytest
 from prompt_toolkit.application import create_app_session
@@ -38,6 +43,7 @@ from otaku.backend.api import Api, Refused
 from otaku.encryption import unseal
 from otaku.providers import (
     ALL_CLIENTS,
+    ALL_EFFORT_LEVELS,
     Chunk,
     DecisionQuestion,
     DecisionQuestionType,
@@ -70,7 +76,6 @@ from otaku.providers.clients.ollama import OllamaClient
 from otaku.providers.clients.omlx import OmlxClient
 from otaku.providers.clients.openrouter import OpenRouterClient
 from otaku.providers.openai.completion import PROTOCOL_PARAMS, SAMPLER_PARAMS
-from otaku.providers.openai.reasoning import ALL_EFFORT_LEVELS
 from otaku.terminal.screens import models as screen_models
 from otaku.terminal.tty import clipboard
 from otaku.web import cert
@@ -460,6 +465,36 @@ class TestCloudProviders:
         finally:
             app.close()
 
+    def test_the_picker_opens_on_the_models_last_listed_asking_again_behind_them(
+        self, server, tmp_path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        set_config_provider(tmp_path / "state", server, name="openrouter")
+        app = launch(tmp_path / "state", server)
+        opened: list[dict[str, object]] = []
+
+        class Opened:
+            """The picker as `pick` builds it, never run."""
+
+            def __init__(self, api, providers, entries, **kwargs) -> None:
+                opened.append({"rows": {e.full_spec for e in entries}, **kwargs})
+
+            def run(self) -> None:
+                return None
+
+        monkeypatch.setattr(screen_models, "ModelPicker", Opened)
+        try:
+            screen_models.pick(app.api)  # nothing listed yet: nothing to show
+            app.api.providers.list(scope="openrouter")
+            screen_models.pick(app.api)
+            first, second = opened
+            assert "openrouter/test-model" not in first["rows"]
+            assert "openrouter" not in first["connected"]
+            assert "openrouter/test-model" in second["rows"]
+            assert "openrouter" in second["connected"]
+            assert "openrouter" in second["fetch"]  # and asked again
+        finally:
+            app.close()
+
     def test_nanogpt_asks_for_the_detailed_listing(self, tmp_path) -> None:
         server = ModelServer(models=("gpt-alpha",))
         server.contexts["gpt-alpha"] = 64_000
@@ -514,7 +549,7 @@ class TestChatCompletion:
             ("generic", {**EFFORT_NONE, **TEMPLATE_OFF, **BUDGETS_OFF}),
             ("llamacpp", {**TEMPLATE_OFF, "thinking_budget_tokens": 0}),
             ("koboldcpp", {**EFFORT_NONE, **FLAG_OFF, "thinking_budget_tokens": 0}),
-            ("omlx", {**TEMPLATE_OFF, "thinking_budget": 0}),
+            ("omlx", TEMPLATE_OFF),  # no budget for off: mlx-vlm empties the reply at 0
             ("ollama", EFFORT_NONE),
             ("openrouter", EFFORT_NONE),
             ("nanogpt", EFFORT_NONE),
@@ -526,10 +561,12 @@ class TestChatCompletion:
     ) -> None:
         # The table every provider is promised by: the template's flag
         # and word where a local engine forwards them, its own budget
-        # where it holds one, the effort alone on the catalogs, Ollama
+        # where it holds one (but omlx's), the effort alone on the catalogs, Ollama
         # and LM Studio — and the turn plays in every case.
         client = ALL_CLIENTS[kind](_config(server, kind, api_key="k"))
-        _, text, _ = _drain(client.completion.chat("m", [Turn("user", "u")], {}, level="none"))
+        _, text, _ = _drain(
+            client.completion.chat("m", [Turn("user", "u")], {}, thinking_level="none")
+        )
         assert _knobs(_sent(server, "messages")) == expected
         assert text == scripted.CHAT_REPLY
 
@@ -542,7 +579,7 @@ class TestChatCompletion:
         # rides there, beside the flag, for the templates that grade
         # their reasoning.
         client = ALL_CLIENTS[kind](_config(server, kind))
-        _drain(client.completion.chat("m", [Turn("user", "u")], {}, level="high"))
+        _drain(client.completion.chat("m", [Turn("user", "u")], {}, thinking_level="high"))
         body = _sent(server, "messages")
         assert body["chat_template_kwargs"] == {"enable_thinking": True, "reasoning_effort": "high"}
         assert "reasoning_effort" not in body
@@ -553,12 +590,12 @@ class TestChatCompletion:
         # as both budgets too — the off that holds on a template that
         # reads neither — and the server drops what it does not read.
         client = GenericClient(_config(server, "generic"))
-        _drain(client.completion.chat("m", [Turn("user", "u")], {}, level="high"))
+        _drain(client.completion.chat("m", [Turn("user", "u")], {}, thinking_level="high"))
         assert _knobs(_sent(server, "messages")) == {
             "reasoning_effort": "high",
             "chat_template_kwargs": {"enable_thinking": True, "reasoning_effort": "high"},
         }
-        _drain(client.completion.chat("m", [Turn("user", "u")], {}, level="none"))
+        _drain(client.completion.chat("m", [Turn("user", "u")], {}, thinking_level="none"))
         assert _knobs(_sent(server, "messages")) == {
             **EFFORT_NONE,
             **TEMPLATE_OFF,
@@ -587,7 +624,9 @@ class TestChatCompletion:
         server.refusal = "Your prompt to x:thinking exceeds the model's context length"
         client = GenericClient(_config(server, "generic"))
         with pytest.raises(StatusError):
-            _drain(client.completion.chat("x:thinking", [Turn("user", "u")], {}, level="none"))
+            _drain(
+                client.completion.chat("x:thinking", [Turn("user", "u")], {}, thinking_level="none")
+            )
         assert len(server.requests) == 1
 
     def test_a_400_naming_the_knob_retries_once_without_it(self, server: ModelServer) -> None:
@@ -596,20 +635,22 @@ class TestChatCompletion:
         server.refuse = lambda body: 400 if "reasoning_effort" in body else None
         server.refusal = "unknown field: reasoning_effort"
         client = GenericClient(_config(server, "generic"))
-        _, text, _ = _drain(client.completion.chat("m", [Turn("user", "u")], {}, level="high"))
+        _, text, _ = _drain(
+            client.completion.chat("m", [Turn("user", "u")], {}, thinking_level="high")
+        )
         assert text == scripted.CHAT_REPLY
         knobbed, plain = server.requests[-2:]
         assert knobbed["reasoning_effort"] == "high" and "reasoning_effort" not in plain
         server.refusal = "bad request"
         with pytest.raises(StatusError):
-            _drain(client.completion.chat("m", [Turn("user", "u")], {}, level="high"))
+            _drain(client.completion.chat("m", [Turn("user", "u")], {}, thinking_level="high"))
         assert len(server.requests) == 3
 
     def test_a_400_after_words_arrived_is_a_failure_not_a_retry(self, server: ModelServer) -> None:
         # A second take would repeat what is already on someone's screen.
         server.fail_after = 1
         stream = GenericClient(_config(server, "generic")).completion.chat(
-            "m", [Turn("user", "u")], {}, level="high"
+            "m", [Turn("user", "u")], {}, thinking_level="high"
         )
         with pytest.raises(UnreachableError):
             list(stream)
@@ -928,7 +969,7 @@ class TestTextCompletion:
         self, server: ModelServer, kind: str, expected: dict[str, object]
     ) -> None:
         client = ALL_CLIENTS[kind](_config(server, kind, api_key="k"))
-        _drain(client.completion.text("m", "p", {}, level="none"))
+        _drain(client.completion.text("m", "p", {}, thinking_level="none"))
         assert _knobs(_sent(server, "prompt")) == expected
 
 
@@ -983,6 +1024,43 @@ class TestListing:
             client = LlamaCppClient(_config(server, "llamacpp"))
             assert [r.name for r in client.models.list()] == ["qwen.gguf"]
             assert client.models.get("qwen.gguf") is not None
+        finally:
+            server.close()
+
+    def test_the_listing_kept_is_the_last_one_asked_none_before_any(self) -> None:
+        server = ModelServer(models=("b", "a"))
+        try:
+            client = GenericClient(_config(server, "generic"))
+            assert client.models.list_cached() is None
+            client.models.list()
+            server.models = ["c"]
+            kept = client.models.list_cached()
+            assert kept is not None and sorted(m.name for m in kept) == ["a", "b"]
+            server.models = []
+            client.models.list()
+            assert client.models.list_cached() == []  # listed, and it lists nothing
+        finally:
+            server.close()
+
+    def test_asking_nobody_each_provider_shows_its_models_as_last_listed(
+        self, tmp_path: Path
+    ) -> None:
+        server = ModelServer(models=("a", "b"))
+        try:
+            set_config_provider(tmp_path / "state", server, name="openrouter")
+            app = launch(tmp_path / "state", server)
+            try:
+                unlisted = _row(app.api.providers.list(probe=False), "openrouter")
+                assert not unlisted.answered and unlisted.models == ()
+                app.api.providers.list(scope="openrouter")
+                server.models = ["c"]
+                kept = _row(app.api.providers.list(probe=False), "openrouter")
+                assert (kept.asked, kept.answered) == (False, True)
+                assert sorted(m.name for m in kept.models) == ["a", "b"]
+                asked = _row(app.api.providers.list(scope="openrouter"), "openrouter")
+                assert [m.name for m in asked.models] == ["c"]
+            finally:
+                app.close()
         finally:
             server.close()
 
@@ -1828,11 +1906,9 @@ class TestDecisions:
         assert server.requests[-1]["state"] == state
         assert decided.input_tokens is None  # the engine did not say
 
-    def test_an_engine_without_the_endpoint_is_never_asked(self, server: ModelServer) -> None:
+    def test_an_engine_without_the_endpoint_has_no_decision_half(self, server: ModelServer) -> None:
         server.decisions = {"answers": {"asleep": {"type": "noul", "noul": 0.1}}}
-        client = GenericClient(_config(server, "generic"))
-        with pytest.raises(ProviderError):
-            client.decision.decide("judge", "A state.", {"asleep": _QUESTIONS["asleep"]})
+        assert GenericClient(_config(server, "generic")).decision is None
         assert server.posts == []
 
     def test_a_refusal_is_the_error_familys(self, server: ModelServer) -> None:
@@ -1864,6 +1940,52 @@ class TestDecisions:
         assert [json.loads(text) for text in sink.texts] == [server.decisions["answers"]] * 2
 
 
+class TestDrawing:
+    def test_openrouter_files_its_drawing_list_beside_its_other_models(
+        self, server: ModelServer
+    ) -> None:
+        # A model on both lists is both kinds.
+        server.models = ["chat", "both"]
+        server.drawing_models = ["google/nano", "both"]
+        client = ALL_CLIENTS["openrouter"](_config(server, "openrouter", api_key="k"))
+        rows = {r.name: r for r in client.models.list()}
+        assert rows["chat"].kinds == {ModelKind.COMPLETION}
+        assert rows["google/nano"].kinds == {ModelKind.DRAWING}
+        assert rows["both"].kinds == {ModelKind.COMPLETION, ModelKind.DRAWING}
+
+    def test_a_drawing_list_that_does_not_answer_costs_its_rows_alone(
+        self, server: ModelServer
+    ) -> None:
+        server.models = ["chat"]
+        server.drawing_models = None
+        rows = ALL_CLIENTS["openrouter"](_config(server, "openrouter", api_key="k")).models.list()
+        assert [(r.name, r.kinds) for r in rows] == [("chat", {ModelKind.COMPLETION})]
+
+    def test_a_generic_server_that_answers_the_images_call_draws_with_every_model(
+        self, server: ModelServer
+    ) -> None:
+        server.models = ["chat"]
+        server.can_draw = True
+        rows = GenericClient(_config(server, "generic")).models.list()
+        assert [(r.name, r.kinds) for r in rows] == [
+            ("chat", {ModelKind.COMPLETION, ModelKind.DRAWING})
+        ]
+        assert server.requests == []  # the images call asks no model
+
+    def test_one_that_does_not_draws_with_none(self, server: ModelServer) -> None:
+        server.models = ["chat"]
+        rows = GenericClient(_config(server, "generic")).models.list()
+        assert [(r.name, r.kinds) for r in rows] == [("chat", {ModelKind.COMPLETION})]
+
+    def test_the_panel_says_what_each_provider_can_serve(self, app: App) -> None:
+        kinds = {row.id: row.kinds for row in app.api.providers.list(probe=False).providers}
+        writes = {ModelKind.COMPLETION, ModelKind.DICTATION}
+        assert kinds["comfyui"] == kinds["sdwebui"] == {ModelKind.DRAWING}
+        assert kinds["koboldcpp"] == writes
+        assert kinds["generic"] == {*writes, ModelKind.DRAWING}
+        assert kinds["openrouter"] == {*writes, ModelKind.DECISION, ModelKind.DRAWING}
+
+
 class TestTokenCounts:
     def test_llamacpp_counts_the_chat_body_and_a_raw_prompt(self, server: ModelServer) -> None:
         server.token_count = 42
@@ -1880,7 +2002,7 @@ class TestTokenCounts:
         # Counted as the turn would send it: the knobs beside the body,
         # the pictures on their message — what the template renders.
         client.completion.count_chat_tokens(
-            "m", [Turn("user", "u", (Image(b"x", "image/png"),))], level="none"
+            "m", [Turn("user", "u", (Image(b"x", "image/png"),))], thinking_level="none"
         )
         counted = server.requests[-1]
         assert counted["chat_template_kwargs"] == {
@@ -2488,7 +2610,7 @@ class TestFailures:
         client = GenericClient(_config(server, "generic"), error_sink=errors)
         server.refuse = lambda body: 400 if "reasoning_effort" in body else None
         server.refusal = "unknown field: reasoning_effort"
-        _drain(client.completion.chat("m", [Turn("user", "u")], {}, level="low"))
+        _drain(client.completion.chat("m", [Turn("user", "u")], {}, thinking_level="low"))
         counting = LlamaCppClient(ProviderConfig(name="llamacpp", url=DEAD), error_sink=errors)
         assert counting.completion.count_text_tokens("m", "p") is None
         assert errors.filed == []
@@ -2650,14 +2772,22 @@ class TestWindowsAndState:
             server.close()
 
 
+def _row(panel: Any, provider: str) -> Any:
+    """`provider`'s row of a listing."""
+    return next(row for row in panel.providers if row.id == provider)
+
+
 def _panel_walk(app: App, provider: str, attr: str) -> str:
     """The keys that take the panel's cursor from its first field to
     `provider`'s `attr`: Tab into the panel, then Down past every field
     above — two per provider in the panel's order, the cloud catalogs'
-    fixed url excepted (`ModelPicker.fields`)."""
+    fixed url excepted, a provider that only draws having none
+    (`ModelPicker.fields`)."""
+    views = {ModelKind.COMPLETION, ModelKind.DICTATION}
     fields = [
         (p.id, a)
         for p in app.api.providers.list(probe=False).providers
+        if not p.kinds or p.kinds & views
         for a in ("url", "api_key")
         if a != "url" or p.locality is not Locality.REMOTE
     ]
@@ -2690,7 +2820,7 @@ class Sink:
         self.requests.append(body)
         return f"r{len(self.requests)}"
 
-    def record_answer(self, provider: str, purpose: str, request_id: str, **kw: object) -> None:
+    def record_response(self, provider: str, purpose: str, request_id: str, **kw: object) -> None:
         self.statuses.append(str(kw["status"]))
         self.texts.append(str(kw["text"]))
 

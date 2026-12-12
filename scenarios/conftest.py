@@ -1,4 +1,5 @@
-"""Scenario fixtures: the scripted server and an assembled application."""
+"""Scenario fixtures: the scripted server, a scripted ComfyUI, and an
+assembled application."""
 
 from collections.abc import Iterator
 from pathlib import Path
@@ -6,6 +7,7 @@ from pathlib import Path
 import pytest
 
 from otaku.providers import ALL_CLIENTS
+from scenarios.support.drawing import DrawingServer
 from scenarios.support.harness import App, launch
 from scenarios.support.server import ModelServer
 
@@ -31,6 +33,14 @@ def server() -> Iterator[ModelServer]:
     test (shutdown never joins) talks to a dead port instead of leaking
     requests into the next test's recording."""
     fresh = ModelServer()
+    yield fresh
+    fresh.close()
+
+
+@pytest.fixture
+def drawing() -> Iterator[DrawingServer]:
+    """A scripted ComfyUI, fresh per test."""
+    fresh = DrawingServer()
     yield fresh
     fresh.close()
 

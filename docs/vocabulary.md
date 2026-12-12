@@ -24,6 +24,8 @@ updates this file in the same commit.
   story, from its head or one of its messages, into a new story.
 - A story has settings. A setting has a switch and values; a value has a
   name and a label.
+- The guide is a reply's paragraph that is `[[guide]]` alone: each
+  frontend draws its own guide there, in its medium's words.
 
 ## The agents
 
@@ -34,6 +36,9 @@ updates this file in the same commit.
   agents log.
 - A user call comes first: the runner gives way, stopping an agent's job
   on its engine and putting it back.
+- A job the reader asks for — through a direct agent call — is
+  prioritized: it runs before every other due job, whatever its agent's
+  priority; prioritized jobs run in their agents' order.
 - The orchestrator's hooks are called once something has happened — a
   story hook for the story (a turn ended, an undo), an agent hook for a
   job's end; its direct agent calls are a service asking an agent to act
@@ -45,9 +50,16 @@ updates this file in the same commit.
   a pass.
 - The supervisor agent tracks the story's state; one act of tracking is a
   review.
+- The illustrator agent draws the story when the reader asks; one act
+  of it is a prompt job, what to draw, then the drawing made of it.
 - The warm-up agent warms the engine's cache for the story's next
   request; one act of it is a warm-up. It is sent where that request
   differs far back from what the engine last read — what it holds.
+- An agent's story completion asks the model about the story, the
+  agent's prompt after it, the answer held to a schema. It reads the
+  story full — the whole of it, as the play sends it — or short — its
+  last messages, in a request of its own. A review and a prompt job are
+  story completions; a warm-up and a pass are not.
 
 ## The state
 
@@ -67,6 +79,39 @@ updates this file in the same commit.
   make.
 - A state is laid out by the state schema's outline: its sections
   and their keys, by name.
+
+## The illustrations
+
+- An engine draws a picture for a request; what it hands back is a
+  drawing. A provider draws through its client's drawing half, which
+  says what each of its drawing models takes. A drawing model is what a
+  provider draws with — a model, or a ComfyUI workflow — listed by its
+  provider as a model of the drawing kind and named by its spec, the
+  provider and its own name for it (`comfyui/portrait.json`): a
+  story's, else the illustration role's, the one kept for every story
+  that names none; a card portrait's, the portraits role's, else the
+  illustration role's.
+- The illustrator's prompt job returns a structured prompt: the picture
+  in words, its caption, and who is in frame.
+  The drawing made of it is sent as a drawing request: a positive and a
+  negative prompt, a seed, a shape, and the reference pictures sent
+  along.
+- A drawing attached to a story is an illustration. Each is of one
+  subject: a message, a character (its portrait) or a place. It keeps
+  its drawing request as sent, and its prompt response: what the prompt
+  job returned for it.
+- A redraw sends the drawing request again with a new seed, and adds an
+  illustration of the same subject. One of a subject's illustrations is
+  selected: the one it shows.
+- A picture's shape is wide, square or tall. A message's illustrations
+  share one, the shape its first was drawn in; a message with none yet is
+  drawn in the story's shape, its illustrator setting's.
+- The page sets a message's selected illustration after its reply as a
+  plate, as a book sets one; the terminal shows none.
+- A `/draw` line is a picture asked in the reader's own words: a message
+  no model reads, its illustration drawn without a prompt job.
+- Every request an integration sends, and the response to it, goes to
+  the integrations log, beside the models' request log.
 
 ## The context
 

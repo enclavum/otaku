@@ -6,7 +6,7 @@ is laid out by."""
 
 from typing import Any
 
-from otaku.backend.api import Api, SupervisorMode
+from otaku.backend.api import AgentContextMode, Api
 from otaku.web.api.request import Accepted, Ask, Route, changed, plain
 from otaku.web.api.story.stories import tagged
 
@@ -23,11 +23,11 @@ def _update_overrides(api: Api, ask: Ask) -> Any:
 
 def _review(api: Api, ask: Ask) -> Accepted:
     """A review at `message_id`, now: reading the story as `mode` says
-    ("full" or "tail"), else as the story's reviews do — started, and
+    ("full" or "short"), else as the story's reviews do — started, and
     polled where it lives until it is done. A mode of neither is a
     malformed request."""
     story_id = ask.id("story")
-    mode = SupervisorMode(ask.body["mode"]) if ask.body.get("mode") is not None else None
+    mode = AgentContextMode(ask.body["mode"]) if ask.body.get("mode") is not None else None
     started = api.stories.review.create(story_id, message_id=ask.integer("message_id"), mode=mode)
     return Accepted(changed(started), f"/api/stories/{story_id}/review")
 

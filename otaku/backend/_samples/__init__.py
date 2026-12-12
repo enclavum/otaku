@@ -1,8 +1,9 @@
 """The sample stories a first launch lands, shipped in this folder as
 the package's own data: each document, its pictures in `images/`, the
-cards its characters become (`cards.toml`) and its supervisor's states
-(`<name>.json`), seeded through the app's own import, intake and
-library — no pass runs and no model is called. The launch calls `seed` on
+cards its characters become (`cards.toml`), its illustrations
+(`illustrations.toml`) and its supervisor's states (`<name>.json`),
+seeded through the app's own import, intake and library — no pass runs
+and no model is called. The launch calls `seed` on
 a database created from scratch."""
 
 import re
@@ -16,10 +17,9 @@ from otaku.backend.app.core.services import App
 from otaku.backend.app.pictures.services import RawFile, read_picture, save
 from otaku.backend.errors import NotFound, Refused
 from otaku.backend.formats.stories.imports import import_states
-from otaku.backend.story.settings.services import (
-    StorySettingQuestions,
-    StorySettingSupervisor,
-)
+from otaku.backend.story.settings.services import StorySettingSupervisor
+from otaku.providers import DrawingAspect
+from otaku.store.files import FileType
 from otaku.store.pictures import Attachment
 
 # What the launch says once a sample landed (`LaunchFacts.hint`).
@@ -32,16 +32,15 @@ HINT = (
 # folder beside the documents.
 _IMAGES_FOLDER = "images"
 # A sample's pictures ship in `_IMAGES_FOLDER`, named for the message they
-# belong to: `river.17.1.jpg` is the first picture of river.md's
-# 17th message. The document itself carries no picture — the export
+# belong to: `river.15.1.jpg` is the first picture of river.md's
+# 15th message. The document itself carries no picture — the export
 # format never does — so the first launch puts them on the message
 # through the app's own intake, as a reader's attachment would land.
 _SAMPLE_PICTURE = re.compile(r"^(?P<stem>.+)\.(?P<message>\d+)\.(?P<order>\d+)\.[A-Za-z0-9]+$")
-# The river sample ends on a question, and a tool that is off has its
-# calls neither drawn nor sent: it lands with the questions tool on.
-_ASKING_SAMPLE = "river.md"
 # Which of the samples' characters are kept in Characters, beside them.
 _SAMPLE_CARDS = "cards.toml"
+# The pictures the samples' messages show as illustrations, beside them.
+_SAMPLE_ILLUSTRATIONS = "illustrations.toml"
 # A sample's states ship beside it under its name: river.json.
 _STATES_SUFFIX = ".json"
 # The items each sample's supervisor tracks, its states holding them: the
@@ -80,6 +79,7 @@ def seed(app: App) -> list[str]:
             landed.append(imported.story_id)
             notices += _seed_pictures(app, imported.story_id, file)
             notices += _seed_cards(api, imported.story_id, file)
+            notices += _seed_illustrations(app, imported.story_id, file)
             if file.name in _SAMPLE_TRACKERS:
                 world, characters = _SAMPLE_TRACKERS[file.name]
                 api.stories.settings.update(
@@ -88,10 +88,6 @@ def seed(app: App) -> list[str]:
                     values={"world_trackers": world, "character_trackers": characters},
                 )
             notices += _seed_states(app, imported.story_id, file)
-            if file.name == _ASKING_SAMPLE:
-                api.stories.settings.update(
-                    imported.story_id, StorySettingQuestions.name, enabled=True
-                )
     if landed:
         api.settings.update(last_story=landed[0])
     return notices
@@ -120,7 +116,7 @@ def _seed_pictures(app: App, story_id: int, document: Path) -> list[str]:
             notices.append(f"The sample picture {name} could not be added ({e}).")
             continue
         by_message.setdefault(number, []).append(
-            save(app._store.files, picture, story_id, Attachment)
+            save(app._store.files, FileType.STORY, picture, story_id, Attachment)
         )
     for number, attachments in by_message.items():
         app._store.messages.set_attachments(ids[number - 1], attachments)
@@ -158,6 +154,63 @@ def _seed_cards(api: Api, story_id: int, document: Path) -> list[str]:
                 api.cards.pictures.create(card.id, file=RawFile(path.read_bytes(), path.name))
         except (Refused, OSError) as e:
             notices.append(f"The sample card {name} could not be added ({e}).")
+    return notices
+
+
+def _seed_illustrations(app: App, story_id: int, document: Path) -> list[str]:
+    """The sample's illustrations, as the samples' own manifest names them
+    (`_SAMPLE_ILLUSTRATIONS`): each picture shipped in `_IMAGES_FOLDER`
+    taken in as a drawing is, laid on the message it names by its number,
+    with the prompt it was drawn from and its caption — a message's first
+    the one it shows. Best effort per picture: one that cannot be read, or
+    names a message the document lacks, says so — the notices returned —
+    and the rest land."""
+    manifest = document.parent / _SAMPLE_ILLUSTRATIONS
+    try:
+        rows = tomllib.loads(manifest.read_text(encoding="utf-8")).get("illustration", [])
+    except (OSError, tomllib.TOMLDecodeError):
+        return []  # no manifest, no illustrations
+    notices: list[str] = []
+    ids = app._store.stories.get_messages_ids(story_id)
+    shown: dict[int, int] = {}  # each message's first illustration
+    for row in rows:
+        if not isinstance(row, dict) or row.get("story") != document.stem:
+            continue
+        name = str(row.get("picture", ""))
+        try:
+            number = int(row.get("message", 0))
+            if not 1 <= number <= len(ids):
+                raise NotFound(f"{document.name} has no message {number}")
+            path = document.parent / _IMAGES_FOLDER / name
+            picture = save(
+                app._store.files,
+                FileType.DRAWING,
+                read_picture(RawFile(path.read_bytes(), name)),
+                story_id,
+                Attachment,
+            )
+        except (Refused, OSError, ValueError) as e:
+            notices.append(f"The sample illustration {name} could not be added ({e}).")
+            continue
+        prompt = str(row.get("prompt", ""))
+        caption = str(row.get("caption", ""))
+        aspect = DrawingAspect.from_value(row.get("aspect")) or DrawingAspect.LANDSCAPE
+        added = app._store.illustrations.add(
+            story_id,
+            message_id=ids[number - 1],
+            prompt_response={"caption": caption, "prompt": prompt, "characters": []},
+            drawing_request={
+                "positive_prompt": prompt,
+                "negative_prompt": "",
+                "aspect": aspect.value,
+                "seed": 0,
+                "references": [],
+            },
+            picture=picture,
+        )
+        shown.setdefault(number, added)
+    for illustration in shown.values():
+        app._store.illustrations.set_selected(illustration)
     return notices
 
 

@@ -114,7 +114,8 @@ const checks = [
   ["landed in the sample", /The River That Forgot Its Name/],
   ["first continuation streamed", /speaking-tube carries a captain/],
   ["regenerate gave the alt take", /smell of deep stone|deciding about you|honestly wrong/],
-  ["extraction closed a scene", /The Voice in the Culvert/],
+  // one scene closed is named in the report; several are counted
+  ["extraction closed a scene", /The Voice in the Culvert|\d+ scenes closed/],
   ["quitting refused", /This command is disabled in the demo/],
 ];
 let failed = 0;

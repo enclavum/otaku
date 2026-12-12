@@ -150,9 +150,11 @@ def assemble_story(
     """The next request — the one door of the turn, the preview and the
     warm-up. What the caller holds is handed in (a story may not exist
     yet), the injections built; the scenes, the card profiles and the
-    pictures are read from the store.
+    pictures are read from the store. A `/draw` line is never read by a
+    model: it is left out before anything is counted.
     Raises `ContextOverflowError` (case 6) when even the case-5 floor
     cannot fit."""
+    messages = [m for m in messages if m.kind != "draw"]
     scenes: list[Scene] = []
     if story_id is not None and messages:
         scenes = store.scenes.get_current(story_id, [m.id for m in messages])
@@ -232,8 +234,11 @@ def get_join_type(previous: Message | None, next: Message) -> JoinType:
     if any(row.mode is not StoryMode.STORY for row in rows):
         return JoinType.PARAGRAPH
     # A card's line and greeting stand alone in any mode: nobody wrote
-    # them into the text. So does a chapter, a heading over the text.
-    if any(row.kind in ("card", "chapter") or row.provider == CARD_PROVIDER for row in rows):
+    # them into the text. So does a chapter, a heading over the text, and
+    # a /draw line, which is no text of the story's.
+    if any(
+        row.kind in ("card", "chapter", "draw") or row.provider == CARD_PROVIDER for row in rows
+    ):
         return JoinType.PARAGRAPH
     if previous.body.rstrip(" \t").endswith("\n") or next.body.lstrip(" \t").startswith("\n"):
         return JoinType.PARAGRAPH

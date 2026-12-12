@@ -22,22 +22,23 @@ import time
 from dataclasses import replace
 from typing import Any, ClassVar
 
-from otaku.providers.clients import local_engines_host
-from otaku.providers.errors import ProviderError
-from otaku.providers.http import PROBE_TIMEOUT, Cut, Http, positive_int
-from otaku.providers.openai.auth import OpenAIAuth
-from otaku.providers.openai.client import OpenAIClient
-from otaku.providers.openai.completion import Bounds, OpenAICompletion
-from otaku.providers.openai.models import (
+from otaku.providers.base.auth import ProviderAuth
+from otaku.providers.base.client import Bounds
+from otaku.providers.base.models import (
     Listing,
     Locality,
     ModelCapabilities,
     ModelInfo,
     ModelKind,
     ModelState,
-    OpenAIModels,
 )
+from otaku.providers.clients import local_engines_host
+from otaku.providers.errors import ProviderError
+from otaku.providers.openai.client import OpenAIClient
+from otaku.providers.openai.completion import OpenAICompletion
+from otaku.providers.openai.models import OpenAIModels
 from otaku.providers.systemone.decision import SystemOneDecision
+from otaku.providers.transport.http import PROBE_TIMEOUT, Cut, Http, positive_int
 from otaku.settings.providers import ProviderConfig
 
 _UNLOAD_WAIT_SECONDS = 5.0  # an unload is answered before it is done
@@ -49,7 +50,7 @@ class OllamaModels(OpenAIModels):
     # that takes audio takes dictation.
     dictation_models_separated = False
 
-    def __init__(self, config: ProviderConfig, auth: OpenAIAuth, http: Http) -> None:
+    def __init__(self, config: ProviderConfig, auth: ProviderAuth, http: Http) -> None:
         super().__init__(config, auth, http)
         self._remote: set[str] = set()  # served by ollama.com, as of the last listing
         # Whose card has answered, for the weights the listing last saw:
@@ -289,10 +290,6 @@ class OllamaCompletion(OpenAICompletion):
     }
 
 
-class OllamaDecision(SystemOneDecision):
-    can_decide = True
-
-
 class OllamaClient(OpenAIClient):
     id = "ollama"
     label = "Ollama"
@@ -300,7 +297,7 @@ class OllamaClient(OpenAIClient):
     env_key = "OLLAMA_API_KEY"
     models_class = OllamaModels
     completion_class = OllamaCompletion
-    decision_class = OllamaDecision
+    decision_class = SystemOneDecision
 
     @classmethod
     def autoconfigure(cls) -> ProviderConfig:

@@ -31,7 +31,7 @@ class Extractor(Agent):
     def run(self, job: ExtractorJob, context: AgentRunContext) -> ExtractorResult:
         """One pass. A failed one's reason — the last line it showed — is
         the agent's error."""
-        client = context.providers.get(job.provider)
+        client = context.providers.get_openai_client(job.provider)
         if client is None:
             raise ProviderError(f"Unknown provider {job.provider!r}.")
         said = ""

@@ -131,10 +131,7 @@ class Tagged:
 @dataclass(frozen=True)
 class Blob:
     """A read that answers with BYTES rather than JSON — a picture, its
-    thumbnail — and the media type to say. A file never changes once
-    written, so the server lets the browser that asked keep it — that
-    browser alone, as it is behind the sign-in: the one exception beside
-    the fonts to "nothing is cached"."""
+    thumbnail, a drawing's picture so far — and the media type to say."""
 
     data: bytes
     media_type: str

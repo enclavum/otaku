@@ -148,9 +148,13 @@ The lantern shows what the dark would not. On the map, the red line you drew run
 
 "Well?" says the voice from the culvert. "Are you coming?"
 
-```otk-question
-Do you follow the water into the culvert?
-1. I go in, lantern first
-2. I ask the voice its name before I move
-3. I climb out and go back for Tallis
-```
+### 19 · user (chapter) · "((OOC: Chapter \"{body}\" starts here.))"
+/chapter Into a New Adventure
+
+### 20 · user
+How do I proceed now?
+
+### 21 · assistant
+[[guide]]
+
+Let your story begin.

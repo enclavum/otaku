@@ -1,7 +1,8 @@
 """A provider's models and a model's own settings as a frontend reaches
 them: the models a provider serves and the ones it loads
-(`ModelsResource`), and a model's thinking level and parameters, saved
-under its name (`ModelSettingsResource`). The work is the domain's
+(`ModelsResource`), a model's thinking level and parameters, saved
+under its name (`ModelSettingsResource`), and a drawing model, as its
+provider's drawing half describes it (`DrawingModelsResource`). The work is the domain's
 (`app.models.services`)."""
 
 from __future__ import annotations
@@ -11,14 +12,16 @@ from collections.abc import Mapping
 from otaku.backend.app.core.services import App
 from otaku.backend.app.models import services as domain_models
 from otaku.backend.app.models.schemas import (
+    DrawingModel,
     Model,
     ModelSettings,
     ParameterSetting,
     ThinkChoices,
+    as_drawing_model,
     as_model,
 )
 from otaku.backend.app.models.services import parameter_text
-from otaku.backend.base import UNCHANGED, Changed, Resource, Unchanged
+from otaku.backend.base import UNCHANGED, Changed, Resource, Unchanged, any_thread
 from otaku.backend.errors import Invalid
 
 
@@ -50,6 +53,20 @@ class ModelsResource(Resource):
             else domain_models.unload_model(app, provider, model)
         )
         return Changed(as_model(app, domain_models.get_model(app, provider, model)), said)
+
+
+class DrawingModelsResource(Resource):
+    """/providers/{provider}/drawing-models/{model} — a provider's drawing
+    models, each as its drawing half describes it."""
+
+    @any_thread
+    def get(self, provider: str, model: str) -> DrawingModel:
+        """A provider's drawing model, as its drawing half describes it:
+        what it is called, what it takes, and why it cannot draw. Safe from any thread, and slow on
+        purpose: the engine is asked. Raises NotFound for a provider that
+        is not configured or draws nothing, Unavailable for what the
+        engine refuses."""
+        return as_drawing_model(domain_models.get_drawing_model(self._app, provider, model))
 
 
 class ModelSettingsResource(Resource):

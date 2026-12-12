@@ -30,7 +30,7 @@ from typing import Any, Literal
 from prompt_toolkit.formatted_text import StyleAndTextTuples
 
 from otaku.formatting import truncate
-from otaku.terminal.api import NotFound, Refused, StoryState, SupervisorMode
+from otaku.terminal.api import AgentContextMode, NotFound, Refused, StoryState
 from otaku.terminal.screens.base import term_cols
 from otaku.terminal.screens.dossier.base import DossierBase
 
@@ -49,7 +49,7 @@ RULE_WIDTH = 1 + 1 + LEFT_MARGIN
 _TRIGGER_TITLE = "Generate state"
 _TRIGGER_ASK = "Trigger the supervisor to refresh the state."
 _TRIGGER_METHOD = "Method:"
-_TRIGGER_MODES = {SupervisorMode.FULL: "Full", SupervisorMode.TAIL: "Tail"}
+_TRIGGER_MODES = {AgentContextMode.FULL: "Full", AgentContextMode.SHORT: "Short"}
 _TRIGGER_CONTINUOUS = "Regenerate continuously"
 _METHOD_ROW, _CONTINUOUS_ROW, _BUTTONS_ROW = range(3)
 _RADIO, _UNRADIO = "(•)", "( )"
@@ -347,7 +347,7 @@ class _Chosen:
     """What the dialog was last set to, kept while otaku runs: how a
     review reads the story, and whether it goes on to the last reply."""
 
-    mode: SupervisorMode = SupervisorMode.FULL
+    mode: AgentContextMode = AgentContextMode.FULL
     continuous: bool = False
 
 

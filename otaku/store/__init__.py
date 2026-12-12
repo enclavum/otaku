@@ -9,13 +9,14 @@ per table:
     store.stories     stories and their message trees (source)
     store.messages    individual messages (source)
     store.states      the story's state at each message, as the supervisor made it (derivatives)
+    store.illustrations  a story's illustrations — of a message, a character, a place — one selected each (derivatives)
     store.scenes      scenes and the story-so-far rollup (derivatives)
     store.characters  the cast (derivatives)
     store.journals    per-character memory (derivatives)
     store.usage       token accounting
     store.history     the terminal's Up/Down input history
     store.settings    the settings stories share (the texts that may need sealing)
-    store.files       the files folder beside the database: a turn's and a card's pictures, a card's raw file (`FileStore`)
+    store.files       the files folder beside the database: a turn's, an illustration's and a card's pictures, a card's raw file (`FileStore`)
 
 and the operations that span the tables and the folder: the sweep, and
 the launch's cleanup of what deletes left behind.
@@ -27,6 +28,7 @@ from typing import Self
 from otaku.encryption import Cipher
 from otaku.store.database import Database, DatabaseError, Note, is_encrypted
 from otaku.store.files import FileStore
+from otaku.store.ops.illustrations import IllustrationOps
 from otaku.store.ops.library import CardOps
 from otaku.store.ops.lore import CharacterOps, JournalOps, SceneOps
 from otaku.store.ops.records import HistoryOps, SettingsOps, UsageOps
@@ -42,6 +44,7 @@ class Store:
         self.stories = StoryOps(db)
         self.messages = MessagesOps(db)
         self.states = StateOps(db)
+        self.illustrations = IllustrationOps(db)
         self.scenes = SceneOps(db)
         self.characters = CharacterOps(db)
         self.journals = JournalOps(db)
@@ -86,8 +89,12 @@ class Store:
             self.notes.append(vacuumed)
 
     def sweep_files(self) -> int:
-        """Delete every file in the folder no message and no card names;
-        how many went. Run after a story or a card is deleted, and at
+        """Delete every file in the folder no message, illustration or card
+        names; how many went. Run after a story or a card is deleted, and at
         launch (`cleanup`), so a crash between the rows and the files
         heals on the next run."""
-        return self.files.sweep(self.messages.get_file_names() | self.cards.get_file_names())
+        return self.files.sweep(
+            self.messages.get_file_names()
+            | self.illustrations.get_file_names()
+            | self.cards.get_file_names()
+        )

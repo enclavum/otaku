@@ -28,9 +28,9 @@ const _GROUPS = { playing: "Playing", inline: "Inside a prompt" };
 
 const _KEYS = {
   playing: [
+    [["ctrl", "u"], "discard the last turn"],
     [["ctrl", "r"], "re-run the last prompt"],
-    [["ctrl", "u"], "take back the last exchange"],
-    [["ctrl", "y"], "put back what the last undo or re-run took"],
+    [["ctrl", "y"], "revert the last undo or regen"],
   ],
 };
 
@@ -38,12 +38,12 @@ const _KEYS = {
    language: the page's gestures, not a word typed. */
 const _TRANSCRIPT = [["double-click", "edit a message in place"]];
 
-/* What each row of the language means, by its token. */
+/* What each row of the language the sheet lists means, by its token, in
+   the order it lists them: a row with no line here is not listed. */
 const _MEANS = {
-  "/me": "send the message as a character",
-  "/you": "ask the model to play a character",
   "/ooc": "talk to the model out of character",
-  "/roll": "roll real dice (1d20+5) — the model narrates exactly what fell",
+  "/draw": "draw a picture from your prompt",
+  "/roll": "roll real dice (1d20+5, 3d6, 2d20kh1)",
   "/chapter": "start a new chapter at the end of the story",
   "… /ooc": "an aside out of character",
   "… /cue": "steer just the next reply — not kept in context afterwards",
@@ -61,7 +61,11 @@ export function openHelp() {
   // The story's own language and nothing else: a command is a row in the
   // contents and a button on the panel it belongs to, and a sheet that
   // repeats the menu is a sheet nobody reads.
-  for (const row of syntaxRows()) {
+  const order = Object.keys(_MEANS);
+  const listed = syntaxRows()
+    .filter((row) => order.includes(row.token))
+    .sort((a, b) => order.indexOf(a.token) - order.indexOf(b.token));
+  for (const row of listed) {
     const half = opens(row.token) ? "playing" : "inline";
     if (half !== group) {
       group = half;
