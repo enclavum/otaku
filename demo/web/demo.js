@@ -969,6 +969,11 @@ const _STYLE = (() => {
   return found;
 })();
 const _REAL_BACKGROUND = _STYLE && Object.getOwnPropertyDescriptor(_STYLE, "backgroundImage");
+const backgroundOf = (value) =>
+  String(value).replace(
+    /url\((["']?)([^"')]+)\1\)/g,
+    (_, quote, address) => `url(${quote}${fixtureAddress(address)}${quote})`,
+  );
 if (_REAL_BACKGROUND?.set) {
   Object.defineProperty(_STYLE, "backgroundImage", {
     configurable: true,
@@ -976,13 +981,20 @@ if (_REAL_BACKGROUND?.set) {
       return _REAL_BACKGROUND.get.call(this);
     },
     set(value) {
-      const rewritten = String(value).replace(
-        /url\((["']?)([^"')]+)\1\)/g,
-        (_, quote, address) => `url(${quote}${fixtureAddress(address)}${quote})`,
-      );
-      _REAL_BACKGROUND.set.call(this, rewritten);
+      _REAL_BACKGROUND.set.call(this, backgroundOf(value));
     },
   });
+} else {
+  /* An engine whose style properties are no accessors to hook (Chrome's
+     now): the same rewrite, made as each style attribute changes — an
+     address already the fixture's is left as it is. */
+  new MutationObserver((changes) => {
+    for (const { target } of changes) {
+      const background = target.style?.backgroundImage ?? "";
+      if (!background.includes("/api/pictures/")) continue;
+      target.style.backgroundImage = backgroundOf(background);
+    }
+  }).observe(document.documentElement, { attributes: true, attributeFilter: ["style"], subtree: true });
 }
 
 // ---------- the patch ----------

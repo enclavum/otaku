@@ -55,8 +55,8 @@ class TestFirstRun:
         terminal.expect("Models (0)")  # the empty picker: the panel is the door
         terminal.send(ESC, 1.0)
         # The seeding is silent (its counts are not launch chrome); the
-        # story itself is the proof, resumed mid-scene.
-        terminal.expect("You're late, mapmaker.")
+        # story itself is the proof, resumed at its last reply.
+        terminal.expect("Let your story begin.")
         terminal.expect("Sample stories were imported")
         terminal.send("Hello?")
         terminal.send(ENTER, 1.0)
@@ -97,8 +97,8 @@ class TestChat:
         terminal.expect("Models", "test-model", timeout=30.0)
         terminal.send(ENTER, 1.0)
         # The seeding is silent (its counts are not launch chrome); the
-        # story itself is the proof, resumed mid-scene.
-        terminal.expect("You're late, mapmaker.")
+        # story itself is the proof, resumed at its last reply.
+        terminal.expect("Let your story begin.")
         terminal.expect("Sample stories were imported")
         assert terminal.quit() == 0
 

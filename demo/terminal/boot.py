@@ -462,9 +462,11 @@ def _pace(seconds: float) -> None:
 def _build_demo_client():
     import demo_script
 
+    from otaku.providers.base.completion import Reasoning, Text
+    from otaku.providers.base.models import Locality, ModelInfo, ModelState
     from otaku.providers.openai.client import OpenAIClient
-    from otaku.providers.openai.completion import OpenAICompletion, Reasoning, Text
-    from otaku.providers.openai.models import Locality, ModelInfo, ModelState, OpenAIModels
+    from otaku.providers.openai.completion import OpenAICompletion
+    from otaku.providers.openai.models import OpenAIModels
 
     class DemoModels(OpenAIModels):
         def _list(self, http):
@@ -571,7 +573,7 @@ def _patch_threads() -> None:
     import otaku.terminal.screens.models.providers as picker_providers
     from otaku.agents.runner import AgentRunner
     from otaku.backend.app.thread import AppThread
-    from otaku.providers import smoothing
+    from otaku.providers.base import smoothing
     from otaku.providers.registry import Registry
 
     class DemoSpinner:
@@ -627,8 +629,8 @@ def _patch_threads() -> None:
     def demo_start(self) -> None:
         pass
 
-    def demo_submit(self, job, *, deferred: bool = False):
-        future = real_submit(self, job, deferred=deferred)
+    def demo_submit(self, job, *, deferred: bool = False, prioritized: bool = False):
+        future = real_submit(self, job, deferred=deferred, prioritized=prioritized)
         if not deferred:
             with self._cond:
                 ready = self._ready()

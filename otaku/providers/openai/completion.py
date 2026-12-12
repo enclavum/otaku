@@ -117,6 +117,9 @@ class OpenAICompletion:
     # `reasoning_effort`, the chat template's flag, or both; none for
     # an engine that reads neither.
     chat_reasoning_knobs: ClassVar[frozenset[str]] = frozenset({EFFORT_KNOB})
+    # The chat knobs left unsent for off, the others saying it: an
+    # engine that misreads one of them there. The base names none.
+    chat_knobs_unsent_for_off: ClassVar[frozenset[str]] = frozenset()
     # The same for the text wire, where no template stands between the
     # prompt and the model; the base sends nothing there.
     text_reasoning_knobs: ClassVar[frozenset[str]] = frozenset()
@@ -304,7 +307,12 @@ class OpenAICompletion:
             self._wire_params(params, model),
             cache_ttl=self._cache_ttl(),
         )
-        return body, build_reasoning_fields(thinking_level, self.chat_reasoning_knobs)
+        knobs = build_reasoning_fields(
+            thinking_level,
+            self.chat_reasoning_knobs,
+            unsent_for_off=self.chat_knobs_unsent_for_off,
+        )
+        return body, knobs
 
     def _cache_ttl(self) -> str | None:
         """The prompt-cache TTL to mark with, or None: the engine must
@@ -556,11 +564,17 @@ def _object(text: str) -> dict[str, Any] | None:
     return parsed if isinstance(parsed, dict) else None
 
 
-def build_reasoning_fields(thinking_level: str | None, knobs: frozenset[str]) -> dict[str, object]:
+def build_reasoning_fields(
+    thinking_level: str | None,
+    knobs: frozenset[str],
+    *,
+    unsent_for_off: frozenset[str] = frozenset(),
+) -> dict[str, object]:
     """The request fields that carry `thinking_level`, one per knob the engine
-    reads, each placed at its path. No level, or no knob, is nothing:
-    the engine keeps its default. Raises ValueError for a word outside
-    the vocabulary, so a misspelling cannot travel silently."""
+    reads, each placed at its path — but, for off, none of `unsent_for_off`.
+    No level, or no knob, is nothing: the engine keeps its default. Raises
+    ValueError for a word outside the vocabulary, so a misspelling cannot
+    travel silently."""
     if thinking_level is None:
         return {}
     budget = budget_of(thinking_level)
@@ -585,7 +599,7 @@ def build_reasoning_fields(thinking_level: str | None, knobs: frozenset[str]) ->
     }
     out: dict[str, object] = {}
     for knob, value in values.items():
-        if knob not in knobs or value is None:
+        if knob not in knobs or value is None or (off and knob in unsent_for_off):
             continue
         head, dot, rest = knob.partition(".")  # the path, one dot deep at most
         if not dot:

@@ -53,7 +53,7 @@ PINNED_AT = "2026-01-01T00:00:00+00:00"
 # A picture's file name carries the day it was stored (`store.files`);
 # pinned to PINNED_AT's day in the payloads and on the copied files alike,
 # so the fixture's names never move with the capture's date.
-_PICTURE_NAME = re.compile(r"((?:pic|crd)-\d{4}-)\d{8}(-[0-9a-f]+(?:-thumb)?\.[a-z0-9]+)")
+_PICTURE_NAME = re.compile(r"((?:pic|crd|drw)-\d{4}-)\d{8}(-[0-9a-f]+(?:-thumb)?\.[a-z0-9]+)")
 _PINNED_DAY = PINNED_AT[:10].replace("-", "")
 
 
@@ -221,17 +221,18 @@ def _write(fixtures: dict[str, Any], root_str: str, engine_url: str) -> None:
 
 
 def _copy_pictures(fixtures: dict[str, Any], root: Path) -> None:
-    """The samples' pictures as the store holds them — the river's turns'
-    and the cards' portraits, each file and its thumbnail, their day
-    pinned — for the demo's `/api/pictures`. The folder is rebuilt whole,
-    so a picture the samples dropped does not linger."""
+    """The samples' pictures as the store holds them — the river's turns',
+    its illustrations' and the cards' portraits, each file and its
+    thumbnail, their day pinned — for the demo's `/api/pictures`. The
+    folder is rebuilt whole, so a picture the samples dropped does not
+    linger."""
     files = FIXTURES / "files"
     shutil.rmtree(files, ignore_errors=True)
     files.mkdir()
     held = root / "database" / "files"
-    pictures = [
-        p for message in fixtures["river"]["messages"] for p in message.get("attachments") or []
-    ]
+    messages = fixtures["river"]["messages"]
+    pictures = [p for message in messages for p in message.get("attachments") or []]
+    pictures += [i["picture"] for message in messages for i in message.get("illustrations") or []]
     pictures += [p for card in fixtures["library"]["card"].values() for p in card["pictures"]]
     for picture in pictures:
         stem = Path(picture["file"]).stem

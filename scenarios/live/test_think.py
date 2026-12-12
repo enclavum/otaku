@@ -36,6 +36,9 @@ LLAMACPP = TEMPLATE | {"thinking_budget_tokens"}
 OMLX = TEMPLATE | {"thinking_budget"}
 KOBOLDCPP = BOTH | {"thinking_budget_tokens"}
 ALL = BOTH | LLAMACPP | OMLX  # the generic provider: permissive, every knob
+# The knobs a provider leaves unsent for off, the others saying it: omlx's
+# budget, which mlx-vlm reads at 0 as closing a thinking never opened.
+UNSENT_FOR_OFF = {"omlx": frozenset({"thinking_budget"})}
 # (provider, url, the env var of its key or "", the model named or "",
 # the knobs the provider is promised — the completion half's
 # `chat_reasoning_knobs`). The generic case is a llama-server reached
@@ -102,7 +105,8 @@ class TestThink:
             out = capsys.readouterr().out
             assert _replied(app)
             assert "(thinking)" not in out
-            assert _carried(app, provider) == _expected(_KNOBS[provider], off)
+            unsent = UNSENT_FOR_OFF.get(provider, frozenset())
+            assert _carried(app, provider) == _expected(_KNOBS[provider] - unsent, off)
         finally:
             app.close()
 

@@ -2328,12 +2328,15 @@ export function importDocument(text, fileName) {
 
 // ---------- the pictures ----------
 
-/** The file names a sample's messages carry — what the demo can serve. */
-/** Every stored picture's name: the messages' and the cards'. */
+/** Every stored picture's name — the messages', their illustrations' and
+    the cards' — what the demo can serve. */
 export function pictureNames() {
   const names = new Set();
   for (const story of state.stories.values()) {
-    for (const row of story.messages) for (const picture of row.attachments) names.add(picture.file);
+    for (const row of story.messages) {
+      for (const picture of row.attachments) names.add(picture.file);
+      for (const illustration of row.illustrations ?? []) names.add(illustration.picture.file);
+    }
   }
   for (const card of state.cards.values()) for (const picture of card.pictures) names.add(picture.file);
   return names;

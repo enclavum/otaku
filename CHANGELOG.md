@@ -14,7 +14,8 @@ Illustrator agent (web interface only):
 - **Choose the model** (or ComfyUI workflow) you want **in the Models window**, on the Illustrator
   tab.
 - ComfyUI integration: otaku displays the list of saved workflows in the Models window. After
-  you've chosen a workflow, no other configuration is needed (no export, import, etc.).
+  you've chosen a workflow, no other configuration is needed (no export, import, etc.). Disclaimer:
+  may not work with all workflows.
 - To add an **illustration to the current scene**, click the illustration button next to the
   prompt *while it's empty*. If you don't like the illustration, you can click "Redraw" under it
   to draw it again, or the edit button in its top right corner to edit its prompt first. With

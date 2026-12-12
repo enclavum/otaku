@@ -28,58 +28,58 @@ actually send prompts.
 
 Main page:
 
-![Web: story with state](https://raw.githubusercontent.com/enclavum/otaku/main/images/capture-web-light.png?v=0.11.0)
+![Web: story with state](https://raw.githubusercontent.com/enclavum/otaku/main/images/capture-web-light.png?v=0.12.0)
 
 <details>
 <summary>More screenshots</summary>
 
 Book view:
 
-![Web: book view](https://raw.githubusercontent.com/enclavum/otaku/main/images/capture-web-book-view.png?v=0.11.0)
+![Web: book view](https://raw.githubusercontent.com/enclavum/otaku/main/images/capture-web-book-view-light.png?v=0.12.0)
 
 Expanded story state (updated by the supervisor agent and injected in the context tail):
 
-![Web: story state](https://raw.githubusercontent.com/enclavum/otaku/main/images/capture-web-state-light.png?v=0.11.0)
+![Web: story state](https://raw.githubusercontent.com/enclavum/otaku/main/images/capture-web-state-light.png?v=0.12.0)
 
 Model selection:
 
-![Web: model picker](https://raw.githubusercontent.com/enclavum/otaku/main/images/capture-web-models-light.png?v=0.11.0)
+![Web: model picker](https://raw.githubusercontent.com/enclavum/otaku/main/images/capture-web-models-light.png?v=0.12.0)
 
 Story list:
 
-![Web: stories](https://raw.githubusercontent.com/enclavum/otaku/main/images/capture-web-stories-light.png?v=0.11.0)
+![Web: stories](https://raw.githubusercontent.com/enclavum/otaku/main/images/capture-web-stories-light.png?v=0.12.0)
 
 Story premise (goes to the system message):
 
-![Web: premise](https://raw.githubusercontent.com/enclavum/otaku/main/images/capture-web-dossier-premise-light.png?v=0.11.0)
+![Web: premise](https://raw.githubusercontent.com/enclavum/otaku/main/images/capture-web-dossier-premise-light.png?v=0.12.0)
 
 Story messages:
 
-![Web: messages](https://raw.githubusercontent.com/enclavum/otaku/main/images/capture-web-dossier-messages-light.png?v=0.11.0)
+![Web: messages](https://raw.githubusercontent.com/enclavum/otaku/main/images/capture-web-dossier-messages-light.png?v=0.12.0)
 
 Story scenes (summaries and long-term memory):
 
-![Web: scenes](https://raw.githubusercontent.com/enclavum/otaku/main/images/capture-web-dossier-scenes-light.png?v=0.11.0)
+![Web: scenes](https://raw.githubusercontent.com/enclavum/otaku/main/images/capture-web-dossier-scenes-light.png?v=0.12.0)
 
 Story cast (some characters are linked to cards in the character gallery):
 
-![Web: cast](https://raw.githubusercontent.com/enclavum/otaku/main/images/capture-web-dossier-cast-light.png?v=0.11.0)
+![Web: cast](https://raw.githubusercontent.com/enclavum/otaku/main/images/capture-web-dossier-cast-light.png?v=0.12.0)
 
 Tools and injections:
 
-![Web: tools](https://raw.githubusercontent.com/enclavum/otaku/main/images/capture-web-dossier-tools-light.png?v=0.11.0)
+![Web: tools](https://raw.githubusercontent.com/enclavum/otaku/main/images/capture-web-dossier-tools-light.png?v=0.12.0)
 
 Supervisor agent configuration:
 
-![Web: supervisor settings](https://raw.githubusercontent.com/enclavum/otaku/main/images/capture-web-dossier-agents-supervisor-light.png?v=0.11.0)
+![Web: supervisor settings](https://raw.githubusercontent.com/enclavum/otaku/main/images/capture-web-dossier-agents-supervisor-light.png?v=0.12.0)
 
 Character gallery:
 
-![Web: character gallery](https://raw.githubusercontent.com/enclavum/otaku/main/images/capture-web-cards-light.png?v=0.11.0)
+![Web: character gallery](https://raw.githubusercontent.com/enclavum/otaku/main/images/capture-web-cards-light.png?v=0.12.0)
 
 Context explorer:
 
-![Web: context explorer](https://raw.githubusercontent.com/enclavum/otaku/main/images/capture-web-context-light.png?v=0.11.0)
+![Web: context explorer](https://raw.githubusercontent.com/enclavum/otaku/main/images/capture-web-context-light.png?v=0.12.0)
 
 </details>
 
@@ -87,30 +87,30 @@ Context explorer:
 
 Main view:
 
-![Terminal: story](https://raw.githubusercontent.com/enclavum/otaku/main/images/capture-terminal-light.png?v=0.11.0)
+![Terminal: story](https://raw.githubusercontent.com/enclavum/otaku/main/images/capture-terminal-light.png?v=0.12.0)
 
 <details>
 <summary>More screenshots</summary>
 
 Model selection:
 
-![Terminal: model picker](https://raw.githubusercontent.com/enclavum/otaku/main/images/capture-terminal-models-light.png?v=0.11.0)
+![Terminal: model picker](https://raw.githubusercontent.com/enclavum/otaku/main/images/capture-terminal-models-light.png?v=0.12.0)
 
 Story messages:
 
-![Terminal: messages](https://raw.githubusercontent.com/enclavum/otaku/main/images/capture-terminal-dossier-messages-light.png?v=0.11.0)
+![Terminal: messages](https://raw.githubusercontent.com/enclavum/otaku/main/images/capture-terminal-dossier-messages-light.png?v=0.12.0)
 
 Story scenes (summaries and long-term memory):
 
-![Terminal: scenes](https://raw.githubusercontent.com/enclavum/otaku/main/images/capture-terminal-dossier-scenes-light.png?v=0.11.0)
+![Terminal: scenes](https://raw.githubusercontent.com/enclavum/otaku/main/images/capture-terminal-dossier-scenes-light.png?v=0.12.0)
 
 Story cast:
 
-![Terminal: cast](https://raw.githubusercontent.com/enclavum/otaku/main/images/capture-terminal-dossier-cast-light.png?v=0.11.0)
+![Terminal: cast](https://raw.githubusercontent.com/enclavum/otaku/main/images/capture-terminal-dossier-cast-light.png?v=0.12.0)
 
 Agents, tools and injections:
 
-![Terminal: agents and tools](https://raw.githubusercontent.com/enclavum/otaku/main/images/capture-terminal-dossier-tools-light.png?v=0.11.0)
+![Terminal: agents and tools](https://raw.githubusercontent.com/enclavum/otaku/main/images/capture-terminal-dossier-tools-light.png?v=0.12.0)
 
 </details>
 
@@ -146,7 +146,7 @@ command.
 
 **Book view** — after you've played enough, you can reread your story as a book, with page turns,
 in the special book view (see the
-[screenshot](https://raw.githubusercontent.com/enclavum/otaku/main/images/capture-web-book-view.png?v=0.11.0)).
+[screenshot](https://raw.githubusercontent.com/enclavum/otaku/main/images/capture-web-book-view-light.png?v=0.12.0)).
 
 **Character cards** are optional — you can chat and play without them, or import cards in the
 middle of a story, directly into it or into the library, from online resources and SillyTavern.

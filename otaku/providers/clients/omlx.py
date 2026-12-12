@@ -218,6 +218,10 @@ class OmlxCompletion(OpenAICompletion):
     chat_reasoning_knobs: ClassVar[frozenset[str]] = frozenset(
         {SWITCH_TEMPLATE_KNOB, EFFORT_TEMPLATE_KNOB, BUDGET_KNOB}
     )
+    # Off goes by the template's flag alone: mlx-vlm, serving omlx's vision
+    # models, closes thinking at once on a budget of 0, though none was
+    # opened, and the reply comes back "\n".
+    chat_knobs_unsent_for_off: ClassVar[frozenset[str]] = frozenset({BUDGET_KNOB})
     text_reasoning_knobs: ClassVar[frozenset[str]] = frozenset({BUDGET_KNOB})
     can_count_tokens = True
     # omlx 0.6's VLM prompt: every picture in the request is loaded into

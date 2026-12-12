@@ -2781,10 +2781,13 @@ def _panel_walk(app: App, provider: str, attr: str) -> str:
     """The keys that take the panel's cursor from its first field to
     `provider`'s `attr`: Tab into the panel, then Down past every field
     above — two per provider in the panel's order, the cloud catalogs'
-    fixed url excepted (`ModelPicker.fields`)."""
+    fixed url excepted, a provider that only draws having none
+    (`ModelPicker.fields`)."""
+    views = {ModelKind.COMPLETION, ModelKind.DICTATION}
     fields = [
         (p.id, a)
         for p in app.api.providers.list(probe=False).providers
+        if not p.kinds or p.kinds & views
         for a in ("url", "api_key")
         if a != "url" or p.locality is not Locality.REMOTE
     ]

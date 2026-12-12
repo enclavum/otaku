@@ -53,6 +53,10 @@ class ModelPickerBase(ListScreen):
     ) -> None:
         super().__init__()
         self.api = api
+        # The terminal draws no pictures: a provider serving drawing models
+        # alone has no row in the panel and nothing to be listed for.
+        providers = [p for p in providers if not p.kinds or p.kinds & _VIEWS]
+        fetch = [name for name in fetch or [] if name in {p.id for p in providers}]
         # The story the chat holds, whose supervisor `s` sets the model of,
         # and that model as "provider/name" ("" for the writing one).
         self.story_id = story_id

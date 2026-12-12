@@ -9,9 +9,8 @@ listing; what one takes — its label, its reference pictures, a negative
 prompt, a seed — and why one cannot draw. A provider not configured or
 drawing nothing is refused, a workflow ComfyUI has not saved too. The
 drawing model kept for every story that names none is pinned as a
-role's is, held to a model that draws. The terminal's picker lists a
-drawing model in neither of its views, and never waits on a provider
-that only draws.
+role's is, held to a model that draws. The terminal's picker, which
+draws no pictures, never asks a provider that only draws.
 """
 
 import contextlib
@@ -1078,31 +1077,20 @@ class TestDrawingModels:
         drawn.api.app.update(models={ModelRole.PORTRAITS: None})
         assert ModelRole.PORTRAITS not in drawn.api.app.get().models
 
-    def test_the_terminals_picker_lists_a_drawing_model_in_neither_view(self, drawn: App) -> None:
-        providers = list(drawn.api.providers.list(probe=False).providers)
-        # Built off any console, as every screen here is (Windows has none).
-        with create_pipe_input() as pipe, create_app_session(input=pipe, output=DummyOutput()):
-            picker = screen_models.ModelPicker(
-                drawn.api, providers, [], initial_spec=f"{PROVIDER}/{MODEL}", fetch=["comfyui"]
-            )
-            _settled(lambda: not picker.pending)
-            kinds = {entry.model: entry.kinds for entry in picker.all}
-            assert kinds[WORKFLOW] == {ModelKind.DRAWING}
-            assert picker.filtered == []
-
-    def test_the_terminals_picker_never_waits_on_a_provider_that_only_draws(
+    def test_the_terminals_picker_never_asks_a_provider_that_only_draws(
         self, drawn: App, drawing: DrawingServer
     ) -> None:
-        # Nothing else to list: the picker opens on its panel at once,
-        # ComfyUI still listing — it could add no model either view shows.
+        # ComfyUI's listing held: were it asked, it would stand pending.
+        # Nothing else to list, the picker opens on its panel at once.
         providers = list(drawn.api.providers.list(probe=False).providers)
         drawing.hold_listing.set()
         try:
+            # Built off any console, as every screen here is (Windows has none).
             with create_pipe_input() as pipe, create_app_session(input=pipe, output=DummyOutput()):
                 picker = screen_models.ModelPicker(
                     drawn.api, providers, [], initial_spec=None, fetch=["comfyui"]
                 )
-                assert picker.pending == {"comfyui"}
+                assert picker.pending == set()
                 assert picker.side == "providers"
         finally:
             drawing.hold_listing.clear()

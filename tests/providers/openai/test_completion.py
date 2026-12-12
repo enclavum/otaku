@@ -160,6 +160,20 @@ class TestFields:
     def test_a_budget_of_zero_is_off(self) -> None:
         assert build_reasoning_fields("0", EVERY_KNOB) == build_reasoning_fields("off", EVERY_KNOB)
 
+    def test_a_knob_unsent_for_off_leaves_off_to_the_others_and_still_carries_a_budget(
+        self,
+    ) -> None:
+        knobs = frozenset({SWITCH_TEMPLATE_KNOB, EFFORT_TEMPLATE_KNOB, BUDGET_KNOB})
+        unsent = frozenset({BUDGET_KNOB})
+        for off in ("off", "none", "0"):
+            assert build_reasoning_fields(off, knobs, unsent_for_off=unsent) == {
+                "chat_template_kwargs": {"enable_thinking": False, "reasoning_effort": "none"},
+            }
+        assert build_reasoning_fields("2000", knobs, unsent_for_off=unsent) == {
+            "chat_template_kwargs": {"enable_thinking": True},
+            "thinking_budget": 2000,
+        }
+
     def test_every_knob_at_once_nests_the_template_ones(self) -> None:
         assert build_reasoning_fields(
             "medium", frozenset({EFFORT_KNOB, SWITCH_TEMPLATE_KNOB, EFFORT_TEMPLATE_KNOB})
