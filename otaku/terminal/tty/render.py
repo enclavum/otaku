@@ -37,6 +37,7 @@ from otaku.terminal.api import language as api_language
 from otaku.terminal.commands import ALIASES, COMMANDS
 from otaku.terminal.tty import DIM, user_block
 from otaku.terminal.tty.cursor import terminal_width
+from otaku.terminal.tty.guide import swap_guide
 from otaku.terminal.tty.theme import theme
 from otaku.terminal.tty.typography import Streamer, command_pieces, highlight_commands
 
@@ -278,6 +279,7 @@ def message(
     for segment in segments if segments is not None else ({"kind": "prose", "text": text},):
         piece = str(segment["text"])
         if segment["kind"] == "prose":
+            piece = swap_guide(piece)  # the terminal's guide where its marker stands
             if after_call:
                 if not piece.strip():
                     continue  # the model's own newlines after a block: the blank line is drawn once

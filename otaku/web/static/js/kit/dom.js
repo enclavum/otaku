@@ -42,6 +42,17 @@ export function actionButton(label, { kind = "", off = false, onclick } = {}) {
   return button;
 }
 
+/** `item` whole in `strip`, a row that scrolls sideways: the strip
+    scrolled just enough where the item stands cut at an edge or out of
+    sight, `fade` px at its end kept clear of it; left where it is
+    otherwise. */
+export function showInStrip(item, strip, fade = 0) {
+  const start = item.getBoundingClientRect().left - strip.getBoundingClientRect().left + strip.scrollLeft;
+  const end = start + item.offsetWidth;
+  if (start < strip.scrollLeft) strip.scrollLeft = start;
+  else if (end > strip.scrollLeft + strip.clientWidth - fade) strip.scrollLeft = end - strip.clientWidth + fade;
+}
+
 // Each control's reasons to be out of reach, by name (`setShut`).
 const _shutFor = new WeakMap();
 

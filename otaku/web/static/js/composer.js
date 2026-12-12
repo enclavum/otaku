@@ -21,7 +21,7 @@ import { api } from "./api/index.js";
 import { midReply, playLine, run } from "./commands.js";
 import { $, $$, element, encodeFile, pickFiles, setValue, span } from "./kit/dom.js";
 import * as held from "./play/held.js";
-import { isIllustrating } from "./play/plates.js";
+import { drawTypedWith, isIllustrating, paintPickers } from "./play/plates.js";
 import { rows as syntaxRows } from "./play/language.js";
 import { settle, tell } from "./kit/status.js";
 import { draftTail, focusTail, stopPlaying, tailHost, tailText } from "./play/transcript.js";
@@ -76,9 +76,9 @@ const _MENU = {
   // (`terminal.commands.GROUP_LABELS["special"]`), so the two menus file it alike
   "/roll": ["Special", "roll real dice; the model narrates"],
   // the terminal's group label for /chapter (`terminal.commands.GROUP_LABELS["stories"]`)
-  "/chapter": ["Stories", "a new chapter at the story's end"],
+  "/chapter": ["Stories", "add a new chapter"],
   // the terminal's group label for /draw (`terminal.commands.GROUP_LABELS["special"]`)
-  "/draw": ["Special", "a picture of your words"],
+  "/draw": ["Special", "a picture from the provided prompt"],
 };
 
 /** The word itself, without the `… ` the table marks an inliner with: the
@@ -205,8 +205,20 @@ export function wire() {
     typed = composer.value;
     place = box;
     updateMenu();
+    paintPickers(); // words typed or gone: the picture button draws them or the scene
   });
   composer.addEventListener("blur", hideMenu);
+  // The picture button with words in the box draws them: the line sent as
+  // Send sends it, a /draw line — as it is where it is one already.
+  drawTypedWith(
+    () => composer.value.trim(),
+    () => {
+      const said = composer.value.trim();
+      submit(/^\/draw(\s|$)/.test(said) ? said : `/draw ${said}`);
+      paintPickers();
+      focusComposer();
+    },
+  );
   composer.addEventListener("keydown", onKey);
   /* The canvas is typed in at the story's own end (`transcript.showTail`):
      the same menu, at its caret. Its keys reach the menu first, as the

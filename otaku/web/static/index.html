@@ -210,13 +210,15 @@
                  story's own, else the one its newest reply's pictures keep. A click
                  draws; holding it (mouse or finger), right-click or ArrowUp raises
                  the three shapes, and picking one draws in it — the story's from
-                 then on. Right of the clip. Shown while the story's illustrator can
-                 picture its newest reply (the facts' `can_illustrate`), and greyed,
-                 aria-disabled, its shapes still raised, while it waits for a reply
-                 (`illustrate_issue`); out of reach, aria-busy, while a picture is
-                 being made -->
-            <span class="otk-illpick" data-ill-pick data-shape="wide" hidden>
-              <button type="button" class="otk-illbtn" data-illustrate aria-haspopup="true" aria-expanded="false" aria-label="Illustrate the scene, wide · hold to choose the shape" title="Illustrate the scene, wide · hold to choose the shape"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><rect x="2" y="4.5" width="20" height="15" rx="3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="m2 15.9 5.2-5.2 3 3 2-2 9.8 4.8" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+                 then on. Right of the clip, always there. Greyed, aria-disabled,
+                 saying why, while the story cannot picture its newest reply
+                 (`illustrate_issue`): wholly, where it cannot draw at all
+                 (`can_draw`); else its shapes still raised, and with words in the
+                 box it draws them instead, a /draw line, in the story's shape
+                 (`plates.drawTypedWith`); out of reach, aria-busy, while a picture
+                 is being made -->
+            <span class="otk-illpick" data-ill-pick data-shape="wide">
+              <button type="button" class="otk-illbtn" data-illustrate aria-haspopup="true" aria-expanded="false" aria-label="Illustrate the scene. Right-click to choose the shape" title="Illustrate the scene. Right-click to choose the shape"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><rect x="2" y="4.5" width="20" height="15" rx="3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="m2 15.9 5.2-5.2 3 3 2-2 9.8 4.8" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
               <span class="otk-illpick__pop"><span class="otk-illpick__box" role="group" aria-label="Picture shape"><button type="button" class="otk-illpick__opt" data-ill-shape="wide" aria-pressed="true" title="Draw wide" aria-label="Draw wide"><span class="otk-illpick__frame otk-illpick__frame--wide"></span><span class="otk-illpick__label">wide</span></button><button type="button" class="otk-illpick__opt" data-ill-shape="square" aria-pressed="false" title="Draw square" aria-label="Draw square"><span class="otk-illpick__frame otk-illpick__frame--square"></span><span class="otk-illpick__label">square</span></button><button type="button" class="otk-illpick__opt" data-ill-shape="tall" aria-pressed="false" title="Draw tall" aria-label="Draw tall"><span class="otk-illpick__frame otk-illpick__frame--tall"></span><span class="otk-illpick__label">tall</span></button></span></span>
             </span>
             <!-- the microphone, after the clip and the picture button: a click starts, another stops, and
@@ -528,7 +530,7 @@
 
 <!-- the help docket: the keys, and the language they are typed in -->
 <dialog data-popup="/help" aria-label="Help">
-  <section class="otk-docket otk-docket--wide">
+  <section class="otk-docket otk-docket--wide otk-docket--help">
     <div class="otk-docket__body" tabindex="-1" autofocus>
       <span class="otk-eyebrow">Help</span>
       <div class="otk-hr"></div>

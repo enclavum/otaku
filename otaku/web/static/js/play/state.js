@@ -343,29 +343,53 @@ function verbs() {
 
 // ---------- faces ----------
 
-const found = new Map(); // a picture's file → its face, as `findFace` answered
+// Each picture's face once found, kept in this browser by the picture's
+// file, which never changes: a page opened again asks the detector for no
+// picture it has seen. The newest `_FACES_KEPT` kept.
+const _FACES_KEY = "otaku-faces";
+const _FACES_KEPT = 500;
 
-/** A face drawn in its square: the card's picture, cut to its main face
-    where one is found, whole otherwise; the dashed frame for none. */
+const found = new Map(); // a picture's file → its face, as `findFace` answered or as kept
+
+/** A face drawn in its square: the card's picture at once, whole, then
+    cut to its main face once that is known — kept, or found when the page
+    is idle; the dashed frame for none. */
 async function showFace(node, portrait) {
   if (!portrait) return;
   const url = api.pictures.thumbnail.url(portrait.file);
-  if (!found.has(portrait.file)) found.set(portrait.file, faceIn(url));
-  const { width, height, square } = await found.get(portrait.file);
+  node.dataset.svFace = portrait.file;
   node.style.backgroundImage = `url("${url}")`;
   node.style.backgroundRepeat = "no-repeat";
-  if (!square) {
+  if (!found.has(portrait.file)) {
+    const kept = readFaces()[portrait.file];
+    found.set(portrait.file, kept ? Promise.resolve(kept) : faceIn(url, portrait.file));
+  }
+  const settled = found.get(portrait.file);
+  cutToFace(node, null); // whole until the face is known
+  const face = await settled;
+  // the node may picture someone else by now
+  if (node.dataset.svFace === portrait.file) cutToFace(node, face);
+}
+
+function cutToFace(node, face) {
+  /* The picture in the node, cut to its face's square; whole, from its
+     top, where none is known or found. */
+  if (!face?.square) {
     node.style.backgroundSize = "cover";
     node.style.backgroundPosition = "center top";
     return;
   }
+  const { width, height, square } = face;
   const { left, top, side } = square;
   const at = (start, whole) => (whole === side ? 0 : (start / (whole - side)) * 100);
   node.style.backgroundSize = `${(width / side) * 100}% ${(height / side) * 100}%`;
   node.style.backgroundPosition = `${at(left, width)}% ${at(top, height)}%`;
 }
 
-async function faceIn(url) {
+async function faceIn(url, file) {
+  /* The picture's face, asked of the detector once the page is idle — it
+     loads and runs on the page's own thread — and kept. */
+  await whenIdle();
   const picture = new Image();
   picture.src = url;
   try {
@@ -373,8 +397,38 @@ async function faceIn(url) {
   } catch {
     return { width: 0, height: 0, square: null };
   }
-  const square = await findFace(picture).catch(() => null);
-  return { width: picture.naturalWidth, height: picture.naturalHeight, square };
+  const square = await findFace(picture).catch(() => undefined);
+  const face = { width: picture.naturalWidth, height: picture.naturalHeight, square: square ?? null };
+  // a detector that failed is asked again on another page, never kept as faceless
+  if (square !== undefined) keepFace(file, face);
+  return face;
+}
+
+function whenIdle() {
+  return new Promise((resolve) =>
+    "requestIdleCallback" in window ? requestIdleCallback(() => resolve(), { timeout: 3000 }) : setTimeout(resolve, 500),
+  );
+}
+
+function readFaces() {
+  try {
+    return JSON.parse(localStorage.getItem(_FACES_KEY) ?? "{}") ?? {};
+  } catch {
+    return {};
+  }
+}
+
+function keepFace(file, face) {
+  try {
+    const kept = readFaces();
+    delete kept[file];
+    kept[file] = face;
+    const files = Object.keys(kept);
+    for (const old of files.slice(0, Math.max(0, files.length - _FACES_KEPT))) delete kept[old];
+    localStorage.setItem(_FACES_KEY, JSON.stringify(kept));
+  } catch {
+    // no storage: found again on the next page
+  }
 }
 
 // ---------- the sheet ----------

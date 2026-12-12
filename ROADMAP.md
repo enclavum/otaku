@@ -18,7 +18,7 @@ Past releases:
 | 0.9 | chapters, pinned messages, structured context preview | 2026-10-31 |
 | 0.10 | dictation, card import from sites, card generation from pictures | 2026-11-11 |
 | 0.11 | story supervisor | 2026-11-29 |
-| 0.12 | story illustrator, book view | ... |
+| 0.12 | story illustrator, book view | 2026-12-12 |
 
 Planned releases:
 

@@ -740,7 +740,7 @@ async function drawFacts(shown) {
     sections.push(
       marginSection(
         "drawing model",
-        modelSlot(shown, drawingModel || "none chosen", Boolean(drawingModel), "illustrator", {
+        modelSlot(shown, drawingModel || "not set", Boolean(drawingModel), "illustrator", {
           title: _CHANGE_DRAWING_TITLE,
           verb: _CHANGE,
         }),

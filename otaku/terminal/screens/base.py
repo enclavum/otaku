@@ -428,9 +428,11 @@ def screen_application(
 
 def run_screen(app: Application[Any]) -> None:
     """Run a screen `screen_application` built, and leave it as its end
-    would have — the other screen quit, bracketed paste off — but for its
-    last frame; the caret held hidden before the terminal gives the other
-    screen back, for the next prompt to show it."""
+    would have — the other screen quit, bracketed paste off, lines wrapping
+    again (its frames draw with wrapping off, and what is printed next — a
+    launch's echo after the picker — would run off the right edge) — but
+    for its last frame; the caret held hidden before the terminal gives
+    the other screen back, for the next prompt to show it."""
     output = app.output
     try:
         app.run()
@@ -439,6 +441,7 @@ def run_screen(app: Application[Any]) -> None:
         hold_caret(output)
         output.quit_alternate_screen()
         output.disable_bracketed_paste()
+        output.enable_autowrap()
         output.flush()
 
 

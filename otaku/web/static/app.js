@@ -116,6 +116,7 @@ function start() {
   document.addEventListener("click", (event) => {
     const command = event.target.closest("[data-command]");
     if (command) {
+      event.preventDefault(); // the guide's link to a window goes nowhere else
       /* A command carried by a panel's own chrome — the dossier's
          "Extract now", its "← All stories" — answers into the flow,
          which is behind the modal. Close first, so the reader sees what
@@ -124,7 +125,8 @@ function start() {
          screen exactly as it was (`commands.confirmed` closes them once
          it is answered). */
       if (command.closest("dialog[open]") && !keepsScreen(command.dataset.command)) closeAll();
-      runCommand(command.dataset.command);
+      // at the place a guide's link names, where it names one (`play/guide.js`)
+      runCommand(command.dataset.command, command.dataset.place);
       foldRail();
       return;
     }

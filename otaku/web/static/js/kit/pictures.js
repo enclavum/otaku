@@ -4,7 +4,7 @@
    drawing lives once, below both. Nothing here knows which screen asked. */
 
 import { api } from "../api/index.js";
-import { $, $$, element } from "./dom.js";
+import { $, $$, element, span } from "./dom.js";
 
 export function thumbs(attachments) {
   /* One tile per picture, the thumbnail the store cut for it; a tile is
@@ -75,7 +75,7 @@ export function openPicture(attachments, at, { onShow = null, titles = null, rat
     image.height = picture.height;
     image.src = api.pictures.url(picture.file);
     for (const link of $$(".otk-lightbox__open", dialog)) link.href = api.pictures.url(picture.file);
-    $(".otk-lightbox__meta", dialog).textContent = measure(picture);
+    showMeasure($(".otk-lightbox__meta", dialog), picture);
     $(".otk-lightbox__title", dialog).textContent = titles?.[at] ?? "";
     // one picture alone has no count, and its measure takes the count's place
     const count = $(".otk-lightbox__count", dialog);
@@ -147,23 +147,27 @@ function fit(attachments, dialog, frame, image) {
   const shown = attachments.map((each) => Math.min(1, room / each.width, held / each.height));
   const foot = $(".otk-lightbox__foot", dialog);
   const meta = $(".otk-lightbox__meta", dialog);
-  const said = meta.textContent;
+  const said = [...meta.childNodes];
   foot.style.width = "max-content";
   let least = 0;
   for (const each of attachments) {
-    meta.textContent = measure(each);
+    showMeasure(meta, each);
     least = Math.max(least, foot.offsetWidth);
   }
-  meta.textContent = said;
+  meta.replaceChildren(...said);
   foot.style.width = "";
   const widest = Math.max(...attachments.map((each, at) => each.width * shown[at]));
   frame.style.width = `${Math.ceil(Math.min(room, Math.max(least, widest)))}px`;
   frame.style.minHeight = `${Math.ceil(Math.max(...attachments.map((each, at) => each.height * shown[at])))}px`;
 }
 
-function measure(picture) {
-  // The foot's measure of a picture: width by height, and the bytes stored.
-  return `${picture.width} × ${picture.height} · ${sized(picture.size)}`;
+function showMeasure(meta, picture) {
+  /* The foot's measure of a picture: width by height, and the bytes
+     stored — a span of their own, which a phone's foot leaves out. */
+  meta.replaceChildren(
+    `${picture.width} × ${picture.height}`,
+    span("otk-lightbox__bytes", ` · ${sized(picture.size)}`),
+  );
 }
 
 function sized(bytes) {

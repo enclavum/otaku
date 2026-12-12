@@ -3820,8 +3820,9 @@ components:
         next_join: { type: [string, "null"], enum: [inline, paragraph, null], description: "How a line typed now would join the newest message, in the layout's mode; null while nothing is played." }
         completion_type: { type: string, enum: [chat, text], description: "The wire its next request goes over." }
         can_attach: { type: boolean, description: "A picture may ride its next request." }
-        can_illustrate: { type: boolean, description: "Its illustrator can picture its newest message now: a reply, the illustrator on, a model in use to write what to draw, its engine able to draw." }
-        illustrate_issue: { type: string, description: "Why its illustrator, able to draw, cannot picture it now — its newest message is no reply; empty where it can, and where it could not draw anyway." }
+        can_draw: { type: boolean, description: "Its illustrator can draw at all: on, its engine able to draw — all a /draw line asks, which no model writes." }
+        can_illustrate: { type: boolean, description: "Its illustrator can picture its newest message now: it can draw, a model is in use to write what to draw, and the message is a reply." }
+        illustrate_issue: { type: string, description: "Why its illustrator cannot picture its newest message now, the first that holds: it is off, its engine cannot draw, no model is in use, or the message is no reply; empty where it can." }
         is_on_cloud: { type: boolean, description: "What is typed in it leaves this machine: a role's model, or its supervisor's own, is on a hosted catalog." }
         question:
           description: The question it stands on; null for none.

@@ -220,9 +220,11 @@ function storyOf(story) {
     // a picture rides where the model sees, the chat wire having room for
     // one (`ModelFacts.can_attach`)
     can_attach: MODEL_CAPABILITIES.vision,
-    // the demo has no drawing engine: no story of it can be illustrated
+    // the demo has no drawing engine: no story of it can draw, and the
+    // picture button says so in the product's shape
+    can_draw: false,
     can_illustrate: false,
-    illustrate_issue: "",
+    illustrate_issue: NOT_IN_DEMO("Drawing"),
     // the demo's models run in the visitor's browser: nothing leaves it
     is_on_cloud: false,
     question: questionOf(story),

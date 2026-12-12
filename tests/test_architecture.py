@@ -835,14 +835,17 @@ _PAGE = {
     # followed while it draws: `browser` for the delete's confirm,
     # `pictures` for the lightbox a plate opens in.
     "plates": {"api", "browser", "dom", "held", "pictures", "status"},
+    # The page's guide, drawn where a reply's `[[guide]]` paragraph stands.
+    "guide": {"dom"},
     # `browser` for the kit's editor: a stored turn is corrected where it
     # is read, as the dossier corrects one; `format` for how long a reply's
-    # thinking took.
+    # thinking took; `guide` for the page's guide in a reply.
     "transcript": {
         "api",
         "browser",
         "dom",
         "format",
+        "guide",
         "held",
         "language",
         "pictures",
@@ -920,8 +923,9 @@ _PAGE = {
     "reports": {"api", "browser", "dom", "format", "held"},
     "transfer": {"api", "browser", "dom", "held", "shell", "status"},
     # The story read as a book: `prose` sets its paragraphs as the
-    # transcript does, `language` leaves a line's command words out.
-    "book": {"api", "dom", "held", "language", "prose"},
+    # transcript does, `language` leaves a line's command words out,
+    # `guide` the page's guide.
+    "book": {"api", "dom", "guide", "held", "language", "prose"},
     # The sign-in dialog and the rail's way out: `app` hands it to
     # `whenUnauthorized`, so a refused request can wait on it without the
     # client importing anything.
@@ -983,9 +987,9 @@ class TestPageCaptions:
         bare = {row.token.removeprefix("… ") for row in language.OPENERS + language.INLINERS}
         assert bare - _js_keys("composer.js", "_MENU") == set()
 
-    def test_every_word_of_the_language_has_a_help_meaning(self) -> None:
+    def test_every_word_of_the_language_has_a_help_meaning_or_is_left_out(self) -> None:
         words = {row.token for row in language.OPENERS + language.INLINERS}
-        assert words - _js_keys("help.js", "_MEANS") == set()
+        assert words - _js_keys("help.js", "_MEANS") == _NOT_IN_HELP
 
     def test_every_setting_a_reader_sets_is_drawn_and_captioned_on_the_slip(self) -> None:
         # by the name the slip gives it: the context limit is `max_context` there
@@ -998,6 +1002,9 @@ class TestPageCaptions:
 
 # The installation's settings the slip names otherwise than the interface.
 _SLIP_NAMES = {"context_limit": "max_context"}
+# The words of the language the help sheet leaves out: a decision, as a
+# caption is.
+_NOT_IN_HELP = {"/me", "/you"}
 
 
 class TestWebTheme:

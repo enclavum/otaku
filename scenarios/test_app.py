@@ -2166,18 +2166,28 @@ class TestFirstLaunch:
             assert story_id is not None
             story = app.store.stories.get(story_id)
             assert story.title == "The River That Forgot Its Name"
-            assert len(app.messages) == 18
+            assert len(app.messages) == 21
             assert app.messages[0].kind == "chapter"  # told in chapters from its first row
             # The sample's pictures, shipped in the samples' images, landed
             # on the message they are named for, through the app's own
             # intake: the files and their thumbnails are in the folder.
-            pictured = app.messages[16]
+            pictured = app.messages[14]
             assert pictured.role == "user" and len(pictured.attachments) == 2
             for picture in pictured.attachments:
                 assert app.store.files.get_picture(picture.file) is not None
                 assert app.store.files.get_thumb(picture.file) is not None
                 assert picture.width <= 1568 and picture.height <= 1568
-            assert all(not m.attachments for i, m in enumerate(app.messages) if i != 16)
+            assert all(not m.attachments for i, m in enumerate(app.messages) if i != 14)
+            # Its last reply carries the guide's marker and the illustrations
+            # its manifest names, in order, each with its prompt — the first
+            # the one shown — the pictures taken in as drawings are.
+            last = app.messages[-1]
+            assert last.role == "assistant" and "[[guide]]" in last.body
+            shown = app.api.stories.messages.get(story_id, last.id).illustrations
+            assert len(shown) == 3 and [each.selected for each in shown] == [True, False, False]
+            assert all(each.prompt and each.caption for each in shown)
+            for each in shown:
+                assert app.store.files.get_picture(each.picture.file) is not None
             ids = app.store.stories.get_messages_ids(story_id)
             assert len(app.store.scenes.get_current(story_id, ids)) == 2
             assert [c.name for c in app.store.characters.list(story_id)] == ["Maren", "Tallis"]
@@ -2185,9 +2195,8 @@ class TestFirstLaunch:
             # with its own story-so-far, nothing left for a first pass
             # (and no model on a fresh install) to rebuild.
             assert all(s.history for s in app.store.scenes.get_current(story_id, ids))
-            # The river ends on a question, and an off tool's calls are
-            # neither drawn nor sent: it lands with the questions tool on.
-            assert "questions" in [s.name for s in story.settings if s.enabled]
+            # No sample lands with a tool switched on.
+            assert "questions" not in [s.name for s in story.settings if s.enabled]
             # Each sample lands with its supervisor's trackers and the
             # states it made, so the story state shows with no model asked.
             supervisor = next(s for s in story.settings if s.name == "supervisor")
@@ -2291,7 +2300,7 @@ class TestFirstLaunch:
             app.play("Hello? Is someone there?")
             assert "No model selected" in capsys.readouterr().out
             assert app.server.requests == []
-            assert len(app.messages) == 19  # the turn is story, kept
+            assert len(app.messages) == 22  # the turn is story, kept
         finally:
             app.close()
 

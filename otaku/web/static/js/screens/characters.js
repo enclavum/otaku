@@ -2248,7 +2248,7 @@ function drawRow(popup, card) {
   const change = span("otk-ag-model__go", "change");
   change.append(arrowGlyph());
   // the name cut short where the row is narrow, the whole of it in its tooltip
-  const name = span("otk-cardact__engname", state.drawingModel || "none chosen");
+  const name = span("otk-cardact__engname", state.drawingModel || "not set");
   if (state.drawingModel) name.title = state.drawingModel;
   engine.append(name, change);
   engine.onclick = guard(async () => {

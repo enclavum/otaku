@@ -275,6 +275,8 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 button:disabled { cursor: default; }
 a { color: var(--otk-accent-ink); text-decoration: none; }
 a:hover { color: var(--otk-accent); }
+/* the guide's link to a window, underlined among the prose it stands in */
+.otk-guide__link { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 0.18em; }
 ::selection { background: var(--otk-accent-tint); }
 /* No focus ring anywhere, by decision: a dialog opening lands focus on
    its first button and Safari would draw one there. Fields show focus by
@@ -760,7 +762,8 @@ textarea.otk-editable { margin: 0; padding: 0; border: 0; }
 /* the canvas has no gap between turns: a chapter's margins stand whole,
    and the paragraph after it opens without its own gap line */
 .otk-transcript[data-transcript="canvas"] > .otk-chapter { margin: 44px 0 25px; }
-.otk-transcript[data-transcript="canvas"] > .otk-chapter + [data-join="paragraph"]::before { display: none; }
+.otk-transcript[data-transcript="canvas"] > .otk-chapter + [data-join="paragraph"]::before,
+.otk-transcript[data-transcript="canvas"] > .otk-chapter + .otk-tail-seam + .otk-tail[data-join="paragraph"]::before { display: none; }
 /* The canvas is typed in where the story is: its end editable — the TAIL
    (`transcript.showTail`) — in the text's own face, the composer's box
    standing disabled below with its verbs. */
@@ -857,7 +860,8 @@ textarea.otk-editable { margin: 0; padding: 0; border: 0; }
    and a row run on inline after it goes on under it. The gap under it is
    6px less, the room a line keeps over its letters, so the two read alike. */
 .otk-transcript[data-transcript="canvas"] :is(.otk-reply, .otk-turn) > .otk-plate { margin: var(--otk-block-gap) 0 calc(var(--otk-block-gap) - 6px); }
-.otk-transcript[data-transcript="canvas"] > :has(> .otk-plate) + [data-join="paragraph"]::before { display: none; }
+.otk-transcript[data-transcript="canvas"] > :has(> .otk-plate) + [data-join="paragraph"]::before,
+.otk-transcript[data-transcript="canvas"] > :has(> .otk-plate) + .otk-tail-seam + .otk-tail[data-join="paragraph"]::before { display: none; }
 /* A block that OPENS a reply (`.otk-ask--first`) leaves the spacing to what
    stands before the reply: the transcript's gap in the other layouts, the
    paragraph gap (`::before`) here. A reply joined inline has neither, so its
@@ -906,7 +910,8 @@ textarea.otk-editable { margin: 0; padding: 0; border: 0; }
 /* a turn's pictures: centred on a row of their own, one paragraph gap off
    the text on either side — so the paragraph after them opens no second */
 .otk-transcript[data-transcript="canvas"] .otk-thumbs { margin: 0 auto; padding: var(--otk-block-gap) 0; }
-.otk-transcript[data-transcript="canvas"] > :has(> .otk-thumbs) + [data-join="paragraph"]::before { content: none; }
+.otk-transcript[data-transcript="canvas"] > :has(> .otk-thumbs) + [data-join="paragraph"]::before,
+.otk-transcript[data-transcript="canvas"] > :has(> .otk-thumbs) + .otk-tail-seam + .otk-tail[data-join="paragraph"]::before { content: none; }
 
 /* -- CHAT. Alternating sides, aligned like a messenger, without bubbles: a
       filled, bordered box would be the only one in the design. The story sits
@@ -1300,9 +1305,15 @@ textarea.otk-editable { margin: 0; padding: 0; border: 0; }
 .otk-lightbox__open svg { fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
 .otk-lightbox__open:hover { color: var(--otk-accent-ink); }
 .otk-lightbox__files { flex: none; display: flex; gap: 2px; }
+/* nothing in the foot breaks over lines: a caption too long is cut */
+.otk-lightbox__foot > * { white-space: nowrap; }
 @media (max-width: 600px) {
   .otk-lightbox { max-width: calc(100vw - 32px); }
   .otk-lightbox__frame { width: calc(100vw - 32px); max-width: calc(100vw - 32px); }
+  /* a phone's foot: the caption a row of its own above the rest (with the
+     plate's rules below), the measure its width and height alone */
+  .otk-lightbox__foot { flex-wrap: wrap; gap: 0 8px; }
+  .otk-lightbox__bytes { display: none; }
 }
 
 /* the prefix menu: the story's own typed openers, grouped by what they reach */
@@ -1385,7 +1396,7 @@ textarea.otk-editable { margin: 0; padding: 0; border: 0; }
 .otk-plate__pips > i { width: 6px; height: 6px; border-radius: 50%; background: oklch(1 0 0 / 0.42); }
 .otk-plate__pips > i[data-edge] { width: 4px; height: 4px; }
 .otk-plate__pips > i[data-now] { background: oklch(0.984 0.005 95); }
-.otk-plate[data-many="false"] .otk-plate__pips, .otk-plate[data-drawing="true"] .otk-plate__pips { display: none; }
+.otk-plate[data-many="false"] .otk-plate__pips, .otk-plate[data-drawing="true"] .otk-plate__pips, .otk-plate[data-prompting="true"] .otk-plate__pips { display: none; }
 /* the caption: what it shows, in the prose voice, the count and the verbs */
 .otk-plate__cap { display: flex; align-items: baseline; gap: 12px; }
 .otk-plate__title { flex: 1 1 auto; min-width: 0; font-family: var(--otk-font-prose); font-size: var(--otk-size-note); font-style: italic; line-height: 1.4; color: var(--otk-muted); text-wrap: pretty; }
@@ -1411,8 +1422,13 @@ textarea.otk-editable { margin: 0; padding: 0; border: 0; }
 .otk-plate__drawing:has(> .otk-plate__preview:not([hidden]))::after { content: ""; position: absolute; inset: 0; z-index: 1; background: color-mix(in oklch, var(--otk-paper) 52%, transparent); }
 .otk-plate__drawing > .otk-plate__label, .otk-plate__drawing > .otk-plate__failure, .otk-plate__drawing > .otk-plate__creep { z-index: 2; }
 .otk-plate__drawing:has(> .otk-plate__preview:not([hidden])) > .otk-plate__label { background: none; font-size: var(--otk-size-mono-sm); color: var(--otk-ink); }
-/* the running line a reply being written runs along (`.otk-generating__rule`) */
-.otk-plate__creep { position: absolute; left: 0; right: 0; bottom: 0; height: 2px; background: repeating-linear-gradient(90deg, var(--otk-accent) 0 6px, transparent 6px 22px); animation: otk-creep 1.4s linear infinite; }
+/* the running line a reply being written runs along (`.otk-generating__rule`),
+   whole to both edges: one dash and its gap a tile, so no tile ends cut at
+   the left, slid a tile's width by a transform, which runs smooth while
+   the page is busy following the drawing */
+.otk-plate__creep { position: absolute; left: 0; right: 0; bottom: 0; height: 2px; overflow: hidden; }
+.otk-plate__creep::before { content: ""; position: absolute; top: 0; bottom: 0; left: -22px; right: 0; background: linear-gradient(90deg, var(--otk-accent) 0 6px, transparent 6px) 0 0 / 22px 100% repeat-x; animation: otk-creep-slide 1.4s linear infinite; will-change: transform; }
+@keyframes otk-creep-slide { to { transform: translateX(22px); } }
 .otk-plate__verb--stop { display: none; }
 .otk-plate[data-drawing="true"] .otk-plate__pic { border-style: dashed; border-color: var(--otk-line); cursor: default; }
 /* while the line runs it stands in the dashed foot's place, the foot clear */
@@ -1439,11 +1455,14 @@ textarea.otk-editable { margin: 0; padding: 0; border: 0; }
   .otk-lightbox[data-plate] .otk-lightbox__frame { width: min(84vw, 1280px); max-width: min(84vw, 1280px); }
 }
 
-.otk-lightbox__title { display: none; flex: 1 1 auto; min-width: 0; font-family: var(--otk-font-prose); font-size: var(--otk-size-note); font-style: italic; color: var(--otk-muted); }
+.otk-lightbox__title { display: none; flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-family: var(--otk-font-prose); font-size: var(--otk-size-note); font-style: italic; color: var(--otk-muted); }
 /* from a plate, the foot reads as any picture's — the count, the measure,
    the picture in a tab of its own — its caption after them */
 .otk-lightbox[data-plate] .otk-lightbox__title { display: inline; order: 1; }
 .otk-lightbox[data-plate] .otk-lightbox__foot .otk-btn { order: 2; }
+@media (max-width: 600px) {
+  .otk-lightbox[data-plate] .otk-lightbox__title { order: -1; flex-basis: 100%; }
+}
 /* the picture button: a hill in a frame of the shape it will draw, bare
    like the clip beside it; faint and out of reach while a picture is made */
 .otk-illpick:not([hidden]) { position: relative; flex: none; align-self: stretch; display: flex; }
@@ -2097,6 +2116,8 @@ button.otk-toolruler__cell:hover .otk-toolruler__mark { border-color: var(--otk-
 .otk-docket.is-waiting { visibility: hidden; }
 .otk-docket__body { flex: 1 1 auto; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 17px; padding: 20px 34px 16px; }
 .otk-docket__body:focus { outline: none; }
+/* the help sheet's last row stands clear of the foot */
+.otk-docket--help .otk-docket__body { padding-bottom: 19px; }
 /* the rule is drawn inside the margins, the box spans the slip: an error's
    ground reaches both edges */
 .otk-docket__foot {
@@ -3078,8 +3099,13 @@ body[data-supervisor="reading"] .otk-sv__lamp { background: var(--otk-accent); a
       The roles scroll sideways where they outrun the band (`__roles`),
       Settings standing fixed at its right, the roles passing under its edge. -- */
 .otk-panel__body--models > .otk-inuse { grid-column: 1 / -1; display: flex; align-items: flex-end; gap: 34px; padding: 0 26px; background: var(--otk-band); border-top: var(--otk-hair) solid var(--otk-line); border-bottom: var(--otk-hair) solid var(--otk-line); }
-.otk-inuse__roles { flex: 1 1 auto; min-width: 0; display: flex; align-items: flex-end; gap: 34px; overflow-x: auto; scrollbar-width: none; }
+/* sideways alone: a scroller on one axis scrolls the other too wherever
+   anything stands past it — the pressed tab's mark, a pixel under the band */
+.otk-inuse__roles { flex: 1 1 auto; min-width: 0; display: flex; align-items: flex-end; gap: 34px; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
 .otk-inuse__roles::-webkit-scrollbar { display: none; }
+/* the roles fade out where they run on under Settings, the last of them
+   scrolled clear of the fade at the end */
+.otk-inuse__roles { padding-right: 24px; -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent); mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent); }
 .otk-inuse__role { display: flex; align-items: baseline; gap: 9px; flex: none; padding: 11px 0 10px; margin-bottom: -1px; white-space: nowrap; border-bottom: var(--otk-mark) solid transparent; text-align: left; }
 .otk-inuse__role[aria-pressed="true"] { border-bottom-color: var(--otk-accent); }
 .otk-inuse__who { font-family: var(--otk-font-display); font-size: 16px; font-weight: 600; letter-spacing: -0.01em; text-transform: capitalize; color: var(--otk-muted); }

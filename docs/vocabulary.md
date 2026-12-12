@@ -24,6 +24,8 @@ updates this file in the same commit.
   story, from its head or one of its messages, into a new story.
 - A story has settings. A setting has a switch and values; a value has a
   name and a label.
+- The guide is a reply's paragraph that is `[[guide]]` alone: each
+  frontend draws its own guide there, in its medium's words.
 
 ## The agents
 

@@ -66,11 +66,25 @@ const SCREENS = {
   "/quit": () => tell("Close the tab. The server stops in the terminal."),
 };
 
-export async function run(token) {
-  /* One row of the contents, opened. The token is a UI key — what the
-     rail's button carries — and never a line anybody typed. */
+/* The screens the guide's links open at a place of their own, by the
+   place's name (`data-place`): Models on a tab (`play/guide.js`). */
+const PLACED = {
+  "/model": (place) => openModels("", place),
+};
+
+/* What the guide's links open beside the commands: the page's own
+   screens no command names, as the contents rail opens them. Never a row
+   of `SCREENS`, which holds the terminal's commands alone. */
+const LINKED = {
+  "/characters": () => openLibrary(),
+};
+
+export async function run(token, place = "") {
+  /* One row of the contents, opened — at `place` where a link names one
+     and its screen has places. The token is a UI key — what the rail's
+     button or a guide's link carries — and never a line anybody typed. */
   try {
-    const screen = SCREENS[token];
+    const screen = place && PLACED[token] ? () => PLACED[token](place) : (SCREENS[token] ?? LINKED[token]);
     if (screen) await screen();
     else console.warn("otaku: no screen for", token);
   } catch (e) {

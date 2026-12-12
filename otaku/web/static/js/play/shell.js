@@ -40,6 +40,15 @@ let drawn = null;
 // What the offline line says — needed in two places, so it is named once.
 const GONE = "otaku is down";
 
+/* Why the picture button cannot picture a story not made yet, which has
+   no story to ask: the backend's sentences, copied — none to draw with
+   (`app.models.services.find_drawing_client`), no model to write what to
+   draw and nothing to picture yet (`story.illustrations.services`'
+   `_NO_MODEL`, `_AFTER_A_REPLY`). */
+const _NO_DRAWING_MODEL = "No drawing model is chosen.";
+const _NO_MODEL = "No model selected.";
+const _NOTHING_TO_ILLUSTRATE = "Nothing to illustrate.";
+
 // The provider line is drawn from two reads: the facts, and how full the
 // next request is ("85% of 64K", the backend's sentence; "" while
 // the window is not known) — each kept here, so either redraws the line.
@@ -84,11 +93,19 @@ function factsOf(app, story, illustrator = null) {
     layout: story === null ? "manuscript" : story.mode === "story" ? "canvas" : story.layout,
     completion_type: story?.completion_type ?? "chat",
     can_attach: story?.can_attach ?? model?.can_attach ?? false,
-    // the story's illustrator can picture its newest reply: the composer's
-    // picture button is offered, in the story's own shape
+    // the story's illustrator can draw at all — a /draw line, the words
+    // typed — and picture its newest reply now, and why not; a story not
+    // made yet by the drawing model kept for every story, and its words
+    // copied (`illustrations.services`, `app.models.services`)
+    can_draw: story ? story.can_draw : Boolean(app.models?.illustration),
     can_illustrate: story?.can_illustrate ?? false,
-    // why it waits, able to draw, where only a reply is missing
-    illustrate_issue: story?.illustrate_issue ?? "",
+    illustrate_issue: story
+      ? story.illustrate_issue
+      : !app.models?.illustration
+        ? _NO_DRAWING_MODEL
+        : !model
+          ? _NO_MODEL
+          : _NOTHING_TO_ILLUSTRATE,
     illustration_aspect: illustrator?.values?.find((value) => value.name === "aspect")?.value ?? "landscape",
     // a model is saved for dictation: the composer's microphone is offered
     can_dictate: Boolean(app.models?.dictation),
@@ -144,11 +161,10 @@ export function showFacts(facts) {
   for (const button of $$("[data-book]")) button.hidden = !facts.turns;
   // The microphone, while a model is saved for dictation (`facts.can_dictate`).
   for (const button of $$("[data-dictate]")) button.hidden = !facts.can_dictate;
-  // The picture button, while the story's illustrator can picture its
-  // newest reply (`facts.can_illustrate`) — out of reach, saying why, while
-  // only the reply is missing — in the story's own shape.
-  for (const pick of $$("[data-ill-pick]")) pick.hidden = !facts.can_illustrate && !facts.illustrate_issue;
-  showStoryAspect(facts.illustration_aspect, facts.illustrate_issue);
+  // The picture button, always there, in the story's own shape: out of
+  // reach, saying why, while the story cannot picture its newest reply
+  // (`facts.illustrate_issue`) — but for the words typed, where it can draw.
+  showStoryAspect(facts.illustration_aspect, facts.illustrate_issue, facts.can_draw);
   // Revert is offered by an Undo or a Regen alone (`commands.offerRevert`)
   // and withdrawn here once anything else left nothing to take back, or
   // another story is drawn: it was offered for this one.

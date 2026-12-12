@@ -39,8 +39,21 @@ reads — the context, the agents' reads, the word count and an export
 all leave it out — its picture drawn from PROMPT with the story's
 addition and attached to it, refused before it is recorded where the
 story cannot be illustrated, and a regenerate at it refused. Both
-frontends type it; the page shows its picture under it, the terminal
-the line alone.
+frontends type it, and the page's picture button sends one of the words
+in its box (never the one text's own end, the story itself); the page
+shows its picture under it, the terminal the line alone.
+
+THE GUIDE is a paragraph of a reply that is `[[guide]]` and nothing else:
+each frontend draws its own guide in its place — where its models, its
+stories and its help are — in its medium's words, never the backend's,
+which passes the marker on as typed, to the wire and the model too. The
+page's is `js/play/guide.js`, its links opening their windows
+(`data-command`, a Models tab by `data-place` — `commands.PLACED` — and
+the page's own screens no command names in `commands.LINKED`, never a
+row of `SCREENS`, which holds the terminal's commands alone); the
+terminal's is `tty/guide.py`, its keys read off `commands.SHORTCUTS`.
+Change where the marker is read, change both. The book leaves it out:
+it is no part of the story.
 
 ## The commands
 

@@ -1,6 +1,6 @@
 """A story's illustrations as a frontend reaches them: whether the story
-can be illustrated (`can_illustrate`), why it waits for a reply where it
-cannot yet (`find_illustrate_issue`), and the refusal where it cannot
+can draw at all (`can_draw`), whether it can be illustrated now
+(`can_illustrate`) and why not (`find_illustrate_issue`), and the refusal where it cannot
 (`validate_illustrator`); the illustrator asked for a picture of a
 message (`illustrate`), its work read as it stands — its progress and
 the picture so far among it (`get_illustrator_work`, `get_preview`) —
@@ -39,12 +39,10 @@ from otaku.store.schema import Illustration, Message
 
 NO_SUCH_ILLUSTRATION = "No such illustration in this story."
 _OFF = "The illustrator is off for this story."
-# Why the picture button waits — what it pictures is the newest reply —
-# and the way to a picture meanwhile.
-_AFTER_A_REPLY = (
-    "Can only illustrate the story after an assistant turn.\n"
-    "You can use the /draw command to generate an image with a custom prompt."
-)
+# Why the picture button waits: what it pictures is the newest reply, and
+# a model in use writes what to draw.
+_AFTER_A_REPLY = "Nothing to illustrate."
+_NO_MODEL = "No model selected."
 _DOES_NOT_FIT = (
     "The story does not fit the model's context, even summarized, "
     "so the illustrator cannot read it."
@@ -89,31 +87,36 @@ class IllustratorWork:
 # ---------- whether the story can be illustrated ----------
 
 
+def can_draw(app: App, story_id: int) -> bool:
+    """Whether the story's illustrator can draw a picture at all: on, and
+    the engine it draws by able to draw — all a `/draw` line asks, which no
+    model writes."""
+    settings = settings_of(app, story_id)
+    return settings.illustrator.enabled and not find_drawing_issue(app, settings)
+
+
 def can_illustrate(app: App, story_id: int, newest: Message | None) -> bool:
     """Whether the story's newest message — `newest`, the head — can be
-    pictured: a reply, the story's illustrator on, a model in use to write
-    what to draw, and the engine it draws by able to draw."""
-    return _is_reply(newest) and _can_draw(app, story_id)
+    pictured now (`find_illustrate_issue`)."""
+    return not find_illustrate_issue(app, story_id, newest)
 
 
 def find_illustrate_issue(app: App, story_id: int, newest: Message | None) -> str:
-    """Why the story's illustrator, able to draw, cannot picture it now:
-    its newest message — `newest`, the head — is no reply. "" where it can,
-    and where it could not draw anyway."""
-    return _AFTER_A_REPLY if not _is_reply(newest) and _can_draw(app, story_id) else ""
-
-
-def _is_reply(newest: Message | None) -> bool:
-    return newest is not None and newest.role == "assistant"
-
-
-def _can_draw(app: App, story_id: int) -> bool:
-    """The story's illustrator on, a model in use to write what to draw,
-    and the engine it draws by able to draw."""
-    if app._model(ModelRole.WRITING) is None:
-        return False
+    """Why the story's illustrator cannot picture its newest message —
+    `newest`, the head — now, the first that holds: it is off, its engine
+    cannot draw, no model is in use to write what to draw, or the message
+    is no reply. "" where it can."""
     settings = settings_of(app, story_id)
-    return settings.illustrator.enabled and not find_drawing_issue(app, settings)
+    if not settings.illustrator.enabled:
+        return _OFF
+    issue = find_drawing_issue(app, settings)
+    if issue:
+        return issue
+    if app._model(ModelRole.WRITING) is None:
+        return _NO_MODEL
+    if newest is None or newest.role != "assistant":
+        return _AFTER_A_REPLY
+    return ""
 
 
 def validate_illustrator(app: App, story_id: int) -> None:

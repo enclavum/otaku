@@ -42,6 +42,7 @@ import {
   element,
   pickFile,
   row,
+  showInStrip,
   span,
   svgElement,
   switchButton,
@@ -271,6 +272,11 @@ function show(view, tab, targetId = null) {
   for (const button of $$(".otk-tab", view.popup)) {
     button.setAttribute("aria-selected", String(button.dataset.tab === tab));
   }
+  // the tab whole where a phone's strip scrolls sideways, a gutter past it
+  // — once the dossier is laid out, on its opening too
+  const selected = $(`.otk-tab[data-tab="${tab}"]`, view.popup);
+  const strip = selected?.closest(".otk-tabs");
+  if (strip) requestAnimationFrame(() => showInStrip(selected, strip, 16));
   for (const pane of $$("[data-pane]", view.popup)) {
     pane.hidden = pane.dataset.pane !== tab;
   }

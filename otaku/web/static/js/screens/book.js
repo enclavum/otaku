@@ -26,6 +26,7 @@
 import { api } from "../api/index.js";
 import { $, $$, element, span } from "../kit/dom.js";
 import { typeset } from "../kit/prose.js";
+import { isGuide } from "../play/guide.js";
 import * as held from "../play/held.js";
 import { isToken } from "../play/language.js";
 
@@ -86,7 +87,8 @@ function storyBlocks(messages) {
     words
       .split(/\n\s*\n/)
       .map((paragraph) => paragraph.trim())
-      .filter(Boolean)
+      // the guide is the page's, never the story's (`play/guide.js`)
+      .filter((paragraph) => paragraph && !isGuide(paragraph))
       .forEach((text, i) => {
         if (i === 0 && !isTurn && message.join_type === "inline" && runOn) {
           runOn.text = `${runOn.text} ${text}`;

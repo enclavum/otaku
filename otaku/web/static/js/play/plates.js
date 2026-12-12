@@ -24,7 +24,9 @@
    frame shows: the story's own, else the one its newest reply's pictures
    keep, the other two then out of reach in its picker; holding it,
    right-click or ArrowUp raises the picker, and a shape picked there is
-   the story's from then on. While a picture is being made, nothing that
+   the story's from then on. With words typed in the box it draws them
+   instead, sent as a /draw line in the story's shape — never the one
+   text's own end, which is the story. While a picture is being made, nothing that
    would disturb it is in reach: the picture button, Send, every plate's
    redraw and retry, and the last exchange's Regen, Undo and Revert where
    the picture is of its reply.
@@ -57,8 +59,10 @@ const _STOPPING = "stopping…";
 // What the same verb asks once it is over: one stopped drawn again, one
 // that failed tried again — both its job asked again (`retry`).
 const _ENDED_VERBS = { cancelled: "redraw", failed: "retry" };
-// The caption of the picture being made, before it has one of its own.
+// The caption of the picture being made, before it has one of its own: a
+// reply's, and a /draw line's.
 const _MAKING = "Drawing the scene…";
+const _MAKING_DRAW_LINE = "Drawing the picture…";
 /* Where the negative prompt starts in the prompt's box — the line
    Stable Diffusion's own tools write a picture's prompts in: what stands
    before it is the positive prompt, what follows it the negative one; a
@@ -125,6 +129,12 @@ let isElsewhere = false;
 let storyAspect = "landscape";
 // Why the picture button cannot picture the story now — "" where it can.
 let waitingFor = "";
+// Whether the story can draw at all — the words typed, where the scene
+// cannot be pictured: the picture button wholly out of reach without.
+let canDraw = false;
+// The words typed in the box and how they are drawn, the composer's
+// (`drawTypedWith`): what the picture button draws in place of the scene.
+let typed = { read: () => "", draw: () => {} };
 
 /** How the transcript changes the flow with the reader's place kept. */
 export function whenPlatesChange(change) {
@@ -151,6 +161,7 @@ export function makeReplyPlate(turn) {
     isMaking: false,
     failure: "",
     aspect: versions[0].aspect,
+    isDrawLine: turn.kind === "draw",
   });
   render(plate);
   return plate;
@@ -170,10 +181,17 @@ export function makeDrawingPlate(messageId) {
     isCancelled: false,
     caption: "",
     aspect: storyAspect,
+    isDrawLine: true,
   });
   render(plate);
   $(".otk-plate__phase", plate).textContent = _DRAWING;
   return plate;
+}
+
+/** How the picture button reaches the words typed in the box: what is
+    typed ("" for nothing) and how it is sent to be drawn, as a /draw line. */
+export function drawTypedWith(read, draw) {
+  typed = { read, draw };
 }
 
 /** The story held's illustrator followed now — after a /draw line, whose
@@ -193,12 +211,14 @@ export function wire() {
 
 /** The story held's own shape, its illustrator setting's (`aspect`), as
     the facts read it: the picture button drawn in it again. */
-export function showStoryAspect(aspect, issue = "") {
-  /* The story's shape, and why the picture button cannot picture the
-     story now where it waits for a reply ("" where it can): out of reach
-     then, its shapes still raised to pick the story's. */
+export function showStoryAspect(aspect, issue = "", isAbleToDraw = false) {
+  /* The story's shape, why the picture button cannot picture the story
+     now ("" where it can) and whether it can draw at all: unable to,
+     wholly out of reach, saying why; able, out of reach but for the words
+     typed, its shapes still raised to pick the story's. */
   storyAspect = aspect;
   waitingFor = issue;
+  canDraw = isAbleToDraw;
   for (const pick of $$("[data-ill-pick]")) closePicker(pick);
   paintPickers();
 }
@@ -433,7 +453,7 @@ function render(plate) {
     verb.disabled = false;
   }
   // one being made goes by what it shows as soon as that is written
-  const making = pile.caption || _MAKING;
+  const making = pile.caption || (pile.isDrawLine ? _MAKING_DRAW_LINE : _MAKING);
   const caption = isMakingShown ? making : (shown?.caption ?? "");
   plate.setAttribute("aria-label", caption || _LABEL);
   $(".otk-plate__title", plate).textContent = caption;
@@ -677,7 +697,8 @@ async function redrawPlate(
   const plate = makePlate(messageId);
   const selected = versions.findIndex((each) => each.selected);
   const at = isMaking ? versions.length : selected < 0 ? versions.length - 1 : selected;
-  piles.set(plate, { versions, at, isMaking, failure, isCancelled, caption, aspect });
+  const isDrawLine = message.kind === "draw";
+  piles.set(plate, { versions, at, isMaking, failure, isCancelled, caption, aspect, isDrawLine });
   render(plate);
   if (old) reflow(() => old.replaceWith(plate), { shrinking: true });
   /* Right after the turn's words, as a stored turn draws it: ahead of the
@@ -799,6 +820,13 @@ function markBusy(isBusy) {
 
 // ---------- the picture button ----------
 
+function typedNow() {
+  /* The words the button draws in place of the scene: the box's — never
+     the one text's own end, which is the story itself (`/draw` typed
+     there draws instead). "" for none. */
+  return transcript.dataset.transcript === "canvas" ? "" : typed.read();
+}
+
 function lockedAspect() {
   /* The shape the newest message's pictures keep, where it is a reply — a
      message's pictures share one — or null where it has none: a picture of
@@ -815,7 +843,9 @@ function lockedAspect() {
     where the pictures hold one, the other two out of reach: drawn again
     whenever a plate is, or the transcript. */
 export function paintPickers() {
-  const lock = lockedAspect();
+  // words typed: a /draw line, drawn in the story's shape whatever the scene's
+  const isTyped = Boolean(typedNow());
+  const lock = isTyped ? null : lockedAspect();
   const shape = _SHAPES[lock ?? storyAspect] ?? "wide";
   const locked = lock && _SHAPES[lock];
   for (const pick of $$("[data-ill-pick]")) {
@@ -825,12 +855,14 @@ export function paintPickers() {
     const frame = $("rect", button);
     for (const [name, value] of Object.entries({ x, y, width, height })) frame.setAttribute(name, value);
     $("path", button).setAttribute("d", hill);
-    const title = waitingFor
-      ? `${waitingFor}\nHold to choose the shape.`
-      : `Illustrate the scene, ${shape} · ${locked ? `this scene’s pictures are ${locked}` : "hold to choose the shape"}`;
+    // how the shapes are raised: held on a touch screen, right-clicked elsewhere
+    const raise = window.matchMedia("(pointer: coarse)").matches ? "Hold" : "Right-click";
+    const doing = isTyped ? "Draw a picture from the prompt." : waitingFor || "Illustrate the scene.";
+    // unable to draw at all, it says why and nothing more: no shape to raise
+    const title = canDraw ? `${doing} ${raise} to choose the shape` : waitingFor;
     button.title = title;
     button.setAttribute("aria-label", title);
-    button.setAttribute("aria-disabled", String(Boolean(waitingFor)));
+    button.setAttribute("aria-disabled", String(!canDraw || (Boolean(waitingFor) && !isTyped)));
     for (const option of $$("[data-ill-shape]", pick)) {
       const named = option.dataset.illShape;
       option.setAttribute("aria-pressed", String(named === shape));
@@ -851,6 +883,7 @@ function wirePicker(pick) {
   let isHeld = false;
   let ignoreClickUntil = 0;
   const open = () => {
+    if (!canDraw) return; // nothing to draw with: no shape to pick
     paintPickers();
     pick.setAttribute("data-open", "");
     button.setAttribute("aria-expanded", "true");
@@ -885,7 +918,7 @@ function wirePicker(pick) {
       return;
     }
     if (pick.hasAttribute("data-open")) closePicker(pick);
-    else if (!waitingFor) illustrate();
+    else drawOrIllustrate();
   });
   button.addEventListener("keydown", (event) => {
     if (event.key !== "ArrowUp") return;
@@ -914,14 +947,21 @@ function closePicker(pick) {
   $("[data-illustrate]", pick)?.setAttribute("aria-expanded", "false");
 }
 
+function drawOrIllustrate() {
+  // the words typed, where there are some; else the scene, where it can be
+  if (!canDraw) return;
+  if (typedNow()) typed.draw();
+  else if (!waitingFor) illustrate();
+}
+
 async function pickShape(aspect) {
   /* A shape picked: the story's own from then on, then a picture drawn in
-     it where the story can be pictured now — but where the newest reply's
-     pictures hold one, which is the one drawn and changes nothing of the
-     story's. */
+     it — the words typed, else the scene where it can be pictured now —
+     but where the newest reply's pictures hold one and nothing is typed,
+     which is the one drawn and changes nothing of the story's. */
   const story = held.story();
   if (story === null) return;
-  if (!lockedAspect() && aspect !== storyAspect) {
+  if ((typedNow() || !lockedAspect()) && aspect !== storyAspect) {
     const saved = await api.stories.settings.update(story, "illustrator", { values: { aspect } });
     if (saved.refused) {
       complain(saved.notice);
@@ -930,5 +970,5 @@ async function pickShape(aspect) {
     storyAspect = aspect;
     paintPickers();
   }
-  if (!waitingFor) illustrate();
+  drawOrIllustrate();
 }

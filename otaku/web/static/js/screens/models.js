@@ -16,7 +16,7 @@
 
 import { api } from "../api/index.js";
 import { askConfirm, browser, closeAll, footnote, guard, popups, report } from "../kit/browser.js";
-import { $, $$, actionButton, element, row, span } from "../kit/dom.js";
+import { $, $$, actionButton, element, row, showInStrip, span } from "../kit/dom.js";
 import { contextLabel, gigabytes } from "../kit/format.js";
 import * as held from "../play/held.js";
 import { facts, landed, showFacts } from "../play/shell.js";
@@ -29,7 +29,7 @@ import { facts, landed, showFacts } from "../play/shell.js";
    story's, there while a story is held; the illustrator's the story's
    where it has one, else the one kept for the stories that name none. */
 const _ROLES = [
-  { name: "writing", label: "writing", kind: "completion", use: "Use for writing" },
+  { name: "writing", label: "writing", kind: "completion", use: "Use for writing", noneSet: "not set" },
   {
     name: "extraction",
     label: "extractor",
@@ -48,7 +48,7 @@ const _ROLES = [
     noneSet: "uses writing",
     noneSetTitle: "uses the writing model",
   },
-  { name: "illustrator", label: "illustrator", kind: "drawing", use: "Use for the illustrator", noneSet: "none chosen" },
+  { name: "illustrator", label: "illustrator", kind: "drawing", use: "Use for the illustrator", noneSet: "not set" },
   {
     name: "dictation",
     label: "dictation",
@@ -310,10 +310,16 @@ function drawRoles(state) {
   settings.dataset.role = _SETTINGS;
   settings.append(span("otk-inuse__who", _SETTINGS));
   settings.onclick = () => press(state, _SETTINGS);
+  // drawn again where the reader had scrolled them to
+  const was = $(".otk-inuse__roles", state.popup)?.scrollLeft ?? 0;
   $("[data-roles]", state.popup).replaceChildren(scroll, settings);
+  scroll.scrollLeft = was;
   for (const button of $$(".otk-inuse__role", state.popup)) {
     button.setAttribute("aria-pressed", String(button.dataset.role === state.role));
   }
+  // the pressed role whole, clear of the fade at the strip's end (its padding)
+  const pressed = $('.otk-inuse__role[aria-pressed="true"]', scroll);
+  if (pressed) showInStrip(pressed, scroll, parseFloat(getComputedStyle(scroll).paddingRight) || 0);
 }
 
 /** A role pressed: the kind of model the columns list is its, `provider`

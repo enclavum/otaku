@@ -263,6 +263,7 @@ def _story(app: App, record: StoryRecord) -> Story:
         next_join=domain_messages.next_join(record.newest, layout),
         completion_type=layout.completion_type(facts.can_complete_text),
         can_attach=domain_settings.can_attach(facts, layout),
+        can_draw=domain_illustrations.can_draw(app, record.story.id),
         can_illustrate=domain_illustrations.can_illustrate(app, record.story.id, record.newest),
         illustrate_issue=domain_illustrations.find_illustrate_issue(
             app, record.story.id, record.newest

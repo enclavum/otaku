@@ -1,15 +1,16 @@
 """A story's illustrations through the interface: the illustrator asked
 for a picture of a message, its work read while it writes and draws —
-its step and its picture so far — and stopped; whether the story can be
-illustrated; and an illustration riding its message, read, drawn again
-with its prompt edited, selected and deleted.
+its step and its picture so far — and stopped; whether the story can
+draw at all, whether it can be illustrated now and why not; and an
+illustration riding its message, read, drawn again with its prompt
+edited, selected and deleted.
 """
 
 from pathlib import Path
 
 import pytest
 
-from otaku.backend.api import Conflict, Invalid, NotFound
+from otaku.backend.api import Conflict, Invalid, ModelRef, ModelRole, NotFound
 from otaku.providers import DrawingAspect
 from scenarios.api.story.test_agents import (
     PATIENCE,
@@ -19,8 +20,8 @@ from scenarios.api.story.test_agents import (
     wait_until,
 )
 from scenarios.support import server as scripted
-from scenarios.support.drawing import PREVIEW, STEPS, DrawingServer
-from scenarios.support.harness import App
+from scenarios.support.drawing import PREVIEW, STEPS, WORKFLOW, DrawingServer
+from scenarios.support.harness import App, launch, set_config_provider, set_drawing_provider
 
 
 class TestIllustrator:
@@ -125,25 +126,45 @@ class TestIllustrator:
         try:
             story = illustrating(app)
             app.play("I climb the stairs.")
-            assert app.api.stories.get(story).illustrate_issue == ""
+            told = app.api.stories.get(story)
+            assert (told.can_draw, told.can_illustrate, told.illustrate_issue) == (True, True, "")
             app.play("/chapter The Tower")
             told = app.api.stories.get(story)
-            # able to draw, it says why it waits: the head is no reply
-            assert not told.can_illustrate and told.illustrate_issue
+            # able to draw — a /draw line still can — it says why it waits:
+            # the head is no reply
+            assert told.can_draw and not told.can_illustrate and told.illustrate_issue
         finally:
             app.close()
 
-    def test_a_story_that_cannot_draw_says_no_reply_is_awaited(
+    def test_a_story_whose_illustrator_is_off_can_draw_nothing_and_says_so(
         self, server: scripted.ModelServer, drawing: DrawingServer, tmp_path: Path
     ) -> None:
         app = illustrated(server, drawing, tmp_path)
         try:
             story = illustrating(app)
             app.play("I climb the stairs.")
-            app.play("/chapter The Tower")
             app.api.stories.settings.update(story, "illustrator", enabled=False)
             told = app.api.stories.get(story)
-            assert not told.can_illustrate and told.illustrate_issue == ""
+            assert not (told.can_draw or told.can_illustrate)
+            # the switch is said first, a reply at the head or not
+            assert told.illustrate_issue
+            app.play("/chapter The Tower")
+            assert app.api.stories.get(story).illustrate_issue == told.illustrate_issue
+        finally:
+            app.close()
+
+    def test_without_a_model_in_use_it_draws_but_cannot_picture_the_scene(
+        self, server: scripted.ModelServer, drawing: DrawingServer, tmp_path: Path
+    ) -> None:
+        root = tmp_path / "state"
+        set_config_provider(root, server, name="llamacpp")
+        set_drawing_provider(root, drawing.url)
+        app = launch(root, server, spec=None)
+        try:
+            app.api.app.update(models={ModelRole.ILLUSTRATION: ModelRef("comfyui", WORKFLOW)})
+            told = app.api.stories.get(app.ensure_story())
+            # a /draw line asks no model: it can draw, and says why the scene waits
+            assert told.can_draw and not told.can_illustrate and told.illustrate_issue
         finally:
             app.close()
 

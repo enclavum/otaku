@@ -80,8 +80,12 @@ held to the structured prompt's schema,
 (`prompt.build_response_schema`), an answer beside it (`example.jsonc`)
 that changes with it. The page alone reaches the illustrator
 (`api.stories.illustrator`, `api.stories.illustrations`, a message's
-`illustrations`, `Story.can_illustrate`), drawing a message's picture as
-a plate (`js/play/plates.js`); the terminal has no door to it.
+`illustrations`, `Story.can_draw`, `can_illustrate` and
+`illustrate_issue`), drawing a message's picture as a plate
+(`js/play/plates.js`); the terminal has no door to it. Its picture
+button is always there: out of reach, saying why, where the story cannot
+draw at all; able to, it pictures the newest reply where a model is in
+use, and draws the words typed in the box whether or not one is.
 
 The warm-up has ONE rule (`AgentOrchestrator._warm_up_decision`): the
 story's next request, as a turn would send it, is warmed where it first

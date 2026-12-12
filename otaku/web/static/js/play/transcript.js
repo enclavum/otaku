@@ -23,6 +23,7 @@ import { api } from "../api/index.js";
 import { editable, edited } from "../kit/browser.js";
 import { $, $$, element, span, svgElement } from "../kit/dom.js";
 import { duration } from "../kit/format.js";
+import { withGuide } from "./guide.js";
 import * as held from "./held.js";
 import { thumbs } from "../kit/pictures.js";
 import { typesetBody } from "../kit/prose.js";
@@ -1200,7 +1201,7 @@ function replyNodes(segments, callNode, { inline = false } = {}) {
   const flush = () => {
     if (!prose) return;
     if (between) out.push(blockGap());
-    out.push(...typesetBody(prose));
+    out.push(...withGuide(prose, typesetBody)); // the page's guide where its marker stands
     prose = "";
     sawProse = true;
     between = false;

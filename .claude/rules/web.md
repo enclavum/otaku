@@ -102,7 +102,11 @@ through it too.
 - **A picture's face is the page's** (`js/kit/faces.js`): the terminal
   shows no pictures, so where a face stands is found here, by the
   vendored anime face detector on onnxruntime-web — drawn faces and
-  photographed alike — and never asked of the backend.
+  photographed alike — and never asked of the backend. It runs on the
+  page's own thread, so it is asked only once the page is idle, the
+  picture drawn whole meanwhile, and what it found is kept in the
+  browser by the picture's file (`play/state.js`), which never changes:
+  a page opened again loads no detector for a picture it has seen.
 - **`otaku/web/api.yaml`** is updated by any change to `ROUTES`,
   `STREAMS` or a path the server holds, in the same commit, its
   `info.version` set to the app version the surface last changed in;
