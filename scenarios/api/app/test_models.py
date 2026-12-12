@@ -320,7 +320,8 @@ class TestThink:
         # omlx's status says the template has the toggle: on or off, no
         # rung, under a budget its own sampler holds — so a number of
         # tokens is taken too, 0 = off, saved as the level is, and each
-        # is spelled on the wire: off as none, on as the flag alone, a
+        # is spelled on the wire: off as none by the template alone (a
+        # budget of 0 empties mlx-vlm's replies), on as the flag alone, a
         # budget as the number with the flag on.
         server = scripted.ModelServer(models=("test-model",))
         server.status = True
@@ -351,7 +352,7 @@ class TestThink:
                     "enable_thinking": False,
                     "reasoning_effort": "none",
                 }
-                assert body["thinking_budget"] == 0
+                assert "thinking_budget" not in body
                 app.play("/set think on")
                 app.play("I look around.")
                 body = app.server.requests[-1]
@@ -472,7 +473,8 @@ class TestThink:
         # omlx forwards chat_template_kwargs into the template and drops
         # a request-level reasoning_effort unread: the flag gates thinking
         # — a level enables, off disables, default sends nothing — and the
-        # effort rides beside it for the templates that grade theirs.
+        # effort rides beside it for the templates that grade theirs. Off
+        # sends no budget: mlx-vlm reads 0 as closing thinking at once.
         set_config_provider(tmp_path / "state", server, name="omlx")
         app = launch(tmp_path / "state", server, spec="omlx/test-model")
         try:
@@ -490,7 +492,7 @@ class TestThink:
                 "enable_thinking": False,
                 "reasoning_effort": "none",
             }
-            assert body["thinking_budget"] == 0  # omlx's own sampler, whatever the template reads
+            assert "thinking_budget" not in body
             app.play("/set think unset")
             app.play("We walk on.")
             assert "chat_template_kwargs" not in app.server.requests[-1]

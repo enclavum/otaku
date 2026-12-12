@@ -549,7 +549,7 @@ class TestChatCompletion:
             ("generic", {**EFFORT_NONE, **TEMPLATE_OFF, **BUDGETS_OFF}),
             ("llamacpp", {**TEMPLATE_OFF, "thinking_budget_tokens": 0}),
             ("koboldcpp", {**EFFORT_NONE, **FLAG_OFF, "thinking_budget_tokens": 0}),
-            ("omlx", {**TEMPLATE_OFF, "thinking_budget": 0}),
+            ("omlx", TEMPLATE_OFF),  # no budget for off: mlx-vlm empties the reply at 0
             ("ollama", EFFORT_NONE),
             ("openrouter", EFFORT_NONE),
             ("nanogpt", EFFORT_NONE),
@@ -561,7 +561,7 @@ class TestChatCompletion:
     ) -> None:
         # The table every provider is promised by: the template's flag
         # and word where a local engine forwards them, its own budget
-        # where it holds one, the effort alone on the catalogs, Ollama
+        # where it holds one (but omlx's), the effort alone on the catalogs, Ollama
         # and LM Studio — and the turn plays in every case.
         client = ALL_CLIENTS[kind](_config(server, kind, api_key="k"))
         _, text, _ = _drain(
