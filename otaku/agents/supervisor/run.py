@@ -67,7 +67,7 @@ from otaku.store import Store
 from otaku.store.schema import Message
 
 # The largest answer, with room to spare: what a review may write.
-_ANSWER_TOKENS = 1_024
+_ANSWER_TOKENS = 2_048
 
 # Whose the prompt is, as a request names the owner of what it carries
 # besides the story, and what its requests and usage are filed under.

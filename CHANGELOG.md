@@ -31,6 +31,14 @@ Illustrator agent (web interface only):
 **Book view**. You can read your story as a book, with page turns, by clicking the button in the
 left panel. In the book, you have the option to hide your turns.
 
+## [0.11.1] - 2026-12-03
+
+Improvements:
+
+- Add a "regenerate" button to the expanded state panel in the web interface — it can be used if the
+  supervisor hasn't fully captured the story state.
+- Allow the supervisor a longer answer, so that more custom trackers can be configured.
+
 ## [0.11.0] - 2026-11-29
 
 *Disclaimer*: the supervisor agent is still in beta, and
