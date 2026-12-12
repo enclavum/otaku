@@ -41,7 +41,7 @@ jobs:
     runs-on: ${{ matrix.os }}
     # Windows on Python 3.11 and 3.12 runs the suite two to three times
     # slower than any other job.
-    timeout-minutes: 45
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
