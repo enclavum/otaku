@@ -38,6 +38,14 @@ EDITOR_QUIRKS = {
         "a primitive wired through a reroute into a subgraph's input: the editor "
         "drops its value for the inner node's own"
     ),
+    "api_google_gemini_omni_flash_i2v": (
+        "an image wired into a growing input inside a dynamic combo: the editor "
+        "rebuilds those slots as it loads and drops the wire"
+    ),
+    "image_p_h3_image_edit": (
+        "a prompt wired after a node's growing inputs: the editor rebuilds them as "
+        "it loads and the wire misses the slot it was saved to"
+    ),
 }
 
 # Every node type named made alone in the editor, each widget set away from
@@ -215,8 +223,10 @@ def shape_of(
 ) -> collections.Counter[Any]:
     """The graph as its nodes, ids aside: each its class, then the inputs
     its definition declares — but those set `aside`, by class and input — a
-    value as it is, a number as a number, and a wire as the shape of the
-    node it comes from and which of its outputs."""
+    value as ComfyUI's server reads it (a wrapped one as what it wraps:
+    the editor wraps a curve or not by where it sits), a number as a
+    number, and a wire as the shape of the node it comes from and which of
+    its outputs."""
     graph = {
         node_id: node for node_id, node in graph.items() if node.get("class_type") in object_info
     }
@@ -237,6 +247,8 @@ def shape_of(
             if is_wire(value):
                 parts.append((name, "wire", shape(value[0], depth + 1), value[1]))
             else:
+                if isinstance(value, dict) and "__value__" in value:
+                    value = value["__value__"]
                 if isinstance(value, float) and value.is_integer():
                     value = int(value)
                 parts.append((name, json.dumps(value, sort_keys=True)))

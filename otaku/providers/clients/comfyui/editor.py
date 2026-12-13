@@ -9,12 +9,18 @@ order its definition lays its widget inputs out — a dynamic combo's chosen
 option adding its own inputs after it, named `<combo>.<input>` — with values
 of its own mixed in: what to do with a seed after a run (after every input
 declaring `control_after_generate`, and every one named a seed) and an
-upload button's (after a choice declaring one). A list value is wrapped so
-the API does not read it as a wire; an empty one is not sent. Wires are
+upload button's (after a choice declaring one). A node an editor saved by
+name as well (`widgets_values_named`) is read by name alone, as the editor
+restores it: a widget not named there keeps its initial value. A list value
+is wrapped so the API does not read it as a wire, a curve in the typed
+wrapper the editor gives it; an empty one is not sent, nor a view the
+editor keeps for itself (a camera angle's). A custom combo sends the
+options its reader wrote and the chosen one's place among them. Wires are
 listed apart (`links`) and turned into the API's `[node id, output]`,
 followed through what the API has no node for: reroutes, primitives (whose
 value becomes the literal) and bypassed nodes (passed through to their input
-of the same type) — a muted node's wire dropped, the widget's own value kept
+of the same type — a slot of several, `IMAGE,MASK`, matching any of them) —
+a muted node's wire dropped, the widget's own value kept
 where there is one. Notes are left out. Subgraphs are flattened first, their
 nodes named `<instance>:<inner id>`, the values an instance promotes laid on
 its inner nodes; a bypassed or muted instance is passed around whole.
@@ -41,6 +47,13 @@ _DYNAMIC_COMBO = "COMFY_DYNAMICCOMBO_V3"
 _QUEUE_TIME = frozenset({"LOAD_3D", "LOAD_3D_ANIMATION", "WEBCAM", "PREVIEW_3D", "AUDIO_RECORD"})
 # Views the editor sends as the same empty value whatever they show.
 _VIEWS: dict[str, Any] = {"IMAGECOMPARE": ["", ""]}
+# Views it saves and never sends, by the widget type an input declares.
+_UNSENT = frozenset({"CAMERA_ANGLE_VIEW"})
+# Values it sends in a typed wrapper, by their type.
+_TYPED = frozenset({"CURVE"})
+# The combo whose options its reader writes: the editor saves the choice,
+# its place among them, then each option (`option1`…), and sends them all.
+_CUSTOM_COMBO = "CustomCombo"
 # Inputs the editor gives a seed's control whatever their definition says.
 _SEEDS = frozenset({"seed", "noise_seed"})
 _CONTROL = "control_after_generate"
@@ -100,6 +113,7 @@ def convert_to_api(
         inputs, queued = _read_widgets(node, info)
         if queued:
             problems.append(f"node {node_id} ({class_type}): only ComfyUI's editor fills {queued}")
+        own_choice = inputs.get("choice")
         for slot in node.get("inputs") or []:
             link = slot.get("link")
             if link is None:
@@ -111,6 +125,11 @@ def convert_to_api(
                     inputs.pop(slot["name"], None)
                 continue
             inputs[slot["name"]] = source
+        if class_type == _CUSTOM_COMBO:
+            # placed by the value a wire sets, else by its own: a node's output
+            # is known only when it runs
+            choice = inputs.get("choice")
+            inputs["index"] = _find_place(own_choice if _is_wire(choice) else choice, inputs)
         title = node.get("title") or info.get("display_name") or class_type
         graph[node_id] = {"inputs": inputs, "class_type": class_type, "_meta": {"title": title}}
     # an input a subgraph's set input reaches without a widget of its own takes
@@ -153,10 +172,11 @@ def _read_widgets(node: dict[str, Any], info: dict[str, Any]) -> tuple[dict[str,
     definition's initial value, then what a subgraph instance promoted onto
     it; and the inputs only the editor fills, "" for none."""
     saved = node.get("widgets_values")
+    by_name = node.get("widgets_values_named")
     found: dict[str, Any] = {}
     queued: list[str] = []
-    values = _Values(saved if isinstance(saved, list) else [])
-    named = saved if isinstance(saved, dict) else None
+    named = by_name if isinstance(by_name, dict) else saved if isinstance(saved, dict) else None
+    values = _Values(saved if isinstance(saved, list) and named is None else [])
     specs = _list_specs(info)
     # a definition listing the seed's control as an input of its own reads it as one
     is_control_listed = any(name == _CONTROL for name, _ in specs)
@@ -174,13 +194,37 @@ def _read_widgets(node: dict[str, Any], info: dict[str, Any]) -> tuple[dict[str,
         if isinstance(kind, str) and kind in _VIEWS:
             found[name] = _wrap(_VIEWS[kind])
             continue
+        if _read_options(spec).get("widgetType") in _UNSENT:
+            continue
         if value is _MISSING:
             value = _find_initial(spec)
         if value is None:
             continue  # a value the editor never had: it sends none
-        found[name] = _wrap(value)
+        found[name] = _wrap(value, kind)
+    if node.get("type") == _CUSTOM_COMBO:
+        found.update(_list_custom_options(values, named))
     found.update(node.get("_promoted") or {})
     return found, ", ".join(queued)
+
+
+def _list_custom_options(values: _Values, named: dict[str, Any] | None) -> dict[str, Any]:
+    """A custom combo's options by name, in order: the named ones, else what
+    its saved list holds after the choice and its place."""
+    if named is not None:
+        numbered = [key for key in named if key.startswith("option") and key[6:].isdecimal()]
+        return {key: named[key] for key in sorted(numbered, key=lambda key: int(key[6:]))}
+    values.take()  # its place, worked out again from what reaches it
+    options = []
+    while (value := values.take()) is not _MISSING:
+        options.append(value)
+    return {f"option{index}": value for index, value in enumerate(options, start=1)}
+
+
+def _find_place(choice: Any, inputs: dict[str, Any]) -> int:
+    """A custom combo's choice's place among its options, -1 where it is
+    none of them — as the editor works it out."""
+    options = [value for key, value in inputs.items() if key.startswith("option")]
+    return options.index(choice) if choice in options else -1
 
 
 def _walk(
@@ -270,10 +314,16 @@ def _find_initial(spec: list[Any]) -> Any:
     return {"INT": 0, "FLOAT": 0.0, "BOOLEAN": False, "STRING": ""}.get(spec[0])
 
 
-def _wrap(value: Any) -> Any:
-    """A widget value as the API takes it: a list wrapped, so it is not
-    read as a wire; anything else as it is."""
+def _wrap(value: Any, kind: Any = None) -> Any:
+    """A widget value as the API takes it: a typed one in its wrapper, a
+    list wrapped so it is not read as a wire; anything else as it is."""
+    if isinstance(kind, str) and kind in _TYPED:
+        return {"__type__": kind, "__value__": value}
     return {"__value__": value} if isinstance(value, list) else value
+
+
+def _is_wire(value: Any) -> bool:
+    return isinstance(value, list) and len(value) == 2
 
 
 def _is_word(value: Any, words: frozenset[str]) -> bool:
@@ -338,7 +388,13 @@ def _find_bypass_link(node: dict[str, Any], output_slot: int, wanted: Any) -> An
 
 
 def _is_same_type(a: Any, b: Any) -> bool:
-    return bool(a == b or "*" in (a, b))
+    """Whether a slot of type `a` takes one of type `b`, as the editor
+    matches them: either untyped or `*`, or a type both name — a slot of
+    several types (`IMAGE,MASK`) taking any of them, in any case."""
+    if not a or not b or "*" in (a, b):
+        return True
+    one, other = str(a).lower().split(","), str(b).lower().split(",")
+    return any(each in other for each in one)
 
 
 # ---------- subgraphs ----------
@@ -462,14 +518,22 @@ def _list_promoted(
     index, and for the inner widgets it shows, each `(inner id, widget,
     value)` — its saved values matched in order to the widgets it promotes
     (`proxyWidgets`, `-1` for one of the subgraph's own inputs), an empty
-    one leaving the value where it is. Without that list, its saved values,
-    the empty ones left out, in order to the inputs of a type set in the
-    editor."""
+    one leaving the value where it is. Without that list, its values saved
+    by name, by the name of the input, else its saved values in order to
+    the inputs that reach a widget inside — an empty one leaving its input
+    where it is."""
     saved = instance.get("widgets_values")
-    if not isinstance(saved, list):
-        return {}, []
+    by_name = instance.get("widgets_values_named")
     sub_inputs = subgraph.get("inputs") or []
     index_of = {each.get("name"): index for index, each in enumerate(sub_inputs)}
+    if isinstance(by_name, dict) and not (instance.get("properties") or {}).get("proxyWidgets"):
+        return {
+            index_of[name]: value
+            for name, value in by_name.items()
+            if name in index_of and value is not None
+        }, []
+    if not isinstance(saved, list):
+        return {}, []
     proxies = (instance.get("properties") or {}).get("proxyWidgets")
     if isinstance(proxies, list) and proxies:
         own: dict[int, Any] = {}
@@ -483,13 +547,26 @@ def _list_promoted(
             elif entry[1] != _CONTROL:
                 inner.append((entry[0], entry[1], value))
         return own, inner
-    settable = [
+    widgets = _list_widget_inputs(subgraph)
+    return {
+        index: value for index, value in zip(widgets, saved, strict=False) if value is not None
+    }, []
+
+
+def _list_widget_inputs(subgraph: dict[str, Any]) -> list[int]:
+    """The subgraph's inputs, by index in order, that reach a widget inside:
+    the ones an instance holds a value for."""
+    widget_links = {
+        slot["link"]
+        for node in subgraph.get("nodes") or []
+        for slot in node.get("inputs") or []
+        if slot.get("widget") is not None and slot.get("link") is not None
+    }
+    return [
         index
-        for index, each in enumerate(sub_inputs)
-        if each.get("type") in _WIDGET_TYPES or isinstance(each.get("type"), list)
+        for index, each in enumerate(subgraph.get("inputs") or [])
+        if any(link_id in widget_links for link_id in each.get("linkIds") or [])
     ]
-    present = [each for each in saved if each is not None]
-    return dict(zip(settable, present, strict=False)), []
 
 
 def _find_backing(
