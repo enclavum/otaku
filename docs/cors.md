@@ -1,7 +1,7 @@
 # Connecting to your local backends from https://play.otaku.sh
 
 **Note**: the settings below are not needed if you run otaku
-[installed](../README.md#how-to-install) or in [Docker](../README.md#running-in-docker).
+[installed](../README.md#how-to-install) or in [Docker](../README.md#docker-version).
 
 The app can connect to your local backends, but some of them need one additional setting turned
 on: [CORS](https://en.wikipedia.org/wiki/Cross-origin_resource_sharing).

@@ -65,6 +65,7 @@ otaku = "otaku.cli:main"
 dev = [
     "mypy>=2.3,<3",
     "pytest>=9.1,<10",
+    "pytest-xdist>=3.8,<4",
     "ruff>=0.16,<0.17",
 ]
 

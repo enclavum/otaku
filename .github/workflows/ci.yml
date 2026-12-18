@@ -39,22 +39,28 @@ jobs:
   tests:
     name: tests (${{ matrix.os }}, Python ${{ matrix.python }})
     runs-on: ${{ matrix.os }}
-    # Windows on Python 3.11 and 3.12 runs the suite two to three times
-    # slower than any other job.
     timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-latest, windows-latest]
         python: ["3.11", "3.12", "3.13", "3.14", "3.15"]
+        # Windows on 3.11 and 3.12 ran the suite two to three times slower than
+        # any other job; Linux and macOS run both versions, Windows the rest.
+        exclude:
+          - os: windows-latest
+            python: "3.11"
+          - os: windows-latest
+            python: "3.12"
     steps:
       - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@v10.2.0
         with:
           python-version: ${{ matrix.python }}
       # Windows has no pty, so it cannot even import the pseudo-terminal scenarios.
+      # One worker per CPU (pytest-xdist); the terminal's scenarios stay serial.
       - name: offline suite, without the pseudo-terminal scenarios
-        run: uv run pytest tests/ scenarios/ -m "not live and not cli and not slow" --ignore=scenarios/cli --durations=25
+        run: uv run pytest tests/ scenarios/ -m "not live and not cli and not slow" --ignore=scenarios/cli -n auto --durations=25
       - name: pseudo-terminal scenarios, failures tolerated
         if: runner.os != 'Windows' && !cancelled()
         continue-on-error: true
