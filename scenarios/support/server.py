@@ -77,6 +77,10 @@ class ModelServer:
         # llama.cpp's /apply-template: the chat_template_kwargs the
         # template renders into the prompt; None → 404, a build without it.
         self.template_reads: set[str] | None = None
+        # Where the template raises — given the chat_template_kwargs, true
+        # for those it refuses — /apply-template answers a 500, as
+        # llama.cpp answers a template's exception.
+        self.template_refuses: Callable[[dict[str, Any]], bool] = lambda kwargs: False
         self.version: dict[str, Any] | None = None  # KoboldCpp's /api/extra/version; None → 404
         # KoboldCpp's /api/v1/model `result` — "koboldcpp/<name>", "inactive",
         # or the mask a wrong key gets; None → 404
@@ -517,6 +521,13 @@ class ModelServer:
                     # The prompt one turn renders to, the kwargs the
                     # template reads written into it.
                     kwargs = body.get("chat_template_kwargs") or {}
+                    if outer.template_refuses(kwargs):
+                        self.send_response(500)
+                        self.send_header("Content-Type", "application/json")
+                        self.end_headers()
+                        refusal = {"error": {"message": "Jinja Exception: template refused"}}
+                        self.wfile.write(json.dumps(refusal).encode())
+                        return
                     read = "".join(
                         f" {k}={kwargs[k]}" for k in sorted(outer.template_reads) if k in kwargs
                     )

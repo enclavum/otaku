@@ -812,7 +812,11 @@ async function useFor(state, entry) {
       state.story !== null
         ? await api.stories.settings.update(state.story, "illustrator", { values: { drawing_model: spec } })
         : await api.app.update({ models: { illustration: model } });
-    if (!answer.refused) state.panel = { ...state.panel, illustrator: spec };
+    if (!answer.refused) {
+      state.panel = { ...state.panel, illustrator: spec };
+      // the picture button comes within reach with the drawing model
+      showFacts(await facts());
+    }
     built(state, answer);
     return;
   }

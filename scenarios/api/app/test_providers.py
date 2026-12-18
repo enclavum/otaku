@@ -65,6 +65,7 @@ from otaku.providers import (
     Text,
     UnauthorizedError,
     UnreachableError,
+    find_thinking_off_level,
     probe,
 )
 from otaku.providers.clients.generic import GenericClient
@@ -547,7 +548,8 @@ class TestChatCompletion:
         ("kind", "expected"),
         [
             ("generic", {**EFFORT_NONE, **TEMPLATE_OFF, **BUDGETS_OFF}),
-            ("llamacpp", {**TEMPLATE_OFF, "thinking_budget_tokens": 0}),
+            # no effort for off: a template names its own (Qwen 4's refuses "none")
+            ("llamacpp", {**FLAG_OFF, "thinking_budget_tokens": 0}),
             ("koboldcpp", {**EFFORT_NONE, **FLAG_OFF, "thinking_budget_tokens": 0}),
             ("omlx", TEMPLATE_OFF),  # no budget for off: mlx-vlm empties the reply at 0
             ("ollama", EFFORT_NONE),
@@ -1161,6 +1163,23 @@ class TestCapabilities:
         server.template_reads = set()
         row = LlamaCppClient(_config(server, "llamacpp")).models.list()[0]
         assert row.capabilities == ModelCapabilities(text_completion=True, structured_output=True)
+
+    def test_llamacpp_reads_a_template_that_refuses_an_effort_with_the_flag_off(
+        self, server: ModelServer
+    ) -> None:
+        # Qwen 4's template raises on an effort beside the flag off, and on
+        # "none": off is asked as it is sent, the flag alone, so the
+        # template is still read — graded, its thinking turned off.
+        server.window = 4096
+        server.template_reads = {"enable_thinking", "reasoning_effort"}
+        server.template_refuses = lambda kwargs: (
+            kwargs.get("reasoning_effort") == "none"
+            or (kwargs.get("enable_thinking") is False and "reasoning_effort" in kwargs)
+        )
+        row = LlamaCppClient(_config(server, "llamacpp")).models.list()[0]
+        assert row.capabilities is not None
+        assert row.capabilities.reasoning_efforts == ALL_EFFORT_LEVELS
+        assert find_thinking_off_level(row.capabilities) == "none"
 
     def test_llamacpp_router_asks_the_template_of_a_running_model_only(self) -> None:
         # A render needs the model loaded, and a probe must not load it:
@@ -2005,10 +2024,7 @@ class TestTokenCounts:
             "m", [Turn("user", "u", (Image(b"x", "image/png"),))], thinking_level="none"
         )
         counted = server.requests[-1]
-        assert counted["chat_template_kwargs"] == {
-            "enable_thinking": False,
-            "reasoning_effort": "none",
-        }
+        assert counted["chat_template_kwargs"] == {"enable_thinking": False}
         assert counted["thinking_budget_tokens"] == 0
         assert counted["messages"][-1]["content"] == [
             {"type": "text", "text": "u"},
