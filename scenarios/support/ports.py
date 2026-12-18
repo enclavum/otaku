@@ -12,6 +12,7 @@ ports from a block of its own, so no two workers ever name the same one."""
 import itertools
 import os
 import socket
+from collections.abc import Iterator
 
 _FIRST = 20000
 # Ports a worker owns, and how many workers' blocks fit below 30000.
@@ -19,7 +20,7 @@ _BLOCK = 500
 _BLOCKS = 20
 
 
-def _ports() -> itertools.cycle[int]:
+def _ports() -> Iterator[int]:
     worker = os.environ.get("PYTEST_XDIST_WORKER", "gw0")  # "gw0", "gw1", …; unset when serial
     start = _FIRST + int(worker.removeprefix("gw") or 0) % _BLOCKS * _BLOCK
     return itertools.cycle(range(start, start + _BLOCK))
