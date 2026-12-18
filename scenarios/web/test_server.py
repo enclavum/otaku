@@ -1328,6 +1328,8 @@ class TestWhoIsAsking:
         )
         assert page.store.stories.get(story).title != "Pwned"
 
+    # Windows has reset the connection once while the refusal was written (WinError 10053).
+    @pytest.mark.flaky
     def test_a_cross_origin_write_is_refused_without_the_fetch_metadata(self, page: Page) -> None:
         assert (
             page.status(

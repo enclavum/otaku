@@ -39,7 +39,8 @@ expression, or pass `-m "not slow"` when there is none — else a
 `pytest scenarios/` takes minutes.
 
 CI lets the pseudo-terminal scenarios (`cli`, the screen tests among
-them) fail without failing the run (`continue-on-error`), so a green run
+them) and the ones marked `flaky` fail without failing the run
+(`continue-on-error`), and runs the rest in parallel (pytest-xdist), so a green run
 is not a passed one. After every run, look for failed tests in its
 output — `gh run view <id> --log | grep -E ' (FAILED|ERROR) '` — and
 trace each one, rerunning it locally, before building on the run.

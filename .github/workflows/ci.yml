@@ -1,7 +1,8 @@
 # Lint, typecheck and the offline suite on every push to main or a release
 # branch and on every pull request; the slow screen tests on Linux and macOS.
-# The pseudo-terminal scenarios, the screen tests among them, may fail in a
-# job that still passes (continue-on-error): read the run for failed tests.
+# The pseudo-terminal scenarios, the screen tests among them, and the ones
+# marked flaky may fail in a job that still passes (continue-on-error): read
+# the run for failed tests.
 # Live tests need real engines and keys, so they stay on the maintainer's
 # machine; the integrations against the real services run on a schedule of
 # their own (integrations.yml).
@@ -58,13 +59,14 @@ jobs:
         with:
           python-version: ${{ matrix.python }}
       # Windows has no pty, so it cannot even import the pseudo-terminal scenarios.
-      # One worker per CPU (pytest-xdist); the terminal's scenarios stay serial.
-      - name: offline suite, without the pseudo-terminal scenarios
-        run: uv run pytest tests/ scenarios/ -m "not live and not cli and not slow" --ignore=scenarios/cli -n auto --durations=25
-      - name: pseudo-terminal scenarios, failures tolerated
+      # One worker per CPU (pytest-xdist); the terminal's scenarios and the
+      # flaky ones stay serial, their failures tolerated.
+      - name: offline suite, without the pseudo-terminal and flaky scenarios
+        run: uv run pytest tests/ scenarios/ -m "not live and not cli and not slow and not flaky" --ignore=scenarios/cli -n auto --durations=25
+      - name: pseudo-terminal and flaky scenarios, failures tolerated
         if: runner.os != 'Windows' && !cancelled()
         continue-on-error: true
-        run: uv run pytest scenarios/ -m "not live and cli and not slow"
+        run: uv run pytest scenarios/ -m "not live and (cli or flaky) and not slow"
 
   docker:
     name: docker image

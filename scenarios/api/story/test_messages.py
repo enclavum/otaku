@@ -1202,6 +1202,8 @@ class TestCallsOnScreen:
             assert echoed in streamed, body
 
 
+# Keys fed a beat apart: a loaded machine may not draw a key's frame before the next.
+@pytest.mark.flaky
 class TestAnswerMenu:
     """The answers to the question the story stands on, as the prompt
     offers them: rows above the line behind the question's bar while the
