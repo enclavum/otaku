@@ -122,21 +122,23 @@ class TestServing:
         # silent stream never learns its reader is gone: without the
         # keepalive it holds a thread and a socket per reload, for the
         # life of the process. Two ticks to notice — the first write
-        # after a close still buffers.
+        # after a close still buffers. OURS are the threads that were not
+        # there before: an earlier story's request may still be finishing,
+        # and counting every thread would take its end for one of ours.
         before = _watchers()
         opened = [page.stream("/api/watch") for _ in range(3)]
         for stream in opened:
             stream.readline()
         time.sleep(0.3)
-        assert _watchers() >= before + 3, "the streams never started"
+        ours = _watchers() - before
+        assert len(ours) >= 3, "the streams never started"
         for stream in opened:
             stream.close()
         deadline = time.time() + 8
-        while time.time() < deadline and _watchers() > before:
+        while time.time() < deadline and any(thread.is_alive() for thread in ours):
             time.sleep(0.2)
-        # At most the baseline: an earlier story's request may still be
-        # finishing, and what this asserts is that none of OURS is.
-        assert _watchers() <= before, f"{_watchers() - before} watcher(s) still running"
+        running = sum(thread.is_alive() for thread in ours)
+        assert not running, f"{running} watcher(s) still running"
 
 
 class TestTheHeartbeat:
@@ -2128,10 +2130,10 @@ def _has_pictures(body: dict[str, Any]) -> bool:
     )
 
 
-def _watchers() -> int:
+def _watchers() -> set[threading.Thread]:
     """The serving threads this process is holding — one per request in
     flight, which for a held-open stream means one per open tab."""
-    return sum(1 for thread in threading.enumerate() if "process_request" in thread.name)
+    return {thread for thread in threading.enumerate() if "process_request" in thread.name}
 
 
 def _file(data: bytes) -> dict[str, str]:
