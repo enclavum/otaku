@@ -58,8 +58,7 @@ During play, you can `/undo` (Ctrl+U) the last exchange, `/regen` (Ctrl+R) the l
 
 ### Story mode
 
-You can switch between chat and story modes with `/set mode chat` or `/set mode story`; in the web
-interface, use the layout buttons in the contents.
+You can switch between chat and story modes with `/set mode chat` or `/set mode story`.
 
 In story mode, you write text directly in the transcript. After you press Enter, the model
 continues the story. If you want to add a new paragraph, press Ctrl+Enter (or Ctrl+J if that

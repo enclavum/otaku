@@ -2,6 +2,10 @@
 
 See also the tentative roadmap: [ROADMAP.md](https://github.com/enclavum/otaku/blob/main/ROADMAP.md)
 
+## [0.12.1] - ...
+
+Bug fixes.
+
 ## [0.12.0] - 2026-12-12
 
 Illustrator agent (web interface only):

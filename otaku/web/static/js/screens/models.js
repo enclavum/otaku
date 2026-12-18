@@ -948,9 +948,9 @@ function providerSettings(state, provider) {
     provider.connected ? `connected · ${models} ${models === 1 ? "model" : "models"}` : status.words,
   );
   head.append(span("otk-pset__name", provider.label), standing);
-  const url = urlField(state, provider);
-  const key = keyField(state, provider);
   const save = actionButton("Save", { onclick: guard(() => saveProvider(state, section, provider)) });
+  const url = urlField(provider, save);
+  const key = keyField(provider, save);
   const settle = () => save.setAttribute("aria-disabled", String(!dirty(section, provider)));
   settle();
   for (const input of [url, key]) input.addEventListener("input", settle);
@@ -966,7 +966,7 @@ function settingRow(name, input) {
   return line;
 }
 
-function urlField(state, provider) {
+function urlField(provider, save) {
   /* A local URL is editable — a port moves. A cloud URL is the
      provider's own and shown dim, because reading it is useful and
      changing it is not. */
@@ -975,7 +975,7 @@ function urlField(state, provider) {
   input.dataset.provider = "url";
   input.value = provider.url;
   input.disabled = provider.locality === "remote";
-  if (!input.disabled) saveOnEnter(state, input, provider, "url");
+  if (!input.disabled) saveOnEnter(input, provider, "url", save);
   return input;
 }
 
@@ -994,7 +994,7 @@ function whereItRuns(provider) {
 // never saved back. The web search key's dialog wears it too (`tools.keyButton`).
 export const KEY_MASK = "••••••";
 
-function keyField(state, provider) {
+function keyField(provider, save) {
   /* One shape whether a key is set or not: a password field, empty for a
      provider with no key, masked for one that has it in its section, and
      captioned for one the shell carries. Entering clears
@@ -1041,7 +1041,7 @@ function keyField(state, provider) {
       if (input.value) keepKey(input);
     });
   }
-  saveOnEnter(state, input, provider, "api_key");
+  saveOnEnter(input, provider, "api_key", save);
   return input;
 }
 
@@ -1070,43 +1070,28 @@ function pending(input, provider, attr) {
   return input.value.trim() && !input.dataset.mask ? input.value : null;
 }
 
-function saveOnEnter(state, input, provider, attr) {
-  /* Enter saves the field it is in, as Save saves both. A field left
-     without saving is left alone: a half-typed URL must not become the
-     configuration because the reader clicked elsewhere. */
-  input.addEventListener(
-    "keydown",
-    guard(async (event) => {
-      /* Esc unwinds one layer, innermost first: the field, not the
-         panel behind it. Stopped here, or the popup's own Esc takes the
-         whole picker with the half-typed key. */
-      if (event.key === "Escape") {
-        event.preventDefault();
-        event.stopPropagation();
-        input.value = attr === "url" ? provider.url : "";
-        if (attr === "api_key") keepKey(input);
-        input.dispatchEvent(new Event("input"));
-        input.blur();
-        return;
-      }
-      if (event.key !== "Enter") return;
+function saveOnEnter(input, provider, attr, save) {
+  /* Enter is a click on the row's Save, which saves both fields: a url
+     typed beside a key is saved with it. A field left without saving is
+     left alone: a half-typed URL must not become the configuration
+     because the reader clicked elsewhere. */
+  input.addEventListener("keydown", (event) => {
+    /* Esc unwinds one layer, innermost first: the field, not the panel
+       behind it. Stopped here, or the popup's own Esc takes the whole
+       picker with the half-typed key. */
+    if (event.key === "Escape") {
       event.preventDefault();
-      /* What the field would write (`pending`): nothing for an unchanged
-         url — writing it anyway makes the no-op surgery answer with a
-         could-not-write warning for a value that needed no saving — or
-         for a key nobody typed; "" for an emptied url or a forgotten
-         key, which the route clears. */
-      const value = pending(input, provider, attr);
-      if (value === null) return;
-      const answer = await api.providers.update(provider.id, { [attr]: value });
-      // refused, the field keeps what was typed, to be corrected
-      if (answer.refused) {
-        report(answer.notice);
-        return;
-      }
-      await refreshProvider(state, provider, answer.notice);
-    }),
-  );
+      event.stopPropagation();
+      input.value = attr === "url" ? provider.url : "";
+      if (attr === "api_key") keepKey(input);
+      input.dispatchEvent(new Event("input"));
+      input.blur();
+      return;
+    }
+    if (event.key !== "Enter") return;
+    event.preventDefault();
+    save.click();
+  });
 }
 
 function dirty(section, provider) {
