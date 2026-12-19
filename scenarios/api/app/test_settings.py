@@ -16,6 +16,7 @@ from otaku.backend.errors import Invalid
 from otaku.backend.story.messages.schemas import Done
 from otaku.terminal.chat import stream
 from scenarios.support.harness import App, launch, set_config, set_config_provider
+from scenarios.support.ports import unused_port
 from scenarios.support.server import ModelServer
 
 
@@ -282,11 +283,10 @@ class TestVariables:
 
 
 def _free_port(monkeypatch) -> int:
-    """A port nothing listens on, made the one the page is served at —
-    `OTAKU_WEB_PORT`, the override a development server moves by."""
-    with socket.socket() as probe:
-        probe.bind(("127.0.0.1", 0))
-        port = int(probe.getsockname()[1])
+    """A port no other test can be handed (`ports`), made the one the page
+    is served at — `OTAKU_WEB_PORT`, the override a development server
+    moves by."""
+    port = unused_port()
     monkeypatch.setenv("OTAKU_WEB_PORT", str(port))
     return port
 

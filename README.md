@@ -11,16 +11,10 @@ Otaku is a free open source LLM frontend for roleplay. It runs on your machine a
 your local LLM backends and cloud providers. Otaku offers two interfaces — web (optimized for
 mobile) and terminal, provides a streamlined UI and requires minimal configuration.
 
-## Interactive demos
+## Browser version
 
-Fully functional demos are available on the [website](https://otaku.sh/) (all but the agents'
-background work):
-
-- [Web and mobile](https://otaku.sh/demo-web/)
-- [Terminal](https://otaku.sh/demo-terminal/)
-
-Both demos include two sample stories and a scripted "model", so you can see how the UI works and
-actually send prompts.
+Run otaku [in your browser](https://play.otaku.sh) without installing (see
+[more details below](#run-in-browser)).
 
 ## Screenshots
 
@@ -118,14 +112,18 @@ Agents, tools and injections:
 
 ### Onboarding
 
-Otaku installs in one command with no dependencies and autodiscovers your local LLM
-backends and models, so you can start playing immediately.
+You can use otaku without installing anything. Open [https://play.otaku.sh](https://play.otaku.sh):
+it loads the entire app in your browser.
+
+If you want to install, then otaku [installs in one command](#how-to-install) with no dependencies. At first start, it autodiscovers your local LLM backends and models, so you can start playing immediately.
 
 ### Roleplay features
 
 **Terminal interface** — in addition to the web interface, you can also play in your terminal
 window as if it were a coding agent session. Stories and all functions are shared with the web
-interface. See the [terminal user guide](https://github.com/enclavum/otaku/blob/main/docs/terminal_guide.md).
+interface, so you can switch between them at any time. The terminal interface is only accessible
+if you install otaku; the Docker and browser versions do not support it. See also the
+[terminal user guide](https://github.com/enclavum/otaku/blob/main/docs/terminal_guide.md).
 
 **Memory system** — otaku has *short-term* and *long-term* memories. Short-term memory is updated
 after each turn and tracks the current story state (configurable); long-term memory splits the
@@ -156,7 +154,7 @@ of story characters automatically, and can be linked to a character card later.
 **No fixed personas** — you can switch characters during play just by saying who you are playing
 for now.
 
-**Story mode** — when switched to, you can write the story directly on the page and let the LLM
+**Canvas mode** — when switched to, you can write the story directly on the page and let the LLM
 continue, as in NovelAI.
 
 **Standard roleplay features** (short list): sending pictures (always kept in context);
@@ -220,12 +218,30 @@ Agents are designed not to disturb your roleplay:
 
 ## Installation
 
-### Requirements
+<a id="run-in-browser"></a>
+### Browser version
+
+First of all, you can run otaku without even installing it. The browser version is accessible at
+[https://play.otaku.sh](https://play.otaku.sh) and it runs the entire app in a browser tab.
+
+It's not an online version; it's the same app that you can install with the commands below. It
+uses the browser's storage to keep the database and settings, encrypted with the password you
+set at the first start. Nothing leaves your device except for calls to cloud models, if you use
+them. You can even connect it to your local LLM backends, though some of them require
+[CORS enabled](https://github.com/enclavum/otaku/blob/main/docs/cors.md).
+
+The browser version is supported in current versions of all major browsers, though Safari has two
+important limitations: it wipes data after a week of not visiting a site, and it doesn't allow
+connecting to local backends at all, so it works with cloud models only.
+
+### Desktop version
+
+#### Requirements
 
 - Platform: Windows / macOS / Linux.
 - Python 3.11+.
 
-### How to install
+#### How to install
 
 The recommended way is the installation script, which first installs the `uv` package manager — if
 you don't have it yet — and then installs otaku with it. To run otaku without installing it,
@@ -260,7 +276,7 @@ otaku update
 otaku uninstall  # also purges data on request
 ```
 
-### How to launch
+#### How to launch
 
 In the terminal, type one of the commands:
 
@@ -291,7 +307,7 @@ py -m venv .venv
 
 </details>
 
-### Running in Docker
+### Docker version
 
 When run from Docker, the terminal interface is not fully functional — you need to install otaku
 to use the terminal interface as it's intended.

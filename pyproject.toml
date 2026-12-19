@@ -65,6 +65,7 @@ otaku = "otaku.cli:main"
 dev = [
     "mypy>=2.3,<3",
     "pytest>=9.1,<10",
+    "pytest-xdist>=3.8,<4",
     "ruff>=0.16,<0.17",
 ]
 
@@ -118,5 +119,6 @@ markers = [
     "cli: drives the real binary in a subprocess or a pty — the slow end of the suite",
     "slow: minutes, not seconds — a run that should skip them says `-m \"not slow\"` (`make regressions` runs them alone)",
     "integration: an integration against the real service it asks (scenarios/integrations) — `live` too, so every offline run leaves it out; `make integrations` runs them alone",
+    "flaky: has failed for timing alone — CI runs it serially, failures tolerated, never in the parallel run that gates",
 ]
 addopts = "-q"

@@ -190,28 +190,30 @@ class LlamaCppModels(OpenAIModels):
     def _thinking_of(self, model: str, http: Http) -> _Thinking:
         """How `model`'s thinking is set, as its template tells it,
         asked once: the prompt rendered by `/apply-template` with the
-        flag on and off, and with two efforts — what changes the prompt
-        is what the template reads. An effort it reads grades the
-        thinking: every rung, "none" being the budget's off. A flag
-        alone switches it. The budget holds on either: the server's own
-        sampler. A template that reads neither leaves all three
-        unknown — the server cannot say a model does not think, and a
-        thinking one the budget still stops — as does a render that
-        did not come: an old build without the endpoint, a router whose
-        model is not running (the render needs it loaded, and a probe
-        must not load it)."""
+        flag on at two efforts, and off with no effort, as off is sent
+        (`LlamaCppCompletion`) — a template may refuse an effort beside
+        the flag off (Qwen 4's) — what changes the prompt is what the
+        template reads. An effort it reads grades the thinking: every
+        rung, "none" being the budget's off. A flag alone switches it.
+        The budget holds on either: the server's own sampler. A template
+        that reads neither leaves all three unknown — the server cannot
+        say a model does not think, and a thinking one the budget still
+        stops — as does a render that did not come: an old build without
+        the endpoint, a router whose model is not running (the render
+        needs it loaded, and a probe must not load it), a template that
+        refused it."""
         known = self._templates.get(model)
         if known is not None:
             return known
         on_low = self._render(model, {"enable_thinking": True, "reasoning_effort": "low"}, http)
-        off_low = self._render(model, {"enable_thinking": False, "reasoning_effort": "low"}, http)
+        off = self._render(model, {"enable_thinking": False}, http)
         on_high = self._render(model, {"enable_thinking": True, "reasoning_effort": "high"}, http)
-        if on_low is None or off_low is None or on_high is None:
+        if on_low is None or off is None or on_high is None:
             return _UNKNOWN_THINKING
         thinking: _Thinking
         if on_low != on_high:
             thinking = (ALL_EFFORT_LEVELS, False, True)
-        elif on_low != off_low:
+        elif on_low != off:
             thinking = (frozenset(), True, True)
         else:
             thinking = _UNKNOWN_THINKING
@@ -501,6 +503,9 @@ class LlamaCppCompletion(OpenAICompletion):
             BUDGET_TOKENS_KNOB,
         }
     )
+    # Off is the flag and the budget, no effort: a template names its own
+    # off ("off" in Qwen 4's, which refuses "none" with an error).
+    chat_knobs_unsent_for_off: ClassVar[frozenset[str]] = frozenset({EFFORT_TEMPLATE_KNOB})
     text_reasoning_knobs: ClassVar[frozenset[str]] = frozenset({BUDGET_TOKENS_KNOB})
     # The chat count needs a build past b9290 (June 2026); an older one
     # answers None and the caller keeps its estimate.

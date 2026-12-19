@@ -14,7 +14,6 @@ other scenario asserts.
 
 import contextlib
 import json
-import socket
 import ssl
 import time
 import urllib.error
@@ -31,6 +30,7 @@ from otaku.backend.app.paths import Paths
 from otaku.store import Store
 from otaku.web import run_beside
 from scenarios.support.harness import MODEL, PROVIDER, read_store, set_config, set_config_provider
+from scenarios.support.ports import unused_port
 from scenarios.support.server import ModelServer
 
 
@@ -301,11 +301,10 @@ def _serving(
 ) -> Iterator[Page]:
     root = tmp_path / "state"
     set_config_provider(root, server, name=provider)
-    # A port of the OS's picking, taken and given back before the server
-    # asks for it: `otaku serve` serves where the configuration says, and
-    # a test that wants a free port has to find one the same way anybody
-    # writing that configuration would.
-    port = _free_port()
+    # `otaku serve` serves where the configuration says, so the port is
+    # named before anything binds it: one no other test can be handed
+    # meanwhile (`ports`).
+    port = unused_port()
     set_config(root, web_host=host, web_port=port, web_https=https)
     if password:
         type_password(root, password)
@@ -353,14 +352,6 @@ def type_password(root: Path, password: str) -> None:
         for line in lines
     ]
     config.write_text("\n".join(typed) + "\n", encoding="utf-8")
-
-
-def _free_port() -> int:
-    """A port nothing is listening on, the way a person picking one for
-    config.toml would find out — by asking the OS and letting it go."""
-    with socket.socket() as probe:
-        probe.bind(("127.0.0.1", 0))
-        return int(probe.getsockname()[1])
 
 
 def _reachable(url: str, context: ssl.SSLContext | None = None) -> None:

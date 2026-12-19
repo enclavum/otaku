@@ -3,13 +3,13 @@ frontends — a story played in the browser while the chat plays its own,
 the chat's line taking its turn on the app's thread after the browser's
 reply, and neither story touching the other."""
 
-import socket
 import threading
 import time
 from collections.abc import Callable
 from typing import Any
 
 from scenarios.support.harness import App
+from scenarios.support.ports import unused_port
 from scenarios.support.server import ModelServer
 from scenarios.web.conftest import Page
 
@@ -40,11 +40,9 @@ class TestBesideTheChat:
 
 
 def _free_port(monkeypatch) -> int:
-    """A port nothing listens on, made the one the page is served at —
-    `OTAKU_WEB_PORT`, so no test reaches a real otaku's."""
-    with socket.socket() as probe:
-        probe.bind(("127.0.0.1", 0))
-        port = int(probe.getsockname()[1])
+    """A port no other test can be handed (`ports`), made the one the page
+    is served at — `OTAKU_WEB_PORT`, so no test reaches a real otaku's."""
+    port = unused_port()
     monkeypatch.setenv("OTAKU_WEB_PORT", str(port))
     return port
 

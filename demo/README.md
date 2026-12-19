@@ -26,14 +26,14 @@ serves; the mechanics live in each script's own header.
 The terminal demo's offline check is `demo/terminal/smoke.mjs` (a
 scripted session on Pyodide under Node); its header says how to run it.
 
-## Building and deploying
+## Building
 
-The demos have one procedure, and it lives in the site repo: otaku.sh's
-`demos/build.sh <otaku checkout>` regenerates the fixtures here, runs
-both builds into the site's own folders and smokes the terminal demo.
-Nothing is built inside this repo.
+The demos are built for the release's pictures and published nowhere:
+the fixtures regenerated here first (`capture_fixtures_web.py`), then
+both builds into a folder outside this repo. Nothing is built inside
+this repo.
 
-Both builds are plain static files and go up as they are. A host owes
+Both builds are plain static files, served as they are. A host owes
 the terminal demo one thing beyond serving it: the two isolation
 headers on every response under its folder (`build_terminal.sh`'s
 header spells them). Whatever a site lays over the pages — its own

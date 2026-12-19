@@ -128,7 +128,8 @@ install — but it says it in the product's shape, never a different one.
 Checking it is mechanical: capture the real answers over a throwaway
 app, ask the demo for the same paths, and diff the structures.
 
-"Rebuild the demos" means otaku.sh's `demos/build.sh <otaku checkout>`,
-fixtures included — never a build into this repo, whose `dist/` holds
-distribution files alone — and nothing site-specific, no tracker and no
-deploy detail, is ever added here.
+The demos are built for the release's pictures and published nowhere.
+"Rebuild the demos" means the fixtures regenerated
+(`demo/capture_fixtures_web.py`) and both built into a folder outside this
+repo (`demo/build_web.sh`, `demo/build_terminal.sh`) — never a build into
+this repo, whose `dist/` holds distribution files alone.

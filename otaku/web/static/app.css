@@ -3185,7 +3185,10 @@ body[data-supervisor="reading"] .otk-sv__lamp { background: var(--otk-accent); a
 .otk-psets .otk-pset { display: flex; flex-direction: column; max-width: 600px; padding: 26px 0 6px; }
 .otk-psets .otk-pset__head { display: flex; align-items: baseline; gap: 12px; padding-bottom: 10px; border-bottom: var(--otk-hair) solid var(--otk-ink); }
 .otk-psets .otk-pset__name { font-family: var(--otk-font-display); font-size: 18px; font-weight: 700; color: var(--otk-ink); }
-.otk-psets .otk-pset__status { margin-left: auto; display: inline-flex; align-items: center; gap: 7px; font-family: var(--otk-font-mono); font-size: 13px; color: var(--otk-muted); }
+/* its baseline the text's, not the dot's bottom, so the words sit on the
+   name's; the dot centred on them */
+.otk-psets .otk-pset__status { margin-left: auto; display: inline-flex; align-items: baseline; gap: 7px; font-family: var(--otk-font-mono); font-size: 13px; color: var(--otk-muted); }
+.otk-psets .otk-pset__status .otk-dot { align-self: center; }
 .otk-psets .otk-pset__row { display: grid; grid-template-columns: 90px minmax(0, 1fr); align-items: center; gap: 12px; padding: 4px 0; border-bottom: var(--otk-hair) solid var(--otk-line-soft); cursor: text; }
 .otk-psets .otk-pset__key { font-family: var(--otk-font-mono); font-size: 13px; color: var(--otk-muted); }
 /* the value is the field: plain text until clicked, the same box in both

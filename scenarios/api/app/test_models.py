@@ -449,13 +449,11 @@ class TestThink:
             app.play("I enter the hall.")
             body = app.server.requests[-1]
             assert "reasoning_effort" not in body
-            # The flag, the word for a template that switches off on it,
-            # and the budget the server's own sampler enforces on any
-            # template — the one off switch that holds everywhere.
-            assert body["chat_template_kwargs"] == {
-                "enable_thinking": False,
-                "reasoning_effort": "none",
-            }
+            # The flag and the budget the server's own sampler enforces on
+            # any template — the one off switch that holds everywhere — and
+            # no effort: a template names its own off, and Qwen 4's raises
+            # on "none".
+            assert body["chat_template_kwargs"] == {"enable_thinking": False}
             assert body["thinking_budget_tokens"] == 0
             app.play("/set think high")
             app.play("I look around.")

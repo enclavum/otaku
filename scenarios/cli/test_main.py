@@ -21,6 +21,7 @@ from otaku.terminal.prompt.session import CHAT_PLACEHOLDER
 from otaku.terminal.tty import PROMPT_CONTINUATION
 from scenarios.support import server as scripted
 from scenarios.support.harness import SPEC, run_otaku, set_config, set_config_provider
+from scenarios.support.ports import unused_port
 from scenarios.support.server import ModelServer
 from scenarios.support.terminal import CTRL_D, CTRL_R, ENTER, ESC, TAB, Terminal
 
@@ -403,10 +404,8 @@ class TestBlocks:
 
 
 def _free_port() -> int:
-    """A port nothing is listening on, asked of the OS and let go."""
-    with socket.socket() as probe:
-        probe.bind(("127.0.0.1", 0))
-        return int(probe.getsockname()[1])
+    """A port no other test can be handed (`ports`)."""
+    return unused_port()
 
 
 def _expect_count(terminal: Terminal, marker: str, count: int, *, timeout: float) -> None:
