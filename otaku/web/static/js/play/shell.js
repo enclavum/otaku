@@ -10,7 +10,7 @@
 import { api, whenLost, whenReached } from "../api/index.js";
 import { guard } from "../kit/browser.js";
 import { $, $$ } from "../kit/dom.js";
-import { capitalized, contextLabel, label } from "../kit/format.js";
+import { capitalized, contextLabel, day, label } from "../kit/format.js";
 import * as held from "./held.js";
 import { noteIllustrator, paintPickers, showStoryAspect } from "./plates.js";
 import { noteSupervisor } from "./state.js";
@@ -77,6 +77,7 @@ function factsOf(app, story, illustrator = null) {
   const model = app.model;
   return {
     version: app.version,
+    release_date: app.release_date,
     // the page's own words for the model that is not there
     model: model?.name ?? "(no model)",
     provider: model?.provider ?? "",
@@ -142,6 +143,7 @@ export function showFacts(facts) {
   drawProvider();
   const fields = {
     version: `v${facts.version}`,
+    released: facts.release_date ? day(facts.release_date) : "",
     model: facts.model,
     story: label(facts.story) || "No story yet",
     turns: facts.turns ? `${facts.turns} messages` : "",
@@ -149,6 +151,7 @@ export function showFacts(facts) {
   for (const [name, text] of Object.entries(fields)) {
     for (const slot of $$(`[data-fact="${name}"]`)) slot.textContent = text;
   }
+  $("[data-released]").hidden = !fields.released;
   // The rail cuts a long model name to one line, so the whole of it has
   // to be somewhere: hovering the name is where.
   const named = $('[data-fact="model"]');

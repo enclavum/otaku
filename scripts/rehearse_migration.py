@@ -70,6 +70,8 @@ VERSIONS = (
     "0.10.0",
     "0.11.0",
     "0.11.1",
+    "0.12.0",
+    "0.12.1",
 )
 PROVIDER, MODEL = "generic", "test-model"
 WORK = Path(os.environ.get("REHEARSAL_DIR", "/tmp/otaku-rehearsal"))

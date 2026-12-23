@@ -14,7 +14,7 @@
    full sentence. */
 
 import { api } from "../api/index.js";
-import { footnote, guard, popups, wiring } from "../kit/browser.js";
+import { footnote, guard, popups, report, wiring } from "../kit/browser.js";
 import { $, element, span } from "../kit/dom.js";
 import { opens, prose, rows as syntaxRows } from "../play/language.js";
 
@@ -118,13 +118,14 @@ function keys(...parts) {
 // ---------- the support docket ----------
 
 /* The support docket, opened from the help docket's footer: a message to
-   otaku's author, and the address to answer at where the reader gives
-   one, sent through the site (`backend.app.integrations`) — nothing
-   of the story attached. A refusal (no message, an address that is none,
-   a send that failed) is the backend's sentence in the footer, the docket
-   left open with what was typed. A request sent stays on screen, the
-   confirmation in the footer and Send become Close; opened again, the
-   docket starts a new one. The address is kept for it. */
+   otaku's author and the address to answer at, sent through the site
+   (`backend.app.integrations`) — nothing of the story attached. An empty
+   field is the page's to say, the address asked for here alone (the
+   terminal's line may have none) and never checked; any other refusal (a
+   send that failed) is the backend's sentence. Each is said in the footer,
+   the docket left open with what was typed. A request sent stays on
+   screen, the confirmation in the footer and Send become Close; opened
+   again, the docket starts a new one. The address is kept for it. */
 
 export function openSupport() {
   const popup = popups.get("/support");
@@ -147,6 +148,14 @@ export function openSupport() {
     guard(async () => {
       if (popup.dataset.sent !== undefined) {
         popup.close();
+        return;
+      }
+      if (!email.value.trim()) {
+        report("Enter your email.");
+        return;
+      }
+      if (!message.value.trim()) {
+        report("Enter the message."); // the backend's sentence (`create_support_request`)
         return;
       }
       send.disabled = true;

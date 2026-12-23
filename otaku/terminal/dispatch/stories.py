@@ -235,10 +235,15 @@ def _draw_back(
         if chat.is_story_mode:
             stream.drop_question(chat, asked)
             inline = chat.ledger.echo_flow(inline=prompt.join_type is JoinType.INLINE)
-            text, starts = flow_offsets(back, shown=shown, posed=chat.posed)
+            text, starts = flow_offsets(
+                back,
+                shown=shown,
+                posed=chat.posed,
+                column=chat.ledger.column if inline else None,
+            )
             cut = starts[1] if reply else len(text)
-            # the line's own breaks are its join's, drawn by the placing
-            chat.ledger.reply.write((" " if inline else "") + text[:cut].lstrip("\n"))
+            # a paragraph's own breaks are its join's, drawn by the placing
+            chat.ledger.reply.write(text[:cut] if inline else text[:cut].lstrip("\n"))
             chat.ledger.reply_begins()
             chat.ledger.reply.write(text[cut:])
             _end_text(chat)
@@ -256,11 +261,10 @@ def _draw_back(
             return False
         if chat.is_story_mode:
             # on where the replaced take began, joined as the take is
-            piece = flow(reply, shown=shown, posed=chat.posed)
-            if reply[0].join_type is JoinType.INLINE:
-                chat.ledger.reply.write(" " + piece)
-            else:
-                chat.ledger.reply.write("\n\n" + piece.lstrip("\n"))
+            inline = reply[0].join_type is JoinType.INLINE
+            column = chat.ledger.column if inline else None
+            piece = flow(reply, shown=shown, posed=chat.posed, column=column)
+            chat.ledger.reply.write(piece if inline else "\n\n" + piece.lstrip("\n"))
             _end_text(chat)
             return True
     else:

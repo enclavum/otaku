@@ -16,6 +16,7 @@ import functools
 import importlib.util
 import itertools
 import os
+import re
 import select
 import tempfile
 import time
@@ -267,15 +268,27 @@ def echo(
         other.quit()
 
 
-def mismatch(live: Emulated, *, story_mode: bool, still: float = 1.5) -> list[str]:
+def mismatch(
+    live: Emulated, *, story_mode: bool, divided: bool = False, still: float = 1.5
+) -> list[str]:
     """Where the live screen and a fresh launch's echo of the same story
     disagree, read back from the cursor through the echoed turns: row by
     row in chat mode, the rows the store never holds left out of the live
     screen; word by word in story mode, whose one text wraps wherever its
-    echo began. `still` is the echo's wait for silence (`echo`)."""
+    echo began; letter by letter where rows are `divided` by other than the
+    terminal's own cut (`/set wrap`), so a word goes on or ends anywhere.
+    `still` is the echo's wait for silence (`echo`)."""
     rows, (ey, ex) = echo(live.root, rows=live.rows, cols=live.cols, still=still)
     start = next((i for i, row in enumerate(rows) if "Resumed at message" in row), -1) + 2
     lines, (ly, lx) = live.lines(), live.cursor
+    if divided:
+        echoed = _letters([*rows[start:ey], rows[ey][:ex]])
+        shown = _letters([*lines[:ly], lines[ly][:lx]])
+        # their common tail: either screen may be cut at its top
+        common = min(len(echoed), len(shown))
+        if common and shown[-common:] == echoed[-common:]:
+            return []
+        return [f"letters: live …{shown[-90:]!r} | echo …{echoed[-90:]!r}"]
     if story_mode:
         theirs = _words(_to_cursor(rows[start:], ey - start, ex, live.cols), live.cols)
         ours = _words(_to_cursor(lines, ly, lx, live.cols), live.cols)
@@ -356,6 +369,11 @@ def _words(lines: list[str], cols: int) -> list[str]:
             text += line + ("" if len(line) >= cols else " ")
         wrapped = len(line) >= cols
     return text.split()
+
+
+def _letters(lines: list[str]) -> str:
+    """The text the rows hold, without what a row's break adds or drops."""
+    return re.sub(r"[\s-]", "", "".join(lines))
 
 
 def jumps(frames: list[Frame]) -> list[str]:

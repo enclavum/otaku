@@ -522,7 +522,9 @@ textarea.otk-editable { margin: 0; padding: 0; border: 0; }
 /* =============================================================================
    SHELL
    ========================================================================== */
-.otk-app { display: grid; grid-template-columns: var(--otk-spine-w) var(--otk-rail-w) minmax(0, 1fr); height: 100dvh; overflow: hidden; }
+/* the one row is the window's height whatever stands in it: on a short window
+   the spine's name gives way, and the composer stays in view */
+.otk-app { display: grid; grid-template-columns: var(--otk-spine-w) var(--otk-rail-w) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); height: 100dvh; overflow: hidden; }
 
 /* The name takes what the mark above and the switch and dots below leave,
    and sits centred in it — clipped on a short screen, never under them. */
@@ -539,6 +541,10 @@ textarea.otk-editable { margin: 0; padding: 0; border: 0; }
     url("data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACQAAAAkCAYAAADhAJiYAAAFdUlEQVR42nVYwW4dRRCsmjeOIVG4+MJH8KX8EgeLC+IEBzASSoQSIWQFbMlxYuLYb7o4dM9Mz66x9PzWs7M7PdXV1TXm/Q/fXh0+/nX2+eadQJAAJAPUIBOgBphBaoAJsuZjsjkugWqQWTxrkAhJAARIkADAv2UWYwaTIFFVn/nqn+fXtdxfn+Hrb3D67CX1+AFqj1A7RiD+UWuAHaF2hOwImkVgR8As5h58zAyKxSQPBhIE+QYh4FA8eBRYa2jHe/766grnv/17Vh9vLnVy+hVVKu4v3/hLe0Dyhe14hEZgzVEINJRQgglmDXAwYLKIx2AGRxWK+waZQAKXV3f4/uIW79upKnWkbi9x9+YXvP/9Z6DU2KH8hWaRnTkGEIJ8UfPdW19Hgi/LyJYgALKeth6vP1ML8e6DgEJ8SbA6dPFTTwAefCcSaAVi35WCK2UEIwKgX8dXzIMjRoxrFk1wCFACjWABDIbWBBWidhJCcrIVz68N8m24IPnugTSG+cG4mBvVRCeBhEIfMXO0zIQKCz5AUSEO8Xip0s7yAmMK0x2llOQfL19FshHPefLRRyNIKUhp8ZZE2CClh7uioBH45ATIMYeb0DRnxYczf3GXAKqZoZghsXKQWp2Uo0L6FA4UFdrCIHRfbhCYyEzOtJo8HNOECjUwylZmAMucHNudL5HLDlOSciWpI+TEZyChgQ9HRH2U6SMBlQF/J6/TSCMYU4aaO55Y54Amp/RkstaSX9HTyF7pImWSy7gZUqFMuR/85MInwLMtAKICmYCYcxKXABgoawTHAK8q2gOCwF3cEh1246O8BzKZslzSuZKoy1SvYIaWeRUWwcteIeOdlOqpUkInArH87p7aTNjN+lkmssLPzRESR+Jq7ktmBpQILlWc9QcSn5BQYk+XejG6BExQODaKRIN1Y/5Y7V3ZzCsInGKYd2tDdwhL1PVFOHVpSVe8D1o6inKha2oTCFRPlY0bVFrE9pyYL2CiZC9gjRdn3uVaUuR1Ppv1HCiShqVwsZ47XtvFpjUMveFedTXkcbQGLEo/oFuCIYDqTHWl1uiIlnKfylPbHjUZv+pM/s29DvUMDPT9m97tpwgO4klJzF2fRmBatQgLlxKQQ3hmpSoRcwY1nzH1bj98sPsUbdVZ0eo2TX20huhzI2OcqxjWANbOJS/5BF8Bwqbm5gm6P0kk5iq1SXkzMtwp+qKsSwmutqYnpgwOLSWJBGfiDlO6QqV3Mrxcc6nSqV3rbCV/VX1WN2lIKsolsC2hh/Hd+aIteTeL2zYYLJmpMouq0q5a1s6epYARCIfo6Mkd94PevkmPa67jFTKo2SI42qCSbYeyKueWr2RtB9c6afW/mZVmpweAqmZh6m2K2jDpWsp1OVVMMzBdQWDNjPRo0Eo8SrLRi4yOdh2yF36InCcJ2wqduLx4LaLU0TeI7FQf2qj2bCtVUWUyAcZhT9dguJ7N447F5Kd0ejZc3+zUSS5NNlvcMPlKJ1UXn9UhYmmE2onctj3200fu4rOjWWrKCrc5HKc7RoNZcwsb7ib3cG0I6NAy8UZPyMOu6c1DALITYLLLDoofpS0ho3ki4iYopZLe6053CVzFTzndiZsixMnqA4BGoFprQCFqLQ5tIQ69FJksQ/ZBWu2IOO2EtkRnCqoAMqKMpBGVQF9aACpI4eETX/95g7d/G57VhhKkthA/abWczEjFiGWTtsznsC/zRDvPZIci3N4Lx0hSre2R5z+9xfnFR/BAgI+QCDOhJSdSmBushgNY2slqpf3vLY8ST5mOiy9OgBdfgPXHP+z6u4u7s4dyomcEH5rw2LSc4yiAJf5bIW7O+JugLJ1EA0kyn1Nn0P1ZE/SpiXr+8vo/1WBfkoDr+DEAAAAASUVORK5CYII=") 3x) center / 12px 12px no-repeat;
 }
 .otk-app.is-offline .otk-spine__mark { background: var(--otk-faint); }
+/* the mark opens About: 10px around it answer too, the tile being small */
+.otk-spine__mark { position: relative; }
+.otk-spine__mark::before { content: ""; position: absolute; inset: -10px; }
+.otk-spine__mark:hover { filter: brightness(0.92); }
 /* the name stands 10px clear of the mark and the theme switch at least: a
    margin, outside the box its overflow is clipped at, where padding would
    still let a long name run up to them */
@@ -2208,6 +2214,24 @@ button.otk-toolruler__cell:hover .otk-toolruler__mark { border-color: var(--otk-
 .otk-dialog__field { display: flex; align-items: center; gap: 14px; }
 .otk-dialog__field > .otk-label { flex: none; }
 .otk-outcomes { display: flex; flex-direction: column; gap: 6px; }
+
+/* ---- About: a title page on a docket, opened by the mark atop the spine ---- */
+.otk-about .otk-docket__body { gap: 22px; }
+.otk-about__title { display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 18px 0 6px; text-align: center; }
+.otk-about__name { font-family: var(--otk-font-display); font-size: 40px; font-weight: 800; letter-spacing: -0.02em; line-height: 1; color: var(--otk-ink); }
+.otk-about__tag { font-family: var(--otk-font-prose); font-size: var(--otk-size-read); font-style: italic; color: var(--otk-muted); }
+.otk-about__rows { display: flex; flex-direction: column; }
+.otk-about__row { display: flex; align-items: center; gap: 12px; height: 38px; border-bottom: var(--otk-hair) dotted var(--otk-line-soft); }
+.otk-about__row[hidden] { display: none; }
+.otk-about__row:first-child { border-top: var(--otk-hair) dotted var(--otk-line-soft); }
+.otk-about__k { width: 104px; flex: none; font-family: var(--otk-font-mono); font-size: var(--otk-size-label); letter-spacing: 0.06em; text-transform: uppercase; color: var(--otk-faint); }
+.otk-about__v { font-family: var(--otk-font-mono); font-size: var(--otk-size-mono-sm); color: var(--otk-ink); font-variant-numeric: tabular-nums; }
+.otk-about__links { display: flex; flex-wrap: wrap; gap: 10px 22px; }
+.otk-about__verb { display: inline-flex; align-items: center; gap: 6px; font-family: var(--otk-font-mono); font-size: var(--otk-size-label); letter-spacing: 0.06em; text-transform: uppercase; white-space: nowrap; color: var(--otk-muted); }
+.otk-about__verb:hover { color: var(--otk-ink); }
+.otk-about__verb svg { width: 12px; height: 12px; fill: none; stroke: currentColor; stroke-width: 2; }
+.otk-about__colophon { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
+.otk-about__body { margin: 0; font-family: var(--otk-font-prose); font-size: var(--otk-size-aside); line-height: 1.55; color: var(--otk-muted); text-wrap: pretty; }
 
 /* ---- Import cards: many cards into Characters, one row each ----
    Every control has a label above it (.otk-imp__group, 6px); every other

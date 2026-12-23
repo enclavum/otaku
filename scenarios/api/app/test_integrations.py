@@ -14,10 +14,10 @@ by the save. The value goes in and never comes back out through a read:
 A support request: the reader's message, and the address to answer at
 where one is given, posted to otaku.sh's support desk with the app
 naming itself and its release — the desk answers 204, which is no answer
-to read. What the desk would drop is refused before anything leaves: an
-empty or too long message, an address that is none; a desk that fails
-is a refusal too. `/support TEXT` sends the line whole, an address in it
-included.
+to read. An empty or too long message is refused before anything
+leaves; the address goes as typed, whatever it is; a desk that fails
+is a refusal too. `/support EMAIL TEXT` sends the line whole, the
+address in it included, and sends one without an address as well.
 """
 
 import tomllib
@@ -110,18 +110,17 @@ class TestSupport:
         app.api.integrations.support_requests.create(body="Thanks for the canvas.")
         assert app.server.requests[-1] == {"message": "Thanks for the canvas."}
 
-    def test_what_the_desk_would_drop_is_refused_before_anything_leaves(self, app: App) -> None:
-        for body, email in (
-            ("", ""),
-            ("   \n", ""),
-            ("x" * (SupportDesk.max_message + 1), ""),
-            ("Hi", "me@localhost"),
-            ("Hi", "me"),
-            ("Hi", "a b@c.de"),
-            ("Hi", "x" * 195 + "@a.com"),
-        ):
+    def test_an_address_goes_as_typed_whatever_it_is(self, app: App) -> None:
+        for email in ("me@localhost", "me", "a b@c.de"):
+            app.api.integrations.support_requests.create(body="Hi", email=email)
+            assert app.server.requests[-1] == {"message": "Hi", "email": email}
+
+    def test_a_message_the_desk_would_drop_is_refused_before_anything_leaves(
+        self, app: App
+    ) -> None:
+        for body in ("", "   \n", "x" * (SupportDesk.max_message + 1)):
             with pytest.raises(Refused):
-                app.api.integrations.support_requests.create(body=body, email=email)
+                app.api.integrations.support_requests.create(body=body, email="me@example.com")
         assert DESK not in app.server.posts
         # at the limit, it goes
         app.api.integrations.support_requests.create(body="x" * SupportDesk.max_message)
@@ -133,9 +132,10 @@ class TestSupport:
             app.api.integrations.support_requests.create(body="Hi")
 
     def test_the_command_sends_the_line_whole(self, app: App) -> None:
-        app.play("/support The canvas froze — me@example.com")
-        assert app.server.posts[-1] == DESK
-        assert app.server.requests[-1] == {"message": "The canvas froze — me@example.com"}
+        for line in ("me@example.com The canvas froze.", "The canvas froze."):
+            app.play(f"/support {line}")
+            assert app.server.posts[-1] == DESK
+            assert app.server.requests[-1] == {"message": line}
 
 
 @pytest.fixture(autouse=True)

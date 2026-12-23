@@ -12,7 +12,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Literal, overload
 
-from otaku import __version__
+from otaku import __release_date__, __version__
 from otaku.backend.app.core import services as domain_core
 from otaku.backend.app.core.schemas import (
     AppInfo,
@@ -53,6 +53,7 @@ class AppResource(Resource):
         row = model_facts.row
         return AppInfo(
             version=__version__,
+            release_date=__release_date__,
             launch_facts=LaunchFacts(
                 notices=launch_facts.notices,
                 hint=launch_facts.hint,

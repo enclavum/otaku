@@ -18,11 +18,13 @@ from prompt_toolkit.formatted_text import (
     ANSI,
     FormattedText,
     StyleAndTextTuples,
+    fragment_list_to_text,
     split_lines,
     to_formatted_text,
 )
 from prompt_toolkit.history import History
 from prompt_toolkit.layout import menus as _ptk_menus
+from prompt_toolkit.layout.containers import Window
 from prompt_toolkit.layout.controls import BufferControl
 from prompt_toolkit.lexers import Lexer
 from prompt_toolkit.renderer import Renderer
@@ -37,6 +39,7 @@ from otaku.terminal.prompt.completion import SlashCompleter
 from otaku.terminal.prompt.dictation import Dictation, ListeningHint
 from otaku.terminal.prompt.keys import make_bindings
 from otaku.terminal.prompt.lines import Carry, LineAssembler
+from otaku.terminal.prompt.wrap import WordWrapped
 from otaku.terminal.tty import HIDE_CURSOR
 from otaku.terminal.tty.render import message
 from otaku.terminal.tty.statusline import StatusLine
@@ -154,8 +157,14 @@ def build_prompt(
         style=_prompt_style(),
         cursor=Caret(carry),
         bottom_toolbar=lambda: status_line.fragments(dictation.note),
-        input_processors=[ListeningHint(dictation)],
     )
+    # The rows are broken last, over all that is drawn in the line, past the
+    # prompt's own text on its first row — which the window is the one to ask.
+    window = prompt_session.layout.current_window
+    prompt_session.input_processors = [
+        ListeningHint(dictation),
+        WordWrapped(lambda: _read_prefix(window), can_break=lambda: carry.in_text),
+    ]
 
     def typed(_buffer: Buffer) -> None:
         """A character typed on a recalled line makes it the reader's."""
@@ -195,6 +204,12 @@ def build_prompt(
     # Pre-select the first row whenever the menu (re)populates.
     prompt_session.default_buffer.on_completions_changed += lambda buf: _preselect_first(buf)
     return prompt_session, answers, dictation
+
+
+def _read_prefix(window: Window) -> str:
+    """What the prompt draws before the line, on the line's first row."""
+    prefix = window.get_line_prefix
+    return fragment_list_to_text(to_formatted_text(prefix(0, 0))) if prefix is not None else ""
 
 
 def _back_to_start(renderer: Renderer) -> None:

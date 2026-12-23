@@ -98,7 +98,7 @@ openapi: 3.1.0
 
 info:
   title: otaku web API
-  version: 0.12.0
+  version: 0.12.2
   contact:
     name: otaku
     url: https://otaku.sh
@@ -2467,7 +2467,7 @@ paths:
       operationId: createSupportRequest
       tags: [Integrations]
       summary: Send a request to otaku's author
-      description: Posted on through otaku.sh. An empty or too long body, and an address that is none, are refused before anything leaves; a failure to send is a 502.
+      description: Posted on through otaku.sh. An empty or too long body is refused before anything leaves; the address goes as given. A failure to send is a 502.
       requestBody:
         required: true
         content:
@@ -2935,6 +2935,7 @@ components:
       type: object
       properties:
         version: { type: string }
+        release_date: { type: string, description: "The day the version was released, as 2026-12-19; empty for one that is not yet." }
         launch_facts: { $ref: "#/components/schemas/LaunchFacts" }
         model:
           description: The model in use; null with none.

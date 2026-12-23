@@ -6,7 +6,8 @@ advances — the rows above the one the cursor is on. Wrapping happens at the
 fixed width with the real terminal's deferred wrap (filling the last column
 advances nothing until the next printable character), wide characters take
 two columns, `\r` `\t` `\b` move without advancing, and escape sequences —
-CSI, OSC, and two-byte ESC forms — occupy nothing, even split across feeds.
+CSI, OSC, and two-byte ESC forms — occupy nothing, even split across feeds;
+one of them, `ESC [ n G`, moves the cursor to its column of the row.
 `measure` runs a fresh tracker over one string; a printed line or block is
 measured with its trailing newline. (Asking the real terminal lives in
 `terminal.query`, exercised by the pty scenarios.)
@@ -110,6 +111,26 @@ class TestRowTracker:
         tracker.feed("\x1b[2K\x1b[1A\x1b[J")
         assert tracker.rows == 0
         assert tracker.column == 0
+
+    def test_a_move_to_a_column_moves_the_cursor_along_its_row(self) -> None:
+        tracker = RowTracker(10)
+        for move, column in (("\x1b[4G", 3), ("\x1b[G", 0), ("\x1b[1G", 0), ("\x1b[99G", 9)):
+            tracker.feed("abcdef")
+            tracker.feed(move)
+            assert (tracker.rows, tracker.column) == (0, column), move
+            tracker.feed("\r")
+
+    def test_a_move_to_a_column_clears_a_pending_wrap(self) -> None:
+        tracker = RowTracker(4)
+        tracker.feed("abcd\x1b[3GX")
+        assert tracker.rows == 0
+        assert tracker.column == 3
+
+    def test_a_move_split_across_feeds_still_moves(self) -> None:
+        tracker = RowTracker(20)
+        for piece in ("0123456789abc\x1b[", "1", "2", "G"):
+            tracker.feed(piece)
+        assert tracker.column == 11
 
     def test_an_escape_split_across_feeds_stays_invisible(self) -> None:
         tracker = RowTracker(80)

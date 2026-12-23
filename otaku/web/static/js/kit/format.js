@@ -10,6 +10,12 @@ export function when(iso) {
   return `${day} ${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
+/** A day alone, `2026-12-19`, spelled out: "19 december 2026". */
+export function day(iso) {
+  const d = new Date(`${iso}T00:00`); // the reader's own midnight, or the day may slip
+  return d.toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" }).toLowerCase();
+}
+
 export function ago(iso) {
   const seconds = Math.max(0, (Date.now() - new Date(iso).getTime()) / 1000);
   for (const [unit, size] of [["d", 86400], ["h", 3600], ["m", 60]]) {

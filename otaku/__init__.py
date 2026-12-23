@@ -1,5 +1,6 @@
-"""The package root: its version, and where this otaku lives — the git
-checkout it runs from, if any, and its home folder.
+"""The package root: its version and the day it was released, and where
+this otaku lives — the git checkout it runs from, if any, and its home
+folder.
 
 The layout and the import rules are `docs/code_structure.md`'s: the
 frontends (terminal, web) reach the app through `backend.api` alone;
@@ -12,7 +13,8 @@ from pathlib import Path
 
 from otaku import envvars
 
-__version__ = "0.12.1"
+__version__ = "0.12.2"
+__release_date__ = "2026-12-23"
 
 # otaku's home folder in the reader's own, and a git checkout's, beside its code.
 _DEFAULT_HOME_FOLDER = "~/.otaku"

@@ -57,8 +57,8 @@ class SupportRequestsResource(Resource):
 
     def create(self, *, body: str, email: str = "") -> Changed[None]:
         """Send `body`, and `email` where one is given, to otaku's
-        author. Raises Refused for an empty or too long body, an address
-        that is none, and a request that could not be sent."""
+        author. Raises Refused for an empty or too long body, and a
+        request that could not be sent."""
         return Changed(
             None, domain_integrations.create_support_request(self._app, body, email=email)
         )

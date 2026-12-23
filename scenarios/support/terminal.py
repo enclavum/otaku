@@ -75,6 +75,10 @@ class Terminal:
                 # Neutralized so the background is whatever a story ARMS
                 # (OSC 11), never the developer terminal's own answer.
                 "COLORFGBG": "",
+                # The pty's own size is the one read: a parallel run hands
+                # its workers another, which would win over it.
+                "COLUMNS": "",
+                "LINES": "",
                 # The update check asks a port nothing listens on, never GitHub.
                 "OTAKU_UPDATE_URL": _NO_UPDATES,
             }

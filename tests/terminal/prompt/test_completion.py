@@ -16,6 +16,7 @@ an open block a leading slash is an inliner's place, never a command's.
 from prompt_toolkit.completion import CompleteEvent, Completion
 from prompt_toolkit.document import Document
 
+from otaku.settings.config import WrapMode
 from otaku.terminal.prompt.completion import (
     CommandCompleter,
     InlinerCompleter,
@@ -244,6 +245,15 @@ class TestModeMenu:
 
     def test_nothing_follows_a_mode(self) -> None:
         assert _offered("/set mode story ") == []
+
+
+class TestWrapMenu:
+    """The /set wrap menu: the modes the setting takes, every one."""
+
+    def test_the_modes(self) -> None:
+        assert _offered("/set wrap ") == list(WrapMode)
+        assert _offered("/set wrap w") == ["words"]
+        assert _offered("/set wrap words ") == []
 
 
 class TestHiddenAliases:

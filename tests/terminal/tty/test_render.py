@@ -14,15 +14,17 @@ import re
 from collections.abc import Callable, Sequence
 from dataclasses import replace
 
+import pytest
 from prompt_toolkit.utils import get_cwidth
 
 from otaku.backend.story.messages.schemas import _as_message
 from otaku.backend.story.messages.services import _listed, segments
 from otaku.backend.story.tools import ToolQuestion
+from otaku.settings.config import WrapMode
 from otaku.store.schema import Message
 from otaku.store.story import StoryMode
 from otaku.terminal.api import Message as Drawn
-from otaku.terminal.tty import DIM
+from otaku.terminal.tty import DIM, render, wrap
 from otaku.terminal.tty.render import (
     BAR,
     BlockStream,
@@ -351,6 +353,35 @@ class TestFlow:
         assert flow(handed(rows)) == "One.\n\nTwo."
         assert flow(handed(rows), shown=NOTES) == "One.\n\nTwo."
 
+    def test_its_rows_break_across_the_joins_and_the_offsets_follow(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # wide enough for the space before each break, so a break adds a
+        # character and every offset after it moves
+        break_rows(monkeypatch, 16)
+        rows = [
+            story("user", "She waited for"),
+            story("assistant", "the bus alone."),
+            story("user", "\n\nThen it came."),
+        ]
+        text, starts = flow_offsets(handed(rows))
+        assert text == "She waited for \nthe bus alone.\n\nThen it came."
+        assert [text[at:] for at in starts] == [
+            text,
+            " \nthe bus alone.\n\nThen it came.",
+            "Then it came.",
+        ]
+
+    def test_with_a_column_it_goes_on_in_the_row_on_screen(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        rows = handed([story("user", "the bus"), story("assistant", "alone.")])
+        # the join's space comes first, and is the first turn's own
+        assert flow_offsets(rows, column=5) == (" the bus alone.", [0, 8])
+        break_rows(monkeypatch, 14)
+        assert flow(rows, column=5) == " the bus \nalone."
+        assert flow(rows, column=12) == " \nthe bus alone."
+
 
 class TestReplyStartIndex:
     """`reply_start_index` — where the reply ending a list of rows begins,
@@ -418,6 +449,12 @@ def asked_block(text: str, *, width: int) -> str:
     stream.feed(text)
     stream.close()
     return out.getvalue()
+
+
+def break_rows(monkeypatch: pytest.MonkeyPatch, width: int) -> None:
+    """Rows of `width` columns, broken between words, for one test."""
+    monkeypatch.setattr(render, "terminal_width", lambda: width)
+    monkeypatch.setattr(wrap, "_CURRENT_MODE", [WrapMode.WORDS])
 
 
 def split(body: str) -> list[dict[str, object]]:

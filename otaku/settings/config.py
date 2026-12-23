@@ -3,6 +3,7 @@ sibling surface (`settings.providers`); `Config` deliberately does not
 carry them — the Registry does, injected at the launch.
 """
 
+import enum
 import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -13,6 +14,15 @@ from otaku.settings import read_settings, row
 
 class ConfigError(Exception):
     pass
+
+
+class WrapMode(enum.StrEnum):
+    """Where the terminal breaks a row that ends inside a word: there, in
+    front of the word, or inside it with a hyphen."""
+
+    OFF = "off"
+    WORDS = "words"
+    HYPHENS = "hyphens"
 
 
 @dataclass(frozen=True)
@@ -41,6 +51,8 @@ class TerminalSettings:
     # Whether the chat serves the web interface beside it, at `[web]`'s
     # address (`/set serve`).
     serve: bool = False
+    # Where a row of the story's text breaks (`/set wrap`).
+    wrap_mode: WrapMode = WrapMode.OFF
 
 
 @dataclass(frozen=True)
@@ -82,6 +94,7 @@ class Config:
     theme: str = "auto"  # "auto" asks the terminal; else "light" or "dark"
     dialogue_color: str = "auto"
     dialogue_bold: bool = False
+    wrap_mode: WrapMode = WrapMode.OFF
     show_thinking: bool = False
     show_states_tab: bool = False
     serve: bool = False
@@ -124,6 +137,7 @@ class Config:
             row(f"theme = {toml_scalar(self.theme)}", '"auto" asks the terminal and takes dark when it will not say; or "light"/"dark"'),
             row(f"dialogue_color = {toml_scalar(self.dialogue_color)}", 'spoken lines: "auto" fits the background; a color name ("cyan") or #rrggbb'),
             row(f"dialogue_bold = {toml_scalar(self.dialogue_bold)}", "also bold the spoken lines"),
+            row(f"wrap_mode = {toml_scalar(str(self.wrap_mode))}", 'a word reaching the edge: "off" cuts it, "words" moves it to the next row, "hyphens" divides it (/set wrap)'),
             row(f"show_thinking = {toml_scalar(self.show_thinking)}", "print the model's thinking as it streams (/set show_thinking)"),
             row(f"show_states_tab = {toml_scalar(self.show_states_tab)}", "show the States tab in a story's dossier"),
             row(f"serve = {toml_scalar(self.serve)}", "the terminal UI also serves the web interface while it runs (/set serve)"),
@@ -192,6 +206,7 @@ class Config:
             show_thinking=self.show_thinking,
             show_states_tab=self.show_states_tab,
             serve=self.serve,
+            wrap_mode=self.wrap_mode,
         )
 
 
@@ -233,6 +248,7 @@ def load(path: Path) -> Config:
             notification_sound=str(settings.get("notification_sound", "default")),
             dialogue_color=str(terminal.get("dialogue_color", "auto")),
             dialogue_bold=bool(terminal.get("dialogue_bold", False)),
+            wrap_mode=_read_wrap_mode(terminal.get("wrap_mode")),
             show_thinking=bool(terminal.get("show_thinking", False)),
             show_states_tab=bool(terminal.get("show_states_tab", False)),
             serve=bool(terminal.get("serve", False)),
@@ -266,6 +282,15 @@ def _table(raw: dict[str, object], name: str, path: object) -> dict[str, object]
     if not isinstance(section, dict):
         raise ConfigError(f"{path}: [{name}] must be a table")
     return section
+
+
+def _read_wrap_mode(value: object) -> WrapMode:
+    """`[terminal] wrap_mode` as the file gives it: a looks setting, so a
+    hand-edited typo costs the reader nothing and reads as off."""
+    try:
+        return WrapMode(str(value).strip().lower())
+    except ValueError:
+        return WrapMode.OFF
 
 
 def _int(section: dict[str, object], key: str, default: int) -> int:

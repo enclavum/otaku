@@ -22,7 +22,8 @@ from collections.abc import Iterator
 
 import pytest
 
-from otaku.settings.config import TerminalSettings
+from otaku.settings.config import TerminalSettings, WrapMode
+from otaku.terminal.tty import wrap
 from otaku.terminal.tty.theme import _CURRENT, color, theme, use
 from otaku.terminal.tty.typography import (
     Streamer,
@@ -30,6 +31,8 @@ from otaku.terminal.tty.typography import (
     highlight_commands,
     highlight_toml,
 )
+from otaku.terminal.tty.wrap import wrap_words
+from tests.terminal.tty.test_wrap import read_screen
 
 
 def escape(spec: str) -> str:
@@ -259,6 +262,55 @@ class TestFlush:
     def test_leaves_no_style_open(self) -> None:
         for text in ("**bold", "*italic", "`code", "# header", "text"):
             assert not _open_style(typeset(text))
+
+
+class TestRows:
+    """A typesetter given a width breaks its rows (`tty.wrap`); one given
+    none leaves them to its caller."""
+
+    TEXT = "She *waits* by the **old lantern**, and `listens` to the rain."
+
+    @pytest.fixture(autouse=True)
+    def _words(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setattr(wrap, "_CURRENT_MODE", [WrapMode.WORDS])
+
+    def test_without_a_width_the_text_is_in_one_piece(self) -> None:
+        assert "\n" not in typeset(self.TEXT)
+
+    def test_the_markup_takes_no_room_in_a_row(self) -> None:
+        for chunk in (1, 4, len(self.TEXT)):
+            out = io.StringIO()
+            streamer = Streamer(out, width=16)
+            for at in range(0, len(self.TEXT), chunk):
+                streamer.feed(self.TEXT[at : at + chunk])
+            streamer.flush()
+            assert read_screen(out.getvalue(), 16) == [
+                "She waits by the",
+                "old lantern, and",
+                "listens to the",
+                "rain.",
+            ]
+
+    def test_held_text_waits_for_the_flush_and_is_laid_out_whole(self) -> None:
+        out = io.StringIO()
+        streamer = Streamer(out, width=16)
+        streamer.hold()
+        streamer.feed(self.TEXT)
+        assert out.getvalue() == ""
+        streamer.flush()
+        assert out.getvalue() == wrap_words(typeset(self.TEXT), 16)
+        # the text after it streams again
+        streamer.feed(" On")
+        assert out.getvalue().endswith(" On")
+
+    def test_it_goes_on_from_the_column_it_is_given_or_placed_at(self) -> None:
+        out = io.StringIO()
+        streamer = Streamer(out, width=16, column=12)
+        streamer.feed(" lantern")
+        assert out.getvalue().endswith("\nlantern")
+        streamer.place(2)
+        streamer.feed(" lantern")
+        assert out.getvalue().endswith(" lantern")
 
 
 class TestRenderMarkdown:

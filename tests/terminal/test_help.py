@@ -37,13 +37,15 @@ class TestKeepsEverything:
 
     def test_no_description_is_cut(self) -> None:
         # Wrapped, never truncated: every description's words survive in
-        # order, whatever the width. The one exception is a token longer
+        # order, whatever the width — the page's own description where it
+        # spells a row its own way. The one exception is a token longer
         # than the narrowest column can ever be — it has to break,
         # because the width is a promise and the token is a value list.
         for width in WIDTHS:
             words = _page(width).split()
             for spec in COMMANDS:
-                kept = [word for word in spec.description.split() if len(word) <= 26]
+                description = help._SPELLINGS.get(spec.token, ("", ""))[1] or spec.description
+                kept = [word for word in description.split() if len(word) <= 26]
                 assert _subsequence(kept, words), f"{spec.token} at {width}"
 
 

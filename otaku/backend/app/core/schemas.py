@@ -11,7 +11,8 @@ from otaku.settings.state import ModelRole
 
 
 class AppInfo(Schema):
-    """otaku as it runs: its version, what the launch had to say, the
+    """otaku as it runs: its version, the day that was released (ISO; ""
+    for one that is not yet), what the launch had to say, the
     model in use (None for none), the model each role asks — a role
     with none absent: extraction with neither its own nor a model in
     use, dictation, decisions, illustration and portraits without one saved —
@@ -21,6 +22,7 @@ class AppInfo(Schema):
     catalog."""
 
     version: str
+    release_date: str
     launch_facts: LaunchFacts
     model: ModelInUse | None
     models: dict[ModelRole, ListedModel]

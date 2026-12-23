@@ -18,7 +18,9 @@ The simulation follows what a real terminal behind a cooked tty does:
 - Escape sequences occupy nothing: CSI (``ESC [`` through its final byte),
   OSC (``ESC ]`` through BEL or ``ESC \\``), and every other two-byte
   ``ESC x`` form. The parse state survives `feed` boundaries, so a
-  sequence split across streamed chunks still counts as nothing.
+  sequence split across streamed chunks still counts as nothing. One of
+  them moves the cursor: CHA (``ESC [ n G``), to its column, a pending
+  wrap cleared.
 
 The width is fixed at construction (clamped to at least 1): the tracker
 describes what was printed at that width, and a caller who finds the
@@ -55,6 +57,7 @@ class RowTracker:
         self.column = 0
         self._pending = False  # last column filled, the wrap deferred
         self._state = _TEXT
+        self._parameter = ""  # of the CSI sequence being parsed
 
     def feed(self, text: str) -> None:
         for ch in text:
@@ -116,13 +119,19 @@ class RowTracker:
         if self._state == _ESC:
             if ch == "[":
                 self._state = _CSI
+                self._parameter = ""
             elif ch == "]":
                 self._state = _OSC
             else:
                 self._state = _TEXT  # a two-byte form: ESC plus this char
         elif self._state == _CSI:
-            if "\x40" <= ch <= "\x7e":
-                self._state = _TEXT
+            if not "\x40" <= ch <= "\x7e":
+                self._parameter += ch
+                return
+            if ch == "G":
+                self.column = min(max(1, int(self._parameter or 1)), self.width) - 1
+                self._pending = False
+            self._state = _TEXT
         elif self._state == _OSC:
             if ch == "\x07":
                 self._state = _TEXT

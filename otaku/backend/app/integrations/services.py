@@ -5,11 +5,10 @@ search section of integrations.toml and bound in the app at once; which
 engine it belongs to is the integration's own business
 (`integrations.WebSearch`). The support desk: a reader's message
 to otaku's author, and the address to answer at where one is given, sent
-through the site (`integrations.SupportDesk`) — checked here before
-anything leaves, so a refusal is a sentence and never a mail the
-endpoint drops or bounces."""
+through the site (`integrations.SupportDesk`) — the message checked here
+before anything leaves, so a refusal is a sentence; the address sent as
+typed, whatever it is."""
 
-import re
 from dataclasses import replace
 
 from otaku import __version__
@@ -20,14 +19,6 @@ from otaku.formatting import toml_scalar
 from otaku.integrations import Cards, IntegrationConfig, IntegrationError, SupportDesk, WebSearch
 from otaku.settings.integrations import section_block
 from otaku.settings.migrations import surgery
-
-# What the support desk's endpoint takes for an address — its rule,
-# copied (the otaku.sh repository's src/index.js). It would drop one
-# that fails and keep the message; refused here instead, since an answer
-# is why it was given.
-_EMAIL = re.compile(r"[^@\s]+@[^@\s.]+\.[^@\s]+")
-_MAX_EMAIL = 200  # the endpoint's cut
-
 
 # ---------- the card sites ----------
 
@@ -99,19 +90,17 @@ def _rebind(app: App, key: str) -> None:
 
 def create_support_request(app: App, body: str, *, email: str = "") -> str:
     """Send `body`, and `email` where one is given, to otaku's author.
-    Raises Refused for an empty or too long body, an address that is
-    none, and a request that could not be sent."""
+    Raises Refused for an empty or too long body, and a request that
+    could not be sent."""
     text = body.strip()
     address = email.strip()
     if not text:
-        raise Invalid("Nothing to send: write what you need help with.")
+        raise Invalid("Enter the message.")
     if len(text) > SupportDesk.max_message:
         raise Invalid(
             f"The request is {len(text):,} characters long; it can be at most "
             f"{SupportDesk.max_message:,}."
         )
-    if address and (len(address) > _MAX_EMAIL or not _EMAIL.fullmatch(address)):
-        raise Invalid(f"{address} is not an email address.")
     desk = app._integrations.get(SupportDesk)
     try:
         desk.send(text, address, user_agent=f"otaku/{__version__}")

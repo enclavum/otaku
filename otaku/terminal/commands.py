@@ -127,6 +127,7 @@ COMMANDS: tuple[CommandSpec, ...] = (
     CommandSpec("/model", "[PROVIDER/MODEL]", "Switch model", "settings", CommandType.INTERACTIVE),
     CommandSpec("/set parameter", "<name> <val>", "Set an inference parameter for the model", "settings", CommandType.OPERATION),
     CommandSpec("/set mode", "chat|story", "Read the story as a chat, or as one text", "settings", CommandType.OPERATION),
+    CommandSpec("/set wrap", "off|words|hyphens", "Set the word wrap mode", "settings", CommandType.OPERATION),
     CommandSpec("/set think", "<level>", "Set the thinking effort for the model, or a thinking budget in tokens where supported", "settings", CommandType.OPERATION),
     CommandSpec("/set show_thinking", "on|off", "Print the model's thinking as it streams", "settings", CommandType.OPERATION),
     CommandSpec("/set verbose", "on|off", "Show the stats line after each reply", "settings", CommandType.OPERATION),
@@ -137,7 +138,7 @@ COMMANDS: tuple[CommandSpec, ...] = (
     # Special
     _syntax("/roll", "Roll real dice (1d20+5, 3d6, 2d20kh1) — the model narrates exactly what fell", "special"),
     # Meta
-    CommandSpec("/support", "TEXT", "Send feedback or a support request — leave your email to get an answer", "meta", CommandType.OPERATION),
+    CommandSpec("/support", "EMAIL TEXT", "Send feedback or a support request — please leave your email in case of questions", "meta", CommandType.OPERATION),
     CommandSpec("/help", "", "Show this help", "meta", CommandType.INTERACTIVE),
     CommandSpec("/quit", "", "Exit", "meta", CommandType.INTERACTIVE),
 )
