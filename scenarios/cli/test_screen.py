@@ -16,6 +16,7 @@ and the last bytes written.
 """
 
 import contextlib
+import itertools
 import os
 import random
 from collections.abc import Callable, Iterator
@@ -25,6 +26,7 @@ from typing import Any
 import pytest
 
 from otaku.backend.api import Layout
+from otaku.settings.config import WrapMode
 from scenarios.support.emulator import (
     COLS,
     CTRL_C,
@@ -47,7 +49,7 @@ from scenarios.support.emulator import (
     story,
     vanished,
 )
-from scenarios.support.harness import read_store
+from scenarios.support.harness import read_store, set_config
 
 pytestmark = [pytest.mark.cli, pytest.mark.slow]
 
@@ -367,6 +369,54 @@ class TestStoryMode:
             assert not below, f"line {n}: the cursor showed under the text at {below[:3]}"
 
 
+@pytest.mark.parametrize("mode", [WrapMode.WORDS, WrapMode.HYPHENS])
+class TestWrap:
+    """The rows broken as `/set wrap` says, on a screen narrow enough to
+    need it: no word of the story is cut, and what the ledger erases and
+    draws again is counted in the rows it made."""
+
+    LONG = (
+        "Marguerite descended the limestone staircase, her fingertips trailing along the "
+        "balustrade, and wondered whether anybody downstairs had remembered the arrangement."
+    )
+
+    def test_a_chat_echoes_as_it_played(self, played: "Played", mode: WrapMode) -> None:
+        term = played(Layout.MANUSCRIPT, cols=50, wrap_mode=mode)
+        problems = run(
+            term,
+            [
+                line(self.LONG),
+                line("6 And the town?"),  # a long reply
+                key("undo", CTRL_U, erases=True),
+                key("revert the undo", CTRL_Y, erases=True),
+                key("regenerate", CTRL_R, erases=True),
+            ],
+            divided=mode is WrapMode.HYPHENS,
+        )
+        assert not problems, "\n".join(problems)
+        assert not find_cut_words(term)
+        assert mode is WrapMode.WORDS or any(row.endswith("-") for row in term.lines())
+
+    def test_a_story_flows_as_it_played(self, played: "Played", mode: WrapMode) -> None:
+        term = played(Layout.CANVAS, cols=50, wrap_mode=mode)
+        problems = run(
+            term,
+            [
+                line(self.LONG),
+                line("6 And the town?"),
+                line("7 And"),  # a reply going on mid-sentence
+                key("regenerate", CTRL_R, erases=True),
+                line("3 Which way?"),
+                key("the first answer", ENTER, erases=True),
+            ],
+            story_mode=True,
+            divided=True,
+        )
+        assert not problems, "\n".join(problems)
+        assert not find_cut_words(term)
+        assert mode is WrapMode.WORDS or any(row.endswith("-") for row in term.lines())
+
+
 class TestStoryModeKeys:
     def test_enter_sends_and_ctrl_enter_opens_a_paragraph(self, played: "Played") -> None:
         term = played(Layout.CANVAS)
@@ -429,9 +479,12 @@ class Played:
         verbose: bool = False,
         rows: int = ROWS,
         cols: int = COLS,
+        wrap_mode: WrapMode = WrapMode.OFF,
     ) -> Emulated:
         root = self._tmp_path / f"state{len(self._terms)}"
         story(root, self.server, layout, lines, verbose=verbose)
+        if wrap_mode is not WrapMode.OFF:
+            set_config(root, wrap_mode=wrap_mode)
         term = Emulated(root, rows=rows, cols=cols)
         term.quiet(still=1.5)
         self._terms.append(term)
@@ -498,22 +551,24 @@ def midway(text: str, data: bytes) -> Step:
     return f"{text} then {data!r} mid-stream", act, False
 
 
-def run(term: Emulated, steps: list[Step], *, story_mode: bool = False) -> list[str]:
+def run(
+    term: Emulated, steps: list[Step], *, story_mode: bool = False, divided: bool = False
+) -> list[str]:
     """Each step played and judged: the rows that moved while it drew —
     not for a step that erases by design (`Step`) — and the screen against
-    a fresh launch's echo."""
+    a fresh launch's echo (`mismatch`)."""
     problems = []
     for name, act, erasing in steps:
         with term.recording() as frames:
             act(term)
             term.quiet()
-        differs = mismatch(term, story_mode=story_mode)
+        differs = mismatch(term, story_mode=story_mode, divided=divided)
         if differs:
             # Both captures wait for a moment's silence, not for the turn's
             # end: a second look after a longer one tells a slow end of
             # turn from a screen that is wrong.
             term.quiet(still=3.0)
-            later = mismatch(term, story_mode=story_mode, still=4.0)
+            later = mismatch(term, story_mode=story_mode, divided=divided, still=4.0)
             verdict = "still there after a longer quiet" if later else "gone after a longer quiet"
             differs = [f"{problem} [{verdict}]" for problem in differs]
         found = ([] if erasing else jumps(frames)) + differs
@@ -521,6 +576,24 @@ def run(term: Emulated, steps: list[Step], *, story_mode: bool = False) -> list[
     if problems:
         problems.append(_evidence(term))
     return problems
+
+
+def find_cut_words(term: Emulated) -> list[str]:
+    """The story's words the screen shows cut at a row's end, with neither a
+    hyphen nor a dash of their own there."""
+    store = read_store(term.root)
+    try:
+        rows = store.stories.get_messages(store.stories.list()[0].id)
+    finally:
+        store.close()
+    known = {word for row in rows for word in row.body.split()}
+    found = []
+    for above, below in itertools.pairwise(term.lines()):
+        tail, head = above.split(" ")[-1], below.split(" ")[0]
+        is_cut = tail and head and tail + head in known and not {tail, head} <= known
+        if is_cut and not tail.endswith(("-", "–", "—")):
+            found.append(f"{tail}|{head}")
+    return found
 
 
 def _evidence(term: Emulated) -> str:

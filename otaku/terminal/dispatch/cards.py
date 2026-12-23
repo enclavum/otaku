@@ -9,7 +9,9 @@ from otaku.terminal.api import Refused
 from otaku.terminal.chat.chat import Chat
 from otaku.terminal.prompt import paths
 from otaku.terminal.tty import DIM, RESET, error_line
+from otaku.terminal.tty.cursor import terminal_width
 from otaku.terminal.tty.render import message
+from otaku.terminal.tty.wrap import wrap_words
 
 
 def card(chat: Chat, raw: str) -> None:
@@ -64,15 +66,13 @@ def card(chat: Chat, raw: str) -> None:
     print(f"{DIM}[ {landed.report} ]{RESET}", file=out)
     if landed.greeting is not None:
         print(file=out)
-        print(
-            message(
-                landed.greeting.body,
-                "assistant",
-                segments=landed.greeting.segments,
-                shown=chat.shown_tools,
-            ),
-            file=out,
+        greeting = message(
+            landed.greeting.body,
+            "assistant",
+            segments=landed.greeting.segments,
+            shown=chat.shown_tools,
         )
+        print(wrap_words(greeting, terminal_width()), file=out)
 
 
 def _ask_persona(chat: Chat, default: str) -> str:

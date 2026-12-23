@@ -24,6 +24,7 @@ is decided.
 """
 
 import io
+import itertools
 import re
 from collections.abc import Mapping, Sequence
 from dataclasses import replace
@@ -40,6 +41,7 @@ from otaku.terminal.tty.cursor import terminal_width
 from otaku.terminal.tty.guide import swap_guide
 from otaku.terminal.tty.theme import theme
 from otaku.terminal.tty.typography import Streamer, command_pieces, highlight_commands
+from otaku.terminal.tty.wrap import WordWrap, wrap_words
 
 # A command as a spec's token writes it: a slash and a word, nothing
 # else — rules out the `…` the inliner rows ride behind.
@@ -244,7 +246,8 @@ def message(
     a reply's as prose alone (a cut of a body, which no split matches),
     a line not stored yet as the language reads it. Takes no settings
     besides that — the user's colors reached the theme at launch, so a
-    caller only has to say WHAT it is drawing.
+    caller only has to say WHAT it is drawing. The text between the
+    blocks is in one piece, its rows the caller's to break (`wrap`).
     The one renderer for showing AND measuring, so the ledger can never
     disagree with an echo."""
     if role == "user":
@@ -369,19 +372,25 @@ def pictures_note(count: int) -> str:
     return f"[ {count} picture{'s' if count != 1 else ''} ]"
 
 
-def turn(item: Message, *, shown: frozenset[str] = frozenset(), story: bool = False) -> str:
+def turn(item: Message, *, shown: frozenset[str] = frozenset()) -> str:
     """One turn exactly as the echoes print it: a user turn as the grey
     block, a model turn as it streamed, the calls of the tools `shown` — the
     trailing newline normalized away, the caller joining and terminating
     lines. The breaks at an inline row's edges are its joins in the
     canvas, and a block stands alone: nothing of them is drawn."""
-    body = item.body.strip()
     if item.role == "user":
         return user_block(
-            message(body, "user", segments=item.segments, pictures=len(item.attachments))
+            message(
+                item.body.strip(), "user", segments=item.segments, pictures=len(item.attachments)
+            )
         )
+    return wrap_words(_draw_reply(item, shown=shown), terminal_width())
+
+
+def _draw_reply(item: Message, *, shown: frozenset[str], story: bool = False) -> str:
+    """A model's or a tool's turn, its rows not broken yet."""
     drawn = message(
-        body,
+        item.body.strip(),
         item.role,
         segments=_trimmed(item.segments),
         shown=shown,
@@ -443,18 +452,28 @@ def reply_start_index(items: Sequence[Message], end: int) -> int:
 
 
 def flow(
-    items: Sequence[Message], *, shown: frozenset[str] = frozenset(), posed: bool = False
+    items: Sequence[Message],
+    *,
+    shown: frozenset[str] = frozenset(),
+    posed: bool = False,
+    column: int | None = None,
 ) -> str:
     """The turns as ONE text — the canvas's echo in this medium: a user
     row as prose, no block, typeset as the text is; every row joined to
     the text before it as its `join_type` says — a paragraph after
     one blank line, an inline row after one space; no tool's block drawn
-    (`flow_offsets`). No trailing newline, like `turn`."""
-    return flow_offsets(items, shown=shown, posed=posed)[0]
+    (`flow_offsets`). With a `column` it goes on inline from there, in the
+    row of the text on screen, the join's space its first. No trailing
+    newline, like `turn`."""
+    return flow_offsets(items, shown=shown, posed=posed, column=column)[0]
 
 
 def flow_offsets(
-    items: Sequence[Message], *, shown: frozenset[str] = frozenset(), posed: bool = False
+    items: Sequence[Message],
+    *,
+    shown: frozenset[str] = frozenset(),
+    posed: bool = False,
+    column: int | None = None,
 ) -> tuple[str, list[int]]:
     """`flow`'s text, and where each turn's own text begins in it — a
     paragraph join's blank counted with the turn BEFORE it — so the
@@ -478,9 +497,9 @@ def flow_offsets(
         newest = posed and index == len(items) - 1
         seen = shown & {"question"} if newest else frozenset()
         piece = (
-            prose(line_text(item).strip(" \t"))
+            _draw_prose(line_text(item).strip(" \t"))
             if item.role == "user"
-            else turn(body, shown=seen, story=True)
+            else _draw_reply(body, shown=seen, story=True)
         )
         if not out:
             starts.append(0)
@@ -493,12 +512,27 @@ def flow_offsets(
             # the space is the turn's, so an erase of it takes the join too
             starts.append(len(out))
             out += " " + piece
-    return out, starts
+    if column is not None:
+        out = " " + out  # the first turn's, as any inline join's is
+        starts = [start + 1 if start else 0 for start in starts]
+    # The rows broken over the whole, a turn going on in the row the one
+    # before it ended in, and each start moved to where it then stands.
+    wrap = WordWrap(terminal_width(), column or 0)
+    text = ""
+    moved = []
+    for start, end in itertools.pairwise([*starts, len(out)]):
+        moved.append(len(text))
+        text += wrap.lay_out(out[start:end])
+    return text, moved
 
 
 def prose(text: str) -> str:
     """The reader's line as story mode's one text draws it
-    (`typeset_line`), alone."""
+    (`typeset_line`), alone on its rows."""
+    return wrap_words(_draw_prose(text), terminal_width())
+
+
+def _draw_prose(text: str) -> str:
     out = io.StringIO()
     streamer = Streamer(out)
     typeset_line(streamer, text)

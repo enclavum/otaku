@@ -193,7 +193,7 @@ def show(chat: Chat, events: Iterator[PlayEvent]) -> bool:
         placed = chat.ledger.mid_row
     spinner = Spinner()
     spinner.start()
-    streamer = Streamer(out)
+    streamer = Streamer(out, width=terminal_width(), column=chat.ledger.column)
     watcher = _StreamWatcher()
     # The activity line survives the prompt's absence: entering `pinned`
     # reserves the bottom terminal row and paints the agents' status
@@ -277,6 +277,8 @@ def show(chat: Chat, events: Iterator[PlayEvent]) -> bool:
                         inline = chat.ledger.echo_flow(
                             inline=event.message.join_type is JoinType.INLINE
                         )
+                        streamer.place(chat.ledger.column)
+                        streamer.hold()
                         # the breaks at its edges are the joins' to draw, not
                         # drawn twice; a chapter's words are its heading
                         body = line_text(event.message).strip("\n")
@@ -666,14 +668,13 @@ def drop_question(chat: Chat, rows: list[Message] | None) -> None:
     )
     # a cut reply opened the echo: nothing on screen before it to join
     before = items[first - 1] if first and shown_turns is None else None
-    piece = flow(items[first:])
     if before is None:
-        lead = ""
+        piece = flow(items[first:])
     elif items[first].join_type is JoinType.INLINE:
-        lead = " "
+        piece = flow(items[first:], column=chat.ledger.column)
     else:
-        lead, piece = "\n\n", piece.lstrip("\n")
-    chat.ledger.reply.write(lead + piece + "\n")
+        piece = "\n\n" + flow(items[first:]).lstrip("\n")
+    chat.ledger.reply.write(piece + "\n")
     chat.ledger.reply_turns = shown_turns  # the same part drawn again
     # the blank a finished reply stands over, as the loop's gap prints it
     print()

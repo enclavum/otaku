@@ -71,6 +71,7 @@ from typing import TextIO, cast
 
 from otaku.terminal.tty import CLEAR_SCREEN, HIDE_CURSOR, SHOW_CURSOR, break_rule, user_block
 from otaku.terminal.tty.cursor import RowTracker, cursor_row, measure, terminal_width
+from otaku.terminal.tty.wrap import wrap_words
 
 # Erase from the cursor to the end of the screen.
 _ERASE_DOWN = "\x1b[J"
@@ -121,8 +122,9 @@ class ScreenLedger:
 
     def typed(self, text: str) -> None:
         """Count the rows the submission's typed input occupies on screen
-        (the prompt read with its prefix, an inline ask's echo — pass the
-        text WITH its trailing newline). Accumulates across a `\"\"\"`
+        (the prompt read with its prefix, its rows broken as it broke them,
+        an inline ask's echo — pass the text WITH its trailing newline).
+        Accumulates across a `\"\"\"`
         block's prompts; the row math lives HERE — no caller does
         arithmetic on the ledger."""
         self._typed_rows += measure(text, terminal_width())
@@ -357,6 +359,7 @@ class ScreenLedger:
         sys.stdout.write("\n\n")
         self._pending = 2
         if shown:
+            shown = wrap_words(shown, terminal_width())
             sys.stdout.write(shown + "\n")
             self.typed(shown + "\n")
         sys.stdout.flush()
@@ -389,6 +392,13 @@ class ScreenLedger:
         reply that brings no word must end the row itself."""
         top = self._top()
         return top is not None and top.flow and top.tracker.column > 0
+
+    @property
+    def column(self) -> int:
+        """The column of its row the reply goes on from: where the live
+        exchange ends, a row's start with none."""
+        top = self._top()
+        return top.tracker.column if top is not None else 0
 
     @property
     def tail(self) -> str:

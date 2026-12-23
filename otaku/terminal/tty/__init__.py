@@ -4,8 +4,9 @@ knowledge of the chat package. This module is the escape vocabulary
 fixed ones, `str.format` templates for those parameterized by a row
 number) and the input-side helpers — `latin_key`, the confirm answers,
 and `ask`, the raw-tty question posture the real-terminal reads share;
-the siblings own the theme, the typesetter, row math (and the cursor's
-one real ask), the pinned row, the spinner, and the clipboard. The banner
+the siblings own the theme, the typesetter, where a row breaks, row math
+(and the cursor's one real ask), the pinned row, the spinner, and the
+clipboard. The banner
 a frontend opens with and the notification sound are not here: both
 frontends draw and ring them, so they live below (`otaku.console`). `render`
 is the one member that knows the story's types (how a turn looks),
@@ -44,6 +45,7 @@ ERASE_TO_END = "\x1b[K"  # clear from the cursor to the row's end, the cursor un
 UP_ONE = "\x1b[1A"
 INDEX = "\x1bD"  # down one row, the screen scrolling at the bottom, the column KEPT
 GOTO_ROW = "\x1b[{};1H"  # CUP to column 1 of the given row
+GOTO_COLUMN = "\x1b[{}G"  # CHA to the given column of the row, from 1
 SAVE_CURSOR = "\x1b7"  # DECSC
 RESTORE_CURSOR = "\x1b8"  # DECRC
 
@@ -99,21 +101,33 @@ _ASK_DEADLINE = 0.2
 
 def user_block(text: str) -> str:
     """`text` as the submitted-turn block: every line on the theme's band
-    behind a `> ` marker echoing the prompt. The band runs the full
-    terminal width — erase-to-end-of-line with the background active
-    paints the rest of the row, so no width math is needed. Printed
-    between blank lines by the callers."""
-    from otaku.terminal.tty.theme import color, theme  # child of this package
+    behind a `> ` marker echoing the prompt, its rows broken as the prompt
+    broke them (`wrap`). The band runs the full terminal width — erase-to-end-of-line
+    with the background active paints the rest of each row, but for a full
+    one, where the erase would take its last letter. Printed between blank
+    lines by the callers."""
+    # children of this package
+    from otaku.terminal.tty.cursor import RowTracker, terminal_width
+    from otaku.terminal.tty.theme import color, theme
+    from otaku.terminal.tty.wrap import wrap_words
 
     colors = theme()
+    width = terminal_width()
     # A span inside `text` that ended by returning to the DEFAULT
     # foreground is returning to the TERMINAL's, not the band's — put the
     # band's back, or a highlighted command leaves the rest of its line
     # unreadable.
     painted = text.replace(color("default").fg, colors.ink.fg)
     band = colors.band.bg + colors.ink.fg
-    lines = painted.splitlines() or [""]
-    return "\n".join(f"{band}{PROMPT_PREFIX}{line}\x1b[K{RESET}" for line in lines)
+    rows = []
+    for line in painted.splitlines() or [""]:
+        laid_out = PROMPT_PREFIX + wrap_words(line, width, len(PROMPT_PREFIX))
+        for row in laid_out.split("\n"):
+            tracker = RowTracker(width)
+            tracker.feed(row)
+            fill = ERASE_TO_END if tracker.column < width else ""
+            rows.append(f"{band}{row}{fill}{RESET}")
+    return "\n".join(rows)
 
 
 def break_rule(width: int) -> str:

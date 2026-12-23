@@ -89,6 +89,7 @@ const state = {
   loaded: new Set([MODELS[0].name]),
   launch_facts: { notices: [], hint: "", newer_version: "" },
   version: "",
+  release_date: "",
   settings: null, // `Settings`, minus what the demo keeps elsewhere
   language: null,
   history: [], // the composer's ↑/↓ lines, most recent first
@@ -111,6 +112,7 @@ const state = {
 export function seed(fixtures) {
   const { app, river, tour, library } = fixtures;
   state.version = app.app.version;
+  state.release_date = app.app.release_date;
   state.launch_facts = { notices: [], hint: app.app.launch_facts.hint, newer_version: "" };
   state.settings = structuredClone(app.settings);
   state.language = app.language;
@@ -323,6 +325,7 @@ export function app() {
   const extracting = state.pinned ?? state.model;
   return {
     version: state.version,
+    release_date: state.release_date,
     launch_facts: structuredClone(state.launch_facts),
     model: {
       provider: PROVIDER,
@@ -563,7 +566,7 @@ export function updateWebSearch(key) {
 }
 
 export function supportRequest(body) {
-  if (!body.trim()) throw invalid("Nothing to send: write what you need help with.");
+  if (!body.trim()) throw invalid("Enter the message.");
   throw conflict(NOT_IN_DEMO("Sending a support request"));
 }
 

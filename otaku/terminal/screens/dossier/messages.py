@@ -19,6 +19,7 @@ from otaku.terminal.screens.base import (
 )
 from otaku.terminal.screens.dossier.base import DossierBase, made_by
 from otaku.terminal.screens.state import StateBox
+from otaku.terminal.tty.wrap import wrap_words
 
 # What a pin does to the message it is on, dim under it in the preview —
 # the page's sentence, copied (`web/static/js/screens/dossier.js`
@@ -70,11 +71,11 @@ class MessagesTab(DossierBase):
         m = self.msgs[self.turn_filtered[self.cursor]]
         out: StyleAndTextTuples = []
         if m.body or m.attachments:
-            # Whatever `render` makes of it, parsed into fragments so
-            # the window's own wrapping carries styles across wrapped
-            # rows. Editing swaps this window out, so the buffer stays
-            # raw text.
+            # Whatever `render` makes of it, its rows broken as the
+            # transcript's are, parsed into fragments. Editing swaps this
+            # window out, so the buffer stays raw text.
             # a tool's turn as its result, plain, as the list row reads it
+            room = max(10, self._preview_inner_width())
             body = (
                 printable(m.body)
                 if m.role == "tool"
@@ -84,9 +85,10 @@ class MessagesTab(DossierBase):
                     segments=m.segments,
                     pictures=len(m.attachments),
                     shown=self.shown_tools,
-                    width=max(10, self._preview_inner_width()),
+                    width=room,
                 )
             )
+            body = wrap_words(body, room)
             if not body.endswith("\n"):
                 body += "\n"
             out.extend(ansi_fragments(body, "class:preview.body"))

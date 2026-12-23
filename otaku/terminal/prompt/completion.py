@@ -355,6 +355,8 @@ def _subcommand_leaf(name: str) -> "CompletionTree | str | None":
         return {"on": None, "off": None}
     if name == "mode":
         return {"chat": None, "story": None}
+    if name == "wrap":
+        return {"off": None, "words": None, "hyphens": None}
     return None
 
 

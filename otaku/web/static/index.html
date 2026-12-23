@@ -37,7 +37,8 @@
      ====================================================================== -->
 <div class="otk-app">
   <nav class="otk-spine" aria-label="Application">
-    <span class="otk-spine__mark"></span>
+    <!-- the mark opens About -->
+    <button type="button" class="otk-spine__mark" data-about aria-label="About otaku" title="About otaku"></button>
     <div class="otk-spine__name"><span>otaku · <span data-fact="version"></span> · AI roleplay app</span></div>
     <button type="button" class="otk-spine__toggle" id="otk-rail-toggle" aria-controls="otk-rail" aria-expanded="false">contents</button>
     <!-- the theme switch: sun above, moon below, the knob between; the words
@@ -512,8 +513,8 @@
       <span class="otk-eyebrow">Feedback / support request</span>
       <div class="otk-hr"></div>
       <label class="otk-v otk-v--sm">
-        <span class="otk-label">email <span class="otk-faint">· optional, for a reply</span></span>
-        <input class="otk-field" type="email" placeholder="you@example.com" autocomplete="email" data-support-email>
+        <span class="otk-label">email</span>
+        <input class="otk-field" type="email" placeholder="you@example.com" autocomplete="email" required data-support-email>
       </label>
       <label class="otk-v otk-v--sm">
         <span class="otk-label">message</span>
@@ -525,6 +526,37 @@
       <span class="otk-docket__note" data-note></span>
       <button type="button" class="otk-btn otk-close">Cancel</button>
       <button type="button" class="otk-btn otk-btn--primary" data-send>Send</button>
+    </div>
+  </section>
+</dialog>
+
+<!-- the about docket, opened by the mark atop the spine: a title page — the
+     name, what it is, the version and the day it was released (none for one
+     that is not yet), where to go next, and a colophon naming the faces -->
+<dialog data-popup="/about" aria-label="About otaku">
+  <section class="otk-docket otk-docket--narrow otk-about">
+    <div class="otk-docket__body" tabindex="-1" autofocus>
+      <div class="otk-about__title">
+        <span class="otk-about__name">otaku</span>
+        <span class="otk-about__tag">AI roleplay app</span>
+      </div>
+      <div class="otk-about__rows">
+        <div class="otk-about__row"><span class="otk-about__k">version</span><span class="otk-about__v" data-fact="version"></span></div>
+        <div class="otk-about__row" data-released hidden><span class="otk-about__k">released</span><span class="otk-about__v" data-fact="released"></span></div>
+      </div>
+      <div class="otk-about__links">
+        <a class="otk-about__verb" href="https://github.com/enclavum/otaku/blob/main/CHANGELOG.md" target="_blank" rel="noopener noreferrer">what’s new<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"></path></svg></a>
+        <a class="otk-about__verb" href="https://github.com/enclavum/otaku" target="_blank" rel="noopener noreferrer">GitHub<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"></path></svg></a>
+        <a class="otk-about__verb" href="https://github.com/enclavum/otaku/issues" target="_blank" rel="noopener noreferrer">report a problem<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"></path></svg></a>
+      </div>
+      <div class="otk-about__colophon">
+        <span class="otk-label">Colophon</span>
+        <p class="otk-about__body">Set in Archivo, Newsreader and IBM Plex Mono, each under the SIL Open Font License.</p>
+        <a class="otk-about__verb" href="https://github.com/enclavum/otaku/blob/main/LICENSE" target="_blank" rel="noopener noreferrer">open-source licenses<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"></path></svg></a>
+      </div>
+    </div>
+    <div class="otk-docket__foot">
+      <button type="button" class="otk-btn otk-close">Close <span class="otk-btn__key">esc</span></button>
     </div>
   </section>
 </dialog>

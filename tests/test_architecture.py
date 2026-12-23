@@ -6,8 +6,9 @@ with one list of them, the aliases a resource's services are imported
 under, the machinery's privacy, the doors, the interface's resource
 classes (their verbs, what they answer, the thread each runs on, the
 call path every route follows), the privacy of the `App`'s members, the HTTP surface against
-its spec, every command reached by both frontends, and the web page's
-own module graph — JavaScript, read as text.
+its spec, every command reached by both frontends, the web page's
+own module graph — JavaScript, read as text — and the release's day
+against the changelog's.
 
 A deliberate exception to the unit suite's pure-function rule: the
 subject here IS the source tree, so the test reads it — and nothing else
@@ -19,6 +20,7 @@ commit.
 import ast
 import collections.abc
 import dataclasses
+import datetime
 import enum
 import functools
 import importlib
@@ -29,6 +31,7 @@ import typing
 from pathlib import Path
 
 import otaku.backend.api
+from otaku import __release_date__, __version__
 from otaku.backend.api import Changed, Resource, Schema
 from otaku.backend.app.settings.resources import SettingsResource
 from otaku.backend.story.language import schemas as language
@@ -701,6 +704,7 @@ _ON_THE_PAGE = {
     # the layout switch in the contents rail writes the setting the
     # terminal's two modes store
     "/set mode": "PATCH /api/stories/{story}/settings/{setting}",
+    "/set wrap": "none:the browser breaks the page's rows between words by itself",
     # the Support request button in the Help docket's footer opens it
     "/support": "screen:/support",
     "/help": "screen:/help",
@@ -1045,6 +1049,22 @@ class TestDemo:
         router = (_ROOT / "demo" / "web" / "demo.js").read_text(encoding="utf-8")
         missing = sorted({path for _, path in _spec_operations() if path not in router})
         assert not missing, f"paths the demo does not route: {missing}"
+
+
+class TestReleaseDate:
+    """The day a version was released is written twice: beside the version,
+    for About to show, and in `CHANGELOG.md`'s heading, dated by hand at
+    the release. Nothing else fails when the two differ."""
+
+    def test_it_is_the_changelogs_once_the_heading_is_dated(self) -> None:
+        changelog = (_ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
+        dated = re.search(
+            rf"^## \[{re.escape(__version__)}\] - (\d{{4}}-\d{{2}}-\d{{2}})$", changelog, re.M
+        )
+        assert dated is None or dated.group(1) == __release_date__
+
+    def test_it_is_a_day_or_none(self) -> None:
+        assert __release_date__ == "" or datetime.date.fromisoformat(__release_date__)
 
 
 # ---------- reading the tree ----------

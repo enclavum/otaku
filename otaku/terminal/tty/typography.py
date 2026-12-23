@@ -21,17 +21,20 @@ buffered, and only until the line's type is known — a plain prose line
 resolves on its first character, so normal text still streams character by
 character. Code-block bodies buffer one line at a time (needed to detect
 the closing fence). State survives chunk boundaries; `flush()` closes any
-open span or unterminated fence so the terminal is never left styled.
+open span or unterminated fence so the terminal is never left styled. Where
+its rows break is `wrap`'s, below it: the one thing that takes letters back,
+those of a word that reaches the row's end.
 """
 
 import re
 import shutil
 import sys
-from typing import Any, TextIO
+from typing import Any, TextIO, cast
 
 from otaku.formatting import printable
 from otaku.terminal.tty import BOLD, DIM, ITALIC, RESET
 from otaku.terminal.tty.theme import theme
+from otaku.terminal.tty.wrap import WrappedOut
 
 _MORE: Any = object()  # verdict: keep buffering, block type not yet known
 
@@ -72,10 +75,18 @@ _TOML_MACRO = re.compile(r"\{\{[^{}]+\}\}")
 
 class Streamer:
     """Block-and-inline markdown state machine. Feed text via `feed()`; call
-    `flush()` once the stream ends to close any open span or fence."""
+    `flush()` once the stream ends to close any open span or fence. With a
+    `width` the text is laid out in rows of it as it streams, from `column`
+    of the first; without one it goes out in one piece, its caller's to
+    lay out (`wrap.wrap_words`)."""
 
-    def __init__(self, out: TextIO | None = None) -> None:
+    def __init__(
+        self, out: TextIO | None = None, *, width: int | None = None, column: int = 0
+    ) -> None:
         self._out = out if out is not None else sys.stdout
+        self._wrapped = WrappedOut(self._out, width, column) if width is not None else None
+        if self._wrapped is not None:
+            self._out = cast(TextIO, self._wrapped)
         # The dialogue look is the theme's, and the theme is the launch's:
         # the user's [terminal] settings reached it there, so nothing has to be
         # handed down through every caller to get here.
@@ -113,6 +124,18 @@ class Streamer:
         for ch in printable(text):
             self._consume(ch)
         self._out.flush()
+
+    def place(self, column: int) -> None:
+        """The text goes on from `column` of its row: the cursor was moved
+        there."""
+        if self._wrapped is not None:
+            self._wrapped.place(column)
+
+    def hold(self) -> None:
+        """What is fed from here to the next `flush` is at hand whole: its
+        rows are laid out then, every word known to its end."""
+        if self._wrapped is not None:
+            self._wrapped.hold()
 
     def aside(self, text: str, style: str) -> None:
         """Write `text` beside the typesetting, in `style` — a command word,
@@ -154,6 +177,8 @@ class Streamer:
         if styled:
             self._out.write(RESET)
         self._bold = self._italic = self._code = self._header = False
+        if self._wrapped is not None:
+            self._wrapped.release()
         self._out.flush()
 
     # ---------- top-level dispatch ----------

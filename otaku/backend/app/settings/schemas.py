@@ -9,6 +9,7 @@ from otaku.backend.base import Schema
 # Re-exported: each frontend's slice of config.toml, the slices' own types.
 from otaku.settings.config import TerminalSettings as TerminalSettings
 from otaku.settings.config import WebSettings as WebSettings
+from otaku.settings.config import WrapMode as WrapMode
 
 
 class Settings(Schema):

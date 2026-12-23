@@ -15,7 +15,7 @@
    - Bodies arrive verbatim. Nothing on this side rewrites the text. */
 
 import { api, login, whenUnauthorized } from "./js/api/index.js";
-import { closeAll, guard, putDown, topmost } from "./js/kit/browser.js";
+import { closeAll, guard, popups, putDown, topmost } from "./js/kit/browser.js";
 import { editTurn, keepsScreen, openLibrary, openTab, run as runCommand } from "./js/commands.js";
 import { openBook } from "./js/screens/book.js";
 import { showSignOut, signIn, signOut } from "./js/screens/login.js";
@@ -141,6 +141,12 @@ function start() {
     if (event.target.closest("[data-characters]")) {
       openLibrary();
       foldRail();
+      return;
+    }
+    // The mark atop the spine: About, the page's alone.
+    if (event.target.closest("[data-about]")) {
+      foldRail();
+      popups.get("/about").showModal();
       return;
     }
     // The story read as a book: no command, the terminal reads no book.

@@ -30,6 +30,11 @@ Set `OLLAMA_ORIGINS=https://play.otaku.sh`, then restart Ollama:
 
 Turn on "Enable CORS" in the server settings, or start the server with `lms server start --cors`.
 
+### Unsloth
+
+Nothing needed for `unsloth studio` and `unsloth run`. In Unsloth Desktop: Settings →
+Remote & LAN → "Browser access (CORS)", add `https://play.otaku.sh`.
+
 ### ComfyUI
 
 Start it with `--enable-cors-header https://play.otaku.sh`. In the desktop app: Settings →

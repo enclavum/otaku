@@ -2,6 +2,14 @@
 
 See also the tentative roadmap: [ROADMAP.md](https://github.com/enclavum/otaku/blob/main/ROADMAP.md)
 
+## [0.12.2] - 2026-12-..
+
+Improvements:
+
+- Terminal interface: added the `/set wrap off|words|hyphens` command to change the word wrap mode.
+- Web interface: added the "About" window, opened by clicking the app icon.
+- Other minor updates.
+
 ## [0.12.1] - 2026-12-19
 
 Bug fixes.

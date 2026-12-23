@@ -201,6 +201,18 @@ _CONFIG_MIGRATIONS: list[Migration] = [
         row("show_states_tab = false", "show the States tab in a story's dossier"),
         after="show_thinking",
     ),
+    # 0.12.2 — where a row breaks is the reader's to say: as ever, off,
+    # until asked (`/set wrap`).
+    ensure_key(
+        "terminal",
+        "wrap_mode",
+        row(
+            'wrap_mode = "off"',
+            'a word reaching the edge: "off" cuts it, "words" moves it to the next row, '
+            '"hyphens" divides it (/set wrap)',
+        ),
+        after="dialogue_bold",
+    ),
 ]
 
 # The prompt_cache row as the file spells it — ONE rendering, shared by

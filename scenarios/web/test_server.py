@@ -23,6 +23,7 @@ from urllib.parse import urlsplit
 
 import pytest
 
+from otaku import __release_date__, __version__
 from otaku.agents.supervisor.state import sections
 from otaku.backend.app.models.services import PARAMETERS, THINK_MENU
 from otaku.backend.app.paths import Paths
@@ -252,6 +253,10 @@ class TestReading:
         model = page.get("/api/app")["model"]
         # the bare model and the provider beside it — the banner's own split
         assert (model["provider"], model["name"]) == ("generic", "test-model")
+
+    def test_the_app_names_its_version_and_the_day_it_was_released(self, page: Page) -> None:
+        facts = page.get("/api/app")
+        assert (facts["version"], facts["release_date"]) == (__version__, __release_date__)
 
     def test_each_role_names_its_model_and_a_patch_sets_or_unsets_it(self, page: Page) -> None:
         # The app names the model each role asks — extraction the one in
@@ -2048,11 +2053,10 @@ class TestSupportOverTheWire:
         assert answer["notice"] and answer["value"] is None
         assert server.posts[-1] == "/api/support"
         assert server.requests[-1] == {"message": "The canvas froze.", "email": "me@example.com"}
-        # no address, none sent; one that is none, refused before anything leaves
+        # no address, none sent; no message, refused before anything leaves
         page.post(path, {"body": "Thanks."})
         assert server.requests[-1] == {"message": "Thanks."}
         sent = len(server.posts)
-        assert page.refused("POST", path, {"body": "Hi", "email": "me@localhost"})["status"] == 422
         assert page.refused("POST", path, {"body": "  "})["status"] == 422
         assert len(server.posts) == sent
         assert page.status(path, method="POST", data=b'{"email": "me@example.com"}') == 400

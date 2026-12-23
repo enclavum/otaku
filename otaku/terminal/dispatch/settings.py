@@ -1,15 +1,16 @@
 """The settings, typed, carried out where a command does more than
 call the door: the look a story is read in (`/set mode`, the twin of
 `backend.story.settings`), the terminal's own word for its two looks,
-written as the story's layout; and the page served beside the chat
-(`/set serve`, the terminal's slice of `backend.app.settings`), the
-setting written and the serving started or stopped with it."""
+written as the story's layout; and two of the terminal's slice of
+`backend.app.settings`: where a row breaks (`/set wrap`), in force from
+the next one on, and the page served beside the chat (`/set serve`), the
+serving started or stopped with it."""
 
 from otaku.terminal.api import LAYOUT_SETTING, Layout
 from otaku.terminal.api import settings as api_settings
 from otaku.terminal.chat.chat import Chat
 from otaku.terminal.dispatch import messages
-from otaku.terminal.tty import error_line
+from otaku.terminal.tty import error_line, wrap
 
 # The words /set mode takes and the layout each stores: the terminal draws
 # a story as one text or as turns, so it names two of the four the story's
@@ -40,6 +41,14 @@ def set_mode(chat: Chat, raw: str) -> None:
     chat.say(f"Mode: {chat.layout.mode.value}")
     if chat.layout.mode is not before and chat.messages():
         messages.last(chat, "")
+
+
+def set_wrap_mode(chat: Chat, raw: str) -> str:
+    """`/set wrap [off|words|hyphens]` — the setting written, and the rows
+    drawn from here on broken by it (`tty.wrap`)."""
+    said = api_settings.set_wrap_mode(chat.api, raw)
+    wrap.set_mode(chat.api.settings.terminal.get().wrap_mode)
+    return said
 
 
 def set_serve(chat: Chat, raw: str) -> None:

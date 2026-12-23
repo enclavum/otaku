@@ -32,9 +32,11 @@ _SPELLINGS: dict[str, tuple[str, str]] = {
     "/set verbose": ("", ""),
     "/set autocorrect": ("", ""),
     "/set notification": ("", ""),
+    "/set wrap": ("", "Set the word wrap mode (off/words/hyphens)"),
     "/set show_thinking": ("", ""),
     "/set max_context": ("", ""),
     "/set serve": ("", ""),
+    "/support": ("EMAIL TEXT", "Send feedback or a support request"),
 }
 
 # The keys the prompt itself answers to — no command of their own, so

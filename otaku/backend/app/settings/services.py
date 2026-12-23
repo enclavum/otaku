@@ -25,7 +25,7 @@ from otaku.backend.app.core.services import App
 from otaku.backend.errors import Conflict, Invalid, Unavailable
 from otaku.formatting import toml_scalar
 from otaku.settings import row
-from otaku.settings.config import TerminalSettings, WebSettings
+from otaku.settings.config import TerminalSettings, WebSettings, WrapMode
 from otaku.settings.migrations import surgery
 
 
@@ -225,6 +225,27 @@ def set_serve(app: App, on: bool) -> str:
         raise Unavailable("Not saved — config.toml could not be written.")
     # fmt: on
     return f"Serve: {_word(on)}."
+
+
+def set_wrap_mode(app: App, mode: WrapMode) -> str:
+    """Where the terminal breaks a row that ends inside a word — written
+    into config.toml's [terminal] as `set_serve` writes. Raises Unavailable
+    where the file could not be written: nothing changed."""
+    # fmt: off
+    if mode is not app._config().wrap_mode and not surgery.update_config(
+        app._paths.config_file,
+        app._paths.config_backups_dir,
+        [
+            surgery.set_key("terminal", "wrap_mode", row(
+                f"wrap_mode = {toml_scalar(str(mode))}",
+                'a word reaching the edge: "off" cuts it, "words" moves it to the next row, '
+                '"hyphens" divides it (/set wrap)',
+            ))
+        ],
+    ):
+        raise Unavailable("Not saved — config.toml could not be written.")
+    # fmt: on
+    return f"Wrap mode: {mode}."
 
 
 def context_limit_text(tokens: int) -> str:

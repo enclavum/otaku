@@ -1,8 +1,9 @@
 """The installation's settings: /set verbose and /set notification, kept
 in the app's own state, and /set max_context, config.toml's [context]
 value edited in place, its one home — each remembered across a
-relaunch; and /set serve, the page served beside the chat, its switch
-in config.toml's [web]. The environment's variables over the file's:
+relaunch; /set serve, the page served beside the chat, its switch in
+config.toml's [terminal], and /set show_thinking and /set wrap, the
+terminal's own, beside it. The environment's variables over the file's:
 the web's host, port, password and https, and the terminal's serving.
 """
 
@@ -14,7 +15,9 @@ import pytest
 from otaku.backend.app.settings.schemas import Settings
 from otaku.backend.errors import Invalid
 from otaku.backend.story.messages.schemas import Done
+from otaku.settings.config import WrapMode
 from otaku.terminal.chat import stream
+from otaku.terminal.tty import wrap
 from scenarios.support.harness import App, launch, set_config, set_config_provider
 from scenarios.support.ports import unused_port
 from scenarios.support.server import ModelServer
@@ -226,6 +229,60 @@ class TestShowThinking:
         assert "\nshow_thinking = false" in config.read_text(encoding="utf-8")
         assert relaunched.api.settings.terminal.get().show_thinking is False
         relaunched.close()
+
+
+class TestWrap:
+    """`/set wrap`: where the terminal breaks a row that ends inside a
+    word — its own setting, kept in config.toml's [terminal], off until
+    asked."""
+
+    @pytest.fixture(autouse=True)
+    def _own_mode(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """The mode in force is the process's: none is left to the next test."""
+        monkeypatch.setattr(wrap, "_CURRENT_MODE", [])
+
+    def test_the_mode_is_in_force_at_once_and_lands_in_config_toml(self, app: App) -> None:
+        config = app.paths.config_file
+        assert app.api.settings.terminal.get().wrap_mode is WrapMode.OFF
+        for mode in (WrapMode.WORDS, WrapMode.HYPHENS, WrapMode.OFF):
+            app.play(f"/set wrap {mode}")
+            assert f'\nwrap_mode = "{mode}"' in config.read_text(encoding="utf-8")
+            assert app.api.settings.terminal.get().wrap_mode is mode
+            assert wrap.is_wrapping() is (mode is not WrapMode.OFF)
+
+    def test_set_and_set_back_the_file_is_as_it_was(self, app: App) -> None:
+        before = app.paths.config_file.read_text(encoding="utf-8")
+        app.play("/set wrap hyphens")
+        app.play("/set wrap off")
+        assert app.paths.config_file.read_text(encoding="utf-8") == before
+
+    def test_bare_or_a_word_it_cannot_read_moves_nothing(self, app: App) -> None:
+        app.play("/set wrap WORDS")
+        for line in ("/set wrap", "/set wrap word", "/set wrap on"):
+            app.play(line)
+            assert app.api.settings.terminal.get().wrap_mode is WrapMode.WORDS, line
+            assert wrap.is_wrapping(), line
+
+    def test_the_next_launch_reads_it_back(self, app: App) -> None:
+        app.play("/set wrap words")
+        relaunched = launch(app.paths.root, app.server)
+        assert relaunched.api.settings.terminal.get().wrap_mode is WrapMode.WORDS
+        relaunched.close()
+
+    def test_a_mode_mistyped_in_the_file_reads_as_off(self, app: App) -> None:
+        set_config(app.paths.root, wrap_mode="wrods")
+        relaunched = launch(app.paths.root, app.server)
+        assert relaunched.api.settings.terminal.get().wrap_mode is WrapMode.OFF
+        relaunched.close()
+
+    def test_a_config_from_before_it_gets_it_at_the_launch(self, app: App) -> None:
+        # the row a fresh config holds, in its place
+        config = app.paths.config_file
+        fresh = config.read_text(encoding="utf-8")
+        old = [row for row in fresh.splitlines(True) if not row.startswith("wrap_mode ")]
+        config.write_text("".join(old), encoding="utf-8")
+        launch(app.paths.root, app.server).close()
+        assert config.read_text(encoding="utf-8") == fresh
 
 
 class TestVariables:

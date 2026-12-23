@@ -15,7 +15,7 @@ from otaku.backend.app.settings import services as domain_settings
 from otaku.backend.app.settings.schemas import Settings, WebFrontendSettings
 from otaku.backend.base import UNCHANGED, Changed, Resource, Unchanged
 from otaku.backend.errors import Invalid
-from otaku.settings.config import TerminalSettings
+from otaku.settings.config import TerminalSettings, WrapMode
 
 
 class SettingsResource(Resource):
@@ -92,16 +92,20 @@ class TerminalSettingsResource(Resource):
         *,
         show_thinking: bool | Unchanged = UNCHANGED,
         serve: bool | Unchanged = UNCHANGED,
+        wrap_mode: WrapMode | Unchanged = UNCHANGED,
     ) -> Changed[TerminalSettings]:
-        """Whether the chat prints a reply's thinking, and whether it
-        serves the web interface beside it, written to config.toml; the
-        serving itself is the terminal's. Raises Unavailable where the
-        file could not be written: nothing changed."""
+        """Whether the chat prints a reply's thinking, whether it serves
+        the web interface beside it, and where its rows break, written to
+        config.toml; the serving itself is the terminal's. Raises
+        Unavailable where the file could not be written: nothing
+        changed."""
         said = []
         if not isinstance(show_thinking, Unchanged):
             said.append(domain_settings.set_show_thinking(self._app, show_thinking))
         if not isinstance(serve, Unchanged):
             said.append(domain_settings.set_serve(self._app, serve))
+        if not isinstance(wrap_mode, Unchanged):
+            said.append(domain_settings.set_wrap_mode(self._app, wrap_mode))
         return Changed(self.get(), " ".join(said))
 
 

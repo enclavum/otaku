@@ -52,6 +52,7 @@ from otaku.terminal.tty import (
     error_line,
     shadow,
     theme,
+    wrap,
 )
 from otaku.terminal.tty.cursor import measure, release_caret, terminal_width
 from otaku.terminal.tty.render import last_turns
@@ -112,6 +113,7 @@ def _run(app: App, terminated: threading.Event) -> None:
     launch_facts = api.app.get().launch_facts
     looks = api.settings.terminal.get()
     theme.use(looks)
+    wrap.set_mode(looks.wrap_mode)
     # Some terminals (Ghostty) need the explicit blink opt-in on top of
     # the DECSCUSR shape escape prompt_toolkit emits.
     sys.stdout.write(CURSOR_BLINK_ON)
@@ -264,7 +266,10 @@ def _run(app: App, terminated: threading.Event) -> None:
         seam = ""
         if in_text:
             tail = chat.ledger.tail
-            seam = "" if _plain(tail)[-1:].isspace() else " "
+            # none after a full row where rows are broken: the line opens the
+            # next one, and a space never does (`tty.wrap`)
+            is_row_full = wrap.is_wrapping() and chat.ledger.tail_column >= terminal_width()
+            seam = "" if is_row_full or _plain(tail)[-1:].isspace() else " "
             chat.ledger.lift_to_tail()
             message = functools.partial(_in_text_message, tail, seam)
         # PROTOTYPE: a prompt in the text ends leaving what it drew, the caret
@@ -408,13 +413,13 @@ def _run(app: App, terminated: threading.Event) -> None:
                 # The rows the aborted prompt read occupies — the prefix plus
                 # the in-progress line, wrapping and embedded newlines
                 # included — go back up and away.
-                shown = measure(prefix + carry.text + "\n", terminal_width())
+                shown = measure(_lay_out_prompt(prefix, carry.text), terminal_width())
                 sys.stdout.write(f"\x1b[{shown}A\r\x1b[J")
         else:
             if in_text:
                 chat.ledger.resume_tail()
             else:
-                chat.ledger.typed(prefix + line + "\n")
+                chat.ledger.typed(_lay_out_prompt(prefix, line))
             # in the canvas the line plays as typed, the breaks at its edges
             # its paragraphs (`backend.story.play.submit_line`); every other line is trimmed
             result = assembler.feed(line, verbatim=is_story_mode)
@@ -530,6 +535,18 @@ def _context_fill(chat: Chat) -> str:
         return chat.api.stories.context.fill.get(chat.story_id).text()
     except NotFound:
         return ""
+
+
+def _lay_out_prompt(prefix: str, text: str) -> str:
+    """What a prompt left on screen, for its rows to be counted: `text`
+    after its marker, laid out as the prompt lays it out (`prompt.wrap`),
+    and at the end of each line the blank the caret stands on past it,
+    which after a full row is a row of its own."""
+    width = terminal_width()
+    first, *others = text.split("\n")
+    rows = [prefix + wrap.wrap_words(first, width, len(prefix))]
+    rows += [wrap.wrap_words(line, width) for line in others]
+    return "".join(f"{row} \n" for row in rows)
 
 
 def _in_text_message(tail: str, seam: str) -> StyleAndTextTuples:

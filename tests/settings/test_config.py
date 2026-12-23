@@ -30,6 +30,7 @@ class TestToToml:
         assert parsed["lore_extraction"]["scene_min_chars"] == 6000
         assert parsed["terminal"]["dialogue_color"] == "auto"
         assert parsed["terminal"]["dialogue_bold"] is False
+        assert parsed["terminal"]["wrap_mode"] == "off"  # the rows the terminal's unasked
         assert parsed["terminal"]["serve"] is False  # the chat serves nothing unasked
         assert parsed["terminal"]["show_thinking"] is False  # the thinking folded unasked
         assert parsed["terminal"]["show_states_tab"] is False  # the dossier's States tab hidden

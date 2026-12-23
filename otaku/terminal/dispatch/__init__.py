@@ -169,6 +169,7 @@ HANDLERS: dict[str, Handler] = {
     "/set autocorrect": lambda chat, raw: api_settings.set_autocorrect(chat.api, raw),
     "/set notification": lambda chat, raw: api_settings.set_notification(chat.api, raw),
     "/set show_thinking": lambda chat, raw: api_settings.set_show_thinking(chat.api, raw),
+    "/set wrap": settings.set_wrap_mode,
     "/set max_context": lambda chat, raw: api_settings.set_max_context(chat.api, raw),
     "/set serve": settings.set_serve,
     # the model in use's own settings (`backend.app.models`)

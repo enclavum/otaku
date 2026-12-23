@@ -11,6 +11,7 @@ from otaku.backend.app.settings.schemas import Settings as Settings
 from otaku.backend.app.settings.schemas import TerminalSettings as TerminalSettings
 from otaku.backend.app.settings.schemas import WebFrontendSettings as WebFrontendSettings
 from otaku.backend.app.settings.schemas import WebSettings as WebSettings
+from otaku.backend.app.settings.schemas import WrapMode as WrapMode
 
 # The words a switch takes.
 _ON = ("on", "true", "yes")
@@ -48,6 +49,16 @@ def set_serve(api: Api, raw: str) -> str:
     chat's; bare reports where it stands."""
     current = api.settings.terminal.get().serve
     return _switch(raw, "serve", current, lambda on: api.settings.terminal.update(serve=on))
+
+
+def set_wrap_mode(api: Api, raw: str) -> str:
+    """`/set wrap [off|words|hyphens]`; bare reports where it stands."""
+    value = raw.strip().lower()
+    if not value:
+        return f"Wrap mode: {api.settings.terminal.get().wrap_mode}."
+    if value not in tuple(WrapMode):
+        raise Invalid(f"Usage: /set wrap {'|'.join(WrapMode)}")
+    return api.settings.terminal.update(wrap_mode=WrapMode(value)).notice
 
 
 def set_max_context(api: Api, raw: str) -> str:
