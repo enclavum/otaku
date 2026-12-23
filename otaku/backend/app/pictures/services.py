@@ -20,7 +20,8 @@ What is refused, each with its own sentence (`Refused`): bytes over
 `MAX_BYTES`, a type not taken, a picture over `MAX_PIXELS` (judged on
 the header, before a pixel is decoded, which is what stops a
 decompression bomb), a file that will not decode, and a HEIC where the
-opener is absent (Pyodide has none). How many pictures one turn may
+opener is absent (Pyodide has none). Damage to its EXIF alone refuses
+none: the picture is taken as it stands. How many pictures one turn may
 carry is the play's (`backend.story.play`).
 """
 
@@ -156,6 +157,8 @@ def read_picture(file: RawFile) -> IntakePicture:
         if data[4:8] == b"ftyp" and data[8:12] in _HEIF_BRANDS and not _HEIF:
             raise Invalid(f"Cannot read HEIC here: {_label(name)}.") from None
         raise _picture_refused(name) from None
+    except Exception:  # damaged in its header: each format fails in its own way
+        raise _picture_refused(name) from None
     if opened.format not in _TAKEN:
         raise _picture_refused(name)
     width, height = opened.size
@@ -164,12 +167,12 @@ def read_picture(file: RawFile) -> IntakePicture:
     png = opened.format == "PNG"
     icc = opened.info.get("icc_profile")
     try:
-        # A copy either way, its orientation tag consumed; `thumbnail`
-        # keeps the aspect and never enlarges.
-        image: Image.Image = ImageOps.exif_transpose(opened) or opened
-        image.thumbnail((WIRE_EDGE, WIRE_EDGE), Image.Resampling.LANCZOS)
-    except OSError:  # truncated or corrupt past the header
+        opened.load()
+    except Exception:  # truncated or damaged past its header
         raise _picture_refused(name) from None
+    image = _turn_upright(opened)
+    # keeps the aspect and never enlarges
+    image.thumbnail((WIRE_EDGE, WIRE_EDGE), Image.Resampling.LANCZOS)
     thumb = image.copy()
     thumb.thumbnail((THUMB_EDGE, THUMB_EDGE), Image.Resampling.LANCZOS)
     return IntakePicture(
@@ -179,6 +182,20 @@ def read_picture(file: RawFile) -> IntakePicture:
         height=image.height,
         thumb=_encode(thumb, png=False, icc=icc, quality=_THUMB_QUALITY),
     )
+
+
+def _turn_upright(opened: Image.Image) -> Image.Image:
+    """A copy of a decoded picture, turned as its camera's orientation asks;
+    as it stands where the EXIF that would ask is damaged."""
+    try:
+        opened.getexif()
+    except Exception:
+        return opened.copy()
+    # Read by now, and dropped from the wire copy anyway: turning a picture
+    # writes its EXIF back, which one damaged tag would fail.
+    for key in ("exif", "Raw profile type exif"):
+        opened.info.pop(key, None)
+    return ImageOps.exif_transpose(opened)
 
 
 def _encode(image: Image.Image, *, png: bool, icc: bytes | None, quality: int) -> bytes:

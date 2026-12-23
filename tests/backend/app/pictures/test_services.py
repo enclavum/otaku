@@ -6,10 +6,14 @@ downsized to the wire edge and never upsized, every metadata block gone
 but the colour profile, PNG kept as PNG and everything else made JPEG,
 a thumbnail cut from the same image — and a refusal, with a sentence,
 for a file too big, a type not taken, a picture over the pixel limit,
-or bytes that are not a picture at all.
+or bytes that are not a picture at all, or a damaged one. Damage to its
+EXIF alone refuses none.
 """
 
+import contextlib
 import io
+import random
+import struct
 
 import pytest
 from PIL import Image
@@ -119,6 +123,32 @@ class TestPrepare:
         with pytest.raises(Refused):
             pictures.read_picture(RawFile(whole[: len(whole) // 3]))
 
+    def test_a_damaged_picture_is_taken_or_refused_and_nothing_else(self) -> None:
+        # each format's decoder fails in its own way; the damage is random,
+        # the same each run
+        picks = random.Random(3)
+        for whole in _one_of_each():
+            for _ in range(100):
+                damaged = bytearray(whole)
+                for _ in range(picks.randint(1, 6)):
+                    damaged[picks.randrange(len(damaged))] = picks.randrange(256)
+                cut = picks.randrange(1, len(damaged)) if picks.random() < 0.3 else None
+                with contextlib.suppress(Refused):
+                    pictures.read_picture(RawFile(bytes(damaged[:cut])))
+
+    def test_damage_to_its_exif_alone_refuses_no_picture(self) -> None:
+        for source in (_png(40, 20, exif=b"no exif"), _jpeg(40, 20, exif=b"Exif\0\0no exif")):
+            picture = pictures.read_picture(RawFile(source))
+            assert (picture.width, picture.height) == (40, 20)
+
+    def test_a_damaged_tag_leaves_the_orientation_beside_it_applied(self) -> None:
+        # the maker's name given as a fraction, and the orientation: 90°
+        tags = struct.pack(">HHII", 0x010F, 5, 1, 38) + struct.pack(">HHIHH", 0x0112, 3, 1, 6, 0)
+        exif = b"MM\0*" + struct.pack(">IH", 8, 2) + tags + bytes(4) + struct.pack(">II", 1, 2)
+        for source in (_png(40, 20, exif=exif), _jpeg(40, 20, exif=b"Exif\0\0" + exif)):
+            picture = pictures.read_picture(RawFile(source))
+            assert (picture.width, picture.height) == (20, 40)
+
     def test_a_decompression_bomb_is_refused_on_its_header(self) -> None:
         # 105 megapixels of one bit each: a tiny file that would decode to
         # far more than the limit — refused before a pixel is.
@@ -142,6 +172,13 @@ class TestPrepare:
         )
         assert picture.media_type == "image/jpeg"
         assert (picture.width, picture.height) == (640, 480)
+
+
+def _one_of_each() -> list[bytes]:
+    """A small picture in each format taken, the HEIC where it can be made."""
+    image = Image.linear_gradient("L").resize((48, 32)).convert("RGB")
+    formats = ["JPEG", "PNG", "WEBP"] + (["HEIF"] if pictures._HEIF else [])
+    return [_bytes(image, fmt) for fmt in formats]
 
 
 def _bytes(image: Image.Image, fmt: str, **save: object) -> bytes:

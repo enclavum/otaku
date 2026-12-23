@@ -2,7 +2,7 @@
 
 See also the tentative roadmap: [ROADMAP.md](https://github.com/enclavum/otaku/blob/main/ROADMAP.md)
 
-## [0.12.2] - 2026-12-..
+## [0.12.2] - 2026-12-23
 
 Improvements:
 
